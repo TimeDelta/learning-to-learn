@@ -33,10 +33,29 @@ _DEF_NODE_COLORS = {
 }
 
 
-def load_population_snapshot(path: str | Path) -> Dict[str, Any]:
-    """Load a serialized population snapshot from ``torch.save`` output."""
+def _metric_classes() -> List[type]:
+    """Every metric class of the project."""
+    import metrics
+    import novelty  # noqa: F401  (defines NoveltyMetric)
 
-    snapshot = torch.load(Path(path), map_location="cpu")
+    found: List[type] = []
+    pending = [metrics.Metric]
+    while pending:
+        metric_class = pending.pop()
+        found.append(metric_class)
+        pending.extend(metric_class.__subclasses__())
+    return found
+
+
+def load_population_snapshot(path: str | Path) -> Dict[str, Any]:
+    """Load a population snapshot written by main.py.
+
+    Each genome's ``fitnesses`` in a snapshot is keyed by metric classes. They are the only classes the
+    loader accepts, so reading a snapshot file cannot run code from that file.
+    """
+
+    with torch.serialization.safe_globals(_metric_classes()):
+        snapshot = torch.load(Path(path), map_location="cpu", weights_only=True)
     if not isinstance(snapshot, dict) or "entries" not in snapshot:
         raise ValueError("Malformed population snapshot: expected dict with 'entries'.")
     return snapshot

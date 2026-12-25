@@ -1,15 +1,17 @@
 import json
-import sys
-from pathlib import Path
+import pickle
 
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+import pytest
+import torch
 
+from metrics import AreaUnderTaskMetrics, MemoryCost, MSELoss, TimeCost
+from novelty import NoveltyMetric
 from population_visualizer import (
     DECODED_GRAPH_DICT_KEY,
     RenderContext,
     build_mermaid_graph,
+    find_latest_snapshot,
+    load_population_snapshot,
     save_summary,
     select_snapshot_entries,
 )
@@ -102,3 +104,54 @@ def test_save_summary_serializes_entries(tmp_path):
     payload = json.loads(path.read_text())
     assert payload["generation"] == 5
     assert payload["entries"][0]["genome_id"] == 4
+
+
+class NotAMetric:
+    pass
+
+
+def _snapshot(entry_overrides=None):
+    entry = {
+        "genome_id": 7,
+        "species_id": 1,
+        "fitness": 0.25,
+        # main.py stores each genome's fitnesses under the metric classes themselves
+        "fitnesses": {AreaUnderTaskMetrics: 1.5, MSELoss: 0.1, TimeCost: 0.2, MemoryCost: 3.0, NoveltyMetric: 0.4},
+        "invalid_graph": False,
+        "invalid_reason": None,
+        "optimizer_path": None,
+        "graph": {
+            "node_types": torch.tensor([0, 1], dtype=torch.long),
+            "edge_index": torch.tensor([[0], [1]], dtype=torch.long),
+            "node_attributes": [{"name": "x"}, {"value": torch.tensor([1.0])}],
+        },
+    }
+    entry.update(entry_overrides or {})
+    return {"created_at_utc": "2026-01-01T00:00:00", "generation": 3, "population_size": 1, "entries": [entry]}
+
+
+def test_snapshot_with_metric_classes_as_keys_is_loaded(tmp_path):
+    snapshot_path = tmp_path / "population_gen00003.pt"
+    torch.save(_snapshot(), snapshot_path)
+    loaded = load_population_snapshot(snapshot_path)
+    assert loaded["generation"] == 3
+    entry = loaded["entries"][0]
+    assert entry["fitnesses"][MSELoss] == pytest.approx(0.1)
+    assert entry["fitnesses"][NoveltyMetric] == pytest.approx(0.4)
+    assert entry["graph"]["edge_index"].tolist() == [[0], [1]]
+    assert [selected["genome_id"] for selected in select_snapshot_entries(loaded, top_k=5)] == [7]
+    assert find_latest_snapshot(tmp_path) == snapshot_path
+
+
+def test_snapshot_that_refers_to_another_class_is_refused(tmp_path):
+    snapshot_path = tmp_path / "population_with_other_class.pt"
+    torch.save(_snapshot({"fitnesses": {NotAMetric: 1.0}}), snapshot_path)
+    with pytest.raises(pickle.UnpicklingError):
+        load_population_snapshot(snapshot_path)
+
+
+def test_file_without_entries_is_not_a_snapshot(tmp_path):
+    snapshot_path = tmp_path / "not_a_snapshot.pt"
+    torch.save({"generation": 1}, snapshot_path)
+    with pytest.raises(ValueError, match="entries"):
+        load_population_snapshot(snapshot_path)
