@@ -5,7 +5,7 @@ import warnings
 import neat
 import pytest
 import torch
-from update_rule_test_helpers import connect, run_rule, run_torch_optimizer
+from update_rule_test_helpers import connect, empty_rule, run_rule, run_torch_optimizer, set_node
 
 from evolve_update_rules import (
     INVALID_FITNESS,
@@ -490,6 +490,66 @@ def test_a_state_output_that_is_read_and_is_a_constant_other_than_zero_is_kept(n
     assert not report.repairs
     assert rebuilt_genome.nodes[OUTPUT_KEY_BY_NAME["next_state_1"]].bias == pytest.approx(2.0)
     assert canonical_form(rebuilt_genome) == canonical_form(with_constant_state)
+    # exp() without input and without bias is the constant 1, not the zero of a missing state output
+    with_exp_state = copy.deepcopy(reading_the_slot)
+    with_exp_state.nodes[OUTPUT_KEY_BY_NAME["next_state_1"]].activation = "exp"
+    graph = genome_to_graph_data(with_exp_state)
+    assert graph.node_types.numel() == graph_reading_the_slot.node_types.numel() + 2
+    rebuilt_genome, report = graph_to_genome(
+        graph.node_types, graph.edge_index, graph.node_attributes, config.genome_config, genome_key=4
+    )
+    assert not report.repairs
+    assert rebuilt_genome.nodes[OUTPUT_KEY_BY_NAME["next_state_1"]].activation == "exp"
+    assert canonical_form(rebuilt_genome) == canonical_form(with_exp_state)
+
+
+def test_the_graph_format_keeps_a_weight_of_magnitude_1e5_and_a_response_below_1(neat_config):
+    from update_rule_vae_bridge import LARGEST_STORED_MAGNITUDE, canonical_form
+
+    seeds = build_seed_genomes(neat_config.genome_config)
+    assert LARGEST_STORED_MAGNITUDE > 1e5
+    large_weight = copy.deepcopy(seeds["sgd"])
+    gradient_to_update = (INPUT_KEY_BY_NAME["gradient"], OUTPUT_KEY_BY_NAME["parameter_update"])
+    large_weight.connections[gradient_to_update].weight = -1e5
+    rebuilt_genome = _rebuilt_through_the_graph_format(large_weight, neat_config.genome_config)
+    assert rebuilt_genome.connections[gradient_to_update].weight == pytest.approx(-1e5, rel=1e-12)
+    smaller_response = copy.deepcopy(seeds["sign_sgd"])
+    (sign_key,) = [node_key for node_key in smaller_response.nodes if node_key not in OUTPUT_KEY_BY_NAME.values()]
+    smaller_response.nodes[sign_key].response = 0.5
+    rebuilt_genome = _rebuilt_through_the_graph_format(smaller_response, neat_config.genome_config)
+    assert sorted(node.response for node in rebuilt_genome.nodes.values()) == [0.5, 1.0, 1.0, 1.0, 1.0]
+    assert canonical_form(rebuilt_genome) == canonical_form(smaller_response)
+
+
+def test_a_decoded_weight_sign_is_rounded_to_the_nearest_sign(neat_config):
+    from update_rule_vae_bridge import graph_to_genome
+
+    for weight_sign, expected_formula in (
+        (-0.8, "parameter_update = -0.1*gradient"),
+        (0.6, "parameter_update = 0.1*gradient"),
+    ):
+        weight = ("update_rule::weight", {"weight_sign": weight_sign, "weight_log10": -1.0})
+        graph = _hand_built_graph([weight, SUM_NODE, UPDATE_PIN], [[0, 8], [8, 9], [9, 10]])
+        genome, report = graph_to_genome(*graph, neat_config.genome_config, genome_key=1)
+        assert not report.repairs
+        assert describe_update_rule(genome) == expected_formula, weight_sign
+
+
+def test_sources_of_one_structure_are_ordered_by_their_weights_and_not_by_their_keys():
+    from update_rule_vae_bridge import genome_to_graph_data
+
+    graphs = []
+    # tanh(gradient) twice, entering the update with 0.1 and 0.2; the second rule swaps the two keys
+    for weight_of_node_7, weight_of_node_8 in ((0.1, 0.2), (0.2, 0.1)):
+        rule = empty_rule()
+        for node_key, weight in ((7, weight_of_node_7), (8, weight_of_node_8)):
+            set_node(rule, node_key, activation="tanh")
+            connect(rule, "gradient", node_key, 1.0)
+            connect(rule, node_key, "parameter_update", weight)
+        graphs.append(genome_to_graph_data(rule))
+    assert graphs[0].node_types.tolist() == graphs[1].node_types.tolist()
+    assert graphs[0].edge_index.tolist() == graphs[1].edge_index.tolist()
+    assert graphs[0].node_attributes == graphs[1].node_attributes
 
 
 def _hand_built_graph(nodes_after_the_inputs, edges):
