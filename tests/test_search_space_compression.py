@@ -385,6 +385,68 @@ def test_structural_alignment_loss_handles_present_batches():
     assert single_loss.item() == pytest.approx(0.0)
 
 
+def _three_node_chain_with_attributes(weight_log10_of_the_last_node):
+    return Data(
+        node_types=torch.tensor([0, 1, 2], dtype=torch.long),
+        edge_index=torch.tensor([[0, 1], [1, 2]], dtype=torch.long),
+        node_attributes=[{"bias_sign": 1.0}, {}, {"weight_log10": weight_log10_of_the_last_node}],
+    )
+
+
+def _histograms_of(batch, node_attributes):
+    return _weisfeiler_lehman_histograms(
+        batch.node_types, batch.edge_index, batch.batch, batch.num_graphs, node_attributes=node_attributes
+    )
+
+
+def test_wl_histograms_of_a_collated_batch_equal_those_of_its_nodes_in_order():
+    # The colours are numbered in the order they appear, so two graphs that differ only in their attributes
+    # get the same histograms when their attribute lists are swapped; a third graph equal to the first shows
+    # whether each graph is read with its own list.
+    batch = Batch.from_data_list([_three_node_chain_with_attributes(value) for value in (-1.0, -1.0, -2.0)])
+    assert len(batch.node_attributes) == 3  # Batch.from_data_list collates the lists into one list per graph
+    attributes_in_node_order = [attributes for graph in batch.node_attributes for attributes in graph]
+    histograms_of_the_collated_lists = _histograms_of(batch, batch.node_attributes)
+    assert torch.equal(histograms_of_the_collated_lists, _histograms_of(batch, attributes_in_node_order))
+    assert torch.equal(histograms_of_the_collated_lists[0], histograms_of_the_collated_lists[1])
+    assert not torch.equal(histograms_of_the_collated_lists[0], histograms_of_the_collated_lists[2])
+
+
+def test_structural_alignment_loss_is_zero_for_two_copies_of_a_graph_with_equal_latents():
+    model = MinimalGuide()
+    optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
+    trainer = OnlineTrainer(model, optimizer, metric_keys=[AreaUnderTaskMetrics])
+    trainer.wl_loss_weight = 1.0
+    batch = Batch.from_data_list([_three_node_chain_with_attributes(-1.0), _three_node_chain_with_attributes(-1.0)])
+    equal_latents = torch.ones(2, 4)
+    assert trainer._structural_alignment_loss(batch, equal_latents).item() == pytest.approx(0.0)
+
+
+def test_structural_alignment_loss_of_a_collated_batch_reads_the_attributes_of_its_nodes():
+    model = MinimalGuide()
+    optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
+    trainer = OnlineTrainer(model, optimizer, metric_keys=[AreaUnderTaskMetrics])
+    trainer.wl_loss_weight = 1.0
+    batch = Batch.from_data_list([_three_node_chain_with_attributes(-1.0), _three_node_chain_with_attributes(-2.0)])
+    # Both distances are divided by their largest value: the WL distance of the two graphs becomes 1 and the
+    # distance of their equal latents 0, so the squared error is 1.
+    assert trainer._structural_alignment_loss(batch, torch.ones(2, 4)).item() == pytest.approx(1.0)
+
+
+def test_wl_histograms_tell_apart_two_graphs_that_differ_in_one_attribute_value():
+    batch = Batch.from_data_list([_three_node_chain_with_attributes(-1.0), _three_node_chain_with_attributes(-2.0)])
+    histograms = _histograms_of(batch, batch.node_attributes)
+    assert not torch.equal(histograms[0], histograms[1])
+
+
+def test_wl_histograms_refuse_attributes_that_match_neither_the_nodes_nor_the_graphs():
+    batch = Batch.from_data_list([_three_node_chain_with_attributes(-1.0), _three_node_chain_with_attributes(-1.0)])
+    with pytest.raises(ValueError):
+        _histograms_of(batch, [{} for _ in range(5)])
+    with pytest.raises(ValueError):  # one list per graph, but not one entry per node of the graph
+        _histograms_of(batch, [[{}, {}], [{}, {}, {}]])
+
+
 def test_reconstruction_loss_handles_none_attribute_values():
     model = MinimalGuide()
     optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)

@@ -120,6 +120,51 @@ def flatten_task_features(task_features, expected_len: Optional[int] = None) -> 
     return flat
 
 
+def _node_attributes_in_node_order(node_attributes: Any, batch: torch.Tensor, num_graphs: int) -> List[Any]:
+    """The attributes of the nodes of a batch, one entry per node, in node order.
+
+    ``node_attributes`` holds either one entry per node or one list per graph with an entry for each node of
+    that graph in node order; ``Batch.from_data_list`` collates a list-valued node attribute into the second
+    form. ``None`` means the nodes have no attributes. Raises ValueError when ``node_attributes`` has neither
+    one entry per node nor one list per graph.
+    """
+
+    if node_attributes is None:
+        return []
+    if torch.is_tensor(node_attributes):
+        attribute_tensor = node_attributes.detach().cpu()
+        if attribute_tensor.dim() <= 1:
+            attribute_sequence = attribute_tensor.view(-1).tolist()
+        else:
+            attribute_sequence = [row.reshape(-1).tolist() for row in attribute_tensor]
+    elif isinstance(node_attributes, (list, tuple)):
+        attribute_sequence = list(node_attributes)
+    else:
+        try:
+            attribute_sequence = list(node_attributes)
+        except TypeError:
+            return []
+    node_count = int(batch.numel())
+    nodes_per_graph = torch.bincount(batch.view(-1).long(), minlength=max(0, int(num_graphs))).tolist()
+    holds_one_list_per_graph = len(attribute_sequence) == len(nodes_per_graph) and all(
+        isinstance(attributes_of_graph, (list, tuple)) and len(attributes_of_graph) == node_count_of_graph
+        for attributes_of_graph, node_count_of_graph in zip(attribute_sequence, nodes_per_graph)
+    )
+    if holds_one_list_per_graph:
+        next_entry_of_graph = [0] * len(nodes_per_graph)
+        attributes_per_node = []
+        for graph_index in batch.view(-1).tolist():
+            attributes_per_node.append(attribute_sequence[graph_index][next_entry_of_graph[graph_index]])
+            next_entry_of_graph[graph_index] += 1
+        return attributes_per_node
+    if len(attribute_sequence) == node_count:
+        return attribute_sequence
+    raise ValueError(
+        f"node_attributes has {len(attribute_sequence)} entries; expected one entry per node ({node_count}) "
+        f"or one list per graph ({len(nodes_per_graph)}) with one entry per node of the graph"
+    )
+
+
 def _weisfeiler_lehman_histograms(
     node_types: torch.Tensor,
     edge_index: torch.Tensor,
@@ -129,7 +174,11 @@ def _weisfeiler_lehman_histograms(
     node_attributes: Optional[Sequence[Any]] = None,
     iterations: int = 2,
 ) -> Optional[torch.Tensor]:
-    """Compute WL subtree histogram per graph, mixing node types and attributes."""
+    """Compute WL subtree histogram per graph, mixing node types and attributes.
+
+    ``node_attributes`` holds one entry per node, or one list per graph as ``Batch.from_data_list`` collates
+    it (see ``_node_attributes_in_node_order``).
+    """
 
     if num_graphs <= 1 or node_types.numel() == 0:
         return None
@@ -138,28 +187,15 @@ def _weisfeiler_lehman_histograms(
     edge_index_cpu = edge_index.detach().cpu()
     batch_cpu = batch.detach().cpu().view(-1)
     num_nodes = node_types_cpu.numel()
-    attr_sequence: List[Any] = []
-    if node_attributes is None:
-        attr_sequence = []
-    elif isinstance(node_attributes, (list, tuple)):
-        attr_sequence = list(node_attributes)
-    elif torch.is_tensor(node_attributes):
-        attr_sequence = node_attributes.detach().cpu().view(-1).tolist()
-    else:
-        try:
-            attr_sequence = list(node_attributes)
-        except TypeError:
-            attr_sequence = []
+    attributes_per_node = _node_attributes_in_node_order(node_attributes, batch_cpu, num_graphs)
     adjacency: List[List[int]] = [[] for _ in range(num_nodes)]
     for src, dst in edge_index_cpu.t().tolist():
         adjacency[src].append(dst)
 
-    attr_tokens: List[str] = []
-    for idx in range(num_nodes):
-        if idx < len(attr_sequence):
-            attr_tokens.append(_wl_attribute_fingerprint(attr_sequence[idx]))
-        else:
-            attr_tokens.append("")
+    if attributes_per_node:
+        attr_tokens = [_wl_attribute_fingerprint(attributes) for attributes in attributes_per_node]
+    else:
+        attr_tokens = [""] * num_nodes
     colors: List[str] = []
     for idx, label in enumerate(node_types_cpu.tolist()):
         base = f"t{int(label)}"
