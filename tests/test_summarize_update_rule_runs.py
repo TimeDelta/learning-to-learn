@@ -225,7 +225,7 @@ def test_a_copy_of_a_run_in_another_directory_is_refused_as_the_same_run(smalles
     with pytest.raises(summarize.RunsRefused, match="are one run listed twice") as refusal:
         summarize.build_extract([smallest_runs / "run_1", tmp_path / "copy_of_run_1"])
     for directory in (smallest_runs / "run_1", tmp_path / "copy_of_run_1"):
-        assert f"{directory} (task seed 1, search seed 1)" in str(refusal.value)
+        assert f"{directory}: task seed 1 (search seed 1)" in str(refusal.value)
 
 
 def test_two_files_of_one_run_directory_are_the_same_run_listed_twice(smallest_runs):
@@ -271,12 +271,12 @@ def test_runs_whose_protocol_arguments_differ_are_refused_without_the_flag_and_l
         {
             "entry": "selection_candidates",
             "values": [
-                {"value": 1, "runs": ["task seed 1, search seed 1"]},
-                {"value": 5, "runs": ["task seed 2, search seed 2"]},
+                {"value": 1, "runs": ["task seed 1 (search seed 1)"]},
+                {"value": 5, "runs": ["task seed 2 (search seed 2)"]},
             ],
         }
     ]
-    assert "  - selection_candidates: 1 (task seed 1, search seed 1); 5 (task seed 2, search seed 2)" in (
+    assert "  - selection_candidates: 1 in task seed 1 (search seed 1); 5 in task seed 2 (search seed 2)" in (
         summarize.render_report(extract)
     )
 
@@ -326,9 +326,9 @@ def test_a_run_whose_code_changed_while_it_ran_is_refused_without_the_flag(small
         summarize.build_extract(directories)
     extract = summarize.build_extract(directories, allow_differing_code=True)
     assert extract["analysis"]["differences"]["runs_whose_code_changed_during_the_run"] == [
-        "task seed 2, search seed 2"
+        "task seed 2 (search seed 2)"
     ]
-    assert "  - the code changed while these runs ran: task seed 2, search seed 2" in summarize.render_report(extract)
+    assert "  - the code changed while these runs ran: task seed 2 (search seed 2)" in summarize.render_report(extract)
 
 
 def test_commits_changed_files_and_platforms_are_listed_but_do_not_refuse_runs(smallest_runs, tmp_path):
@@ -738,10 +738,10 @@ def test_the_report_says_when_a_run_states_another_rule_for_combining_runs(small
     runs[1]["combining_runs"] = {"unit": "the run"}
     extract = combined(runs)
     assert extract["analysis"]["runs_whose_protocol_states_another_rule_for_combining_runs"] == [
-        "task seed 2, search seed 2"
+        "task seed 2 (search seed 2)"
     ]
     assert (
-        "Note: the protocol.json of task seed 2, search seed 2 states the rule for combining runs in other words"
+        "Note: the protocol.json of task seed 2 (search seed 2) states the rule for combining runs in other words"
         in summarize.render_report(extract)
     )
     assert "Note: the protocol.json" not in summarize.render_report(combined(runs[:1]))

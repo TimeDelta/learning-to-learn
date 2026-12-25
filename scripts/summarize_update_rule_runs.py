@@ -192,7 +192,7 @@ def join_words(words: Sequence) -> str:
 
 
 def describe_run(run: Dict) -> str:
-    return f"task seed {run['task_seed']}, search seed {run['search_seed']}"
+    return f"task seed {run['task_seed']} (search seed {run['search_seed']})"
 
 
 # --------------------------------------------------------------------------------------------------
@@ -555,10 +555,10 @@ def differing_entries(entries_of_runs: Sequence[Dict], run_labels: Sequence[str]
 
 
 def describe_differences(differences: Sequence[Dict]) -> List[str]:
-    """One line for every differing entry: ``entry: value (runs); value (runs)``."""
+    """One line for every differing entry: ``entry: value in runs; value in runs``."""
     return [
         f"{difference['entry']}: "
-        + "; ".join(f"{json.dumps(value['value'])} ({join_words(value['runs'])})" for value in difference["values"])
+        + "; ".join(f"{json.dumps(value['value'])} in {join_words(value['runs'])}" for value in difference["values"])
         for difference in differences
     ]
 
@@ -835,7 +835,7 @@ def build_extract(
         runs,
         allow_differing_arguments,
         allow_differing_code,
-        run_labels=[f"{directory} ({describe_run(run)})" for directory, run in entries],
+        run_labels=[f"{directory}: {describe_run(run)}" for directory, run in entries],
     )
     return extract_of_runs(runs, allow_differing_arguments, allow_differing_code)
 
@@ -1131,7 +1131,10 @@ def _header_lines(extract: Dict) -> List[str]:
         lines.append("- Entries that differ between the runs but do not decide their code (listed, not compared):")
         lines += [f"  - {line}" for line in describe_differences(differences["listed_only"])]
     if analysis["runs_whose_protocol_states_another_rule_for_combining_runs"]:
-        runs_with_another_rule = join_words(analysis["runs_whose_protocol_states_another_rule_for_combining_runs"])
+        runs_with_another_rule = analysis["runs_whose_protocol_states_another_rule_for_combining_runs"]
+        runs_with_another_rule = (
+            "every run" if len(runs_with_another_rule) == analysis["run_count"] else join_words(runs_with_another_rule)
+        )
         lines += [
             "",
             f"Note: the protocol.json of {runs_with_another_rule} states the rule for combining runs in other words"
@@ -1183,7 +1186,10 @@ def _secondary_lines(analysis: Dict) -> List[str]:
         "Secondary: none of these p-values is part of the primary analysis. Each table is one family for Holm's"
         " adjustment over its rows, and nothing is adjusted across tables. Values are formed as in the primary"
         " analysis: the Hodges-Lehmann estimate of each run, the mean over the runs of a task seed, the median over"
-        " task seeds and the one-sided sign test in which a task seed without a rule counts as higher.",
+        " task seeds and the one-sided sign test in which a task seed without a rule counts as higher. A rule that"
+        " was not valid before held-out scoring (for example at the long horizon on the selection or retuning"
+        " problems) is still compared; the last column counts the runs in which one of the two rules of a row was"
+        " not valid.",
     ]
     for table, title in SECONDARY_TABLES.items():
         rows = analysis["secondary_tables"][table]
