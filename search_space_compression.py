@@ -1058,6 +1058,7 @@ class GraphDecoder(nn.Module):
         max_attr_value_dim: int = 64,
         edge_decoder: str = "recurrent",
         feed_node_types: bool = False,
+        min_nodes: int = 0,
     ):
         """
         edge_decoder: how the edges into a new node are decided.
@@ -1071,6 +1072,8 @@ class GraphDecoder(nn.Module):
             teacher forcing, else the type the decoder chose) and the latent at every step, and adds the type
             of a node to its embedding, which the edge and attribute decoders read. With True and ``sample``
             the type of a node is drawn from its distribution.
+        min_nodes: smallest number of nodes of a decoded graph. Unlike ``min_pin_nodes`` it marks no node as
+            a pin: of the nodes ``min_pin_nodes`` asks for, all but the required outputs count as input pins.
         """
         super().__init__()
         if edge_decoder not in EDGE_DECODERS:
@@ -1161,7 +1164,10 @@ class GraphDecoder(nn.Module):
         pin_node_budget = resolved_input_slots + len(self.required_output_slots)
         if pin_node_budget <= 0:
             pin_node_budget = 1
-        self._base_required_node_count = max(self.min_pin_nodes, pin_node_budget)
+        # ``min_nodes`` only sets how many nodes a graph has at least. ``min_pin_nodes`` does that too, but the
+        # nodes it asks for beyond the required outputs are counted as input pins.
+        self.min_nodes = max(0, int(min_nodes or 0))
+        self._base_required_node_count = max(self.min_pin_nodes, pin_node_budget, self.min_nodes)
         self.max_nodes = max(250, self._base_required_node_count)
         # Encourage attribute decoder to terminate by progressively biasing the EOS logit.
         self.attr_eos_bias_base = 0.0

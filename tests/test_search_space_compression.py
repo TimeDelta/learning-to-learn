@@ -697,6 +697,29 @@ def test_graph_decoder_fallbacks_to_min_pin_nodes_for_inputs():
         assert attrs[slot]["pin_slot_index"] == slot
 
 
+def test_min_nodes_asks_for_nodes_without_counting_them_as_input_pins():
+    vocab = SharedAttributeVocab([], embedding_dim=4)
+    decoder = GraphDecoder(
+        num_node_types=3,
+        latent_dim=8,
+        shared_attr_vocab=vocab,
+        hidden_dim=4,
+        min_pin_nodes=2,
+        required_input_count=2,
+        min_nodes=5,
+    )
+    decoder.eval()
+    with torch.no_grad():
+        decoder.stop_head.weight.zero_()
+        decoder.stop_head.bias.fill_(20.0)  # the decoder wants to stop at once
+
+    graph = decoder(torch.zeros(1, decoder.latent_dim), sample=False)[0]
+    attributes = graph["node_attributes"]
+    assert decoder._resolved_required_input_slots() == 2
+    assert len(attributes) == 5
+    assert [attribute.get("pin_role") == "input" for attribute in attributes] == [True, True, False, False, False]
+
+
 def test_graph_decoder_reserves_slot_for_outputs_when_inputs_disabled():
     vocab = SharedAttributeVocab([], embedding_dim=4)
     decoder = GraphDecoder(
