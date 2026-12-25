@@ -265,6 +265,7 @@ def teacher_forced_summary(model, rules: Sequence) -> Dict:
                     graph.edge_index, batch_vector, [len(graph.node_attributes)]
                 ),
                 teacher_node_types=[graph.node_types],
+                sample=False,  # thresholds, as teacher forcing decides by them; draws would move torch's generator
             )
             counts = decoded[1] if isinstance(decoded, tuple) else {}
             for key, value in counts.items():

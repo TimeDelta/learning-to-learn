@@ -150,6 +150,15 @@ def test_teacher_forced_summary_of_an_untrained_model(seed_genomes):
     assert not model.decoder.training  # the decoder is left in evaluation mode
 
 
+def test_a_teacher_forced_check_leaves_the_global_generator_alone(seed_genomes):
+    torch.manual_seed(0)
+    model, _ = latent_guidance.build_vae(latent_dimension=8, learning_rate=1e-3, edge_decoder="pairwise")
+    rules = [seed_genomes["sgd"], seed_genomes["sign_sgd"], seed_genomes["momentum"]]
+    generator_state_before_the_check = torch.get_rng_state().clone()
+    latent_guidance.teacher_forced_summary(model, rules)
+    assert torch.equal(torch.get_rng_state(), generator_state_before_the_check)
+
+
 def test_the_optimizer_holds_the_attribute_embedding_from_the_start():
     model, trainer = latent_guidance.build_vae(latent_dimension=8, learning_rate=1e-3)
     embedding_weight = model.shared_attr_vocab.embedding.weight
