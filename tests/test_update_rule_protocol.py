@@ -13,10 +13,12 @@ import json
 import os
 import pickle
 import re
+import shlex
 import shutil
 import subprocess
 
 import pytest
+import yaml
 
 import evolve_update_rules
 from evolve_update_rules import (
@@ -743,6 +745,29 @@ def test_the_default_arguments_are_those_of_the_protocol():
     assert (args.task_seed, args.search_seed, args.workers) == (0, 0, 1)
     assert args.output_dir == os.path.join("artifacts", "update_rules", "task_seed_0_search_seed_0")
     assert os.path.isabs(args.config_file) and os.path.basename(args.config_file) == "neat-config-update-rules"
+
+
+def _commands_of_the_ci_workflow_that_run_the_script():
+    """The arguments of every ``python evolve_update_rules.py ...`` command in the steps of the CI workflow."""
+    workflow = yaml.safe_load((REPOSITORY_ROOT / ".github" / "workflows" / "ci.yml").read_text())
+    argument_lists = []
+    for job in workflow["jobs"].values():
+        for step in job["steps"]:
+            words = shlex.split(step.get("run", ""))
+            for position in range(1, len(words)):
+                if words[position] == "evolve_update_rules.py" and words[position - 1] == "python":
+                    argument_lists.append(words[position + 1 :])
+    return argument_lists
+
+
+def test_the_small_run_of_the_ci_workflow_passes_only_arguments_that_the_script_accepts(tmp_path):
+    argument_lists = _commands_of_the_ci_workflow_that_run_the_script()
+    assert len(argument_lists) == 1
+    arguments = argument_lists[0]
+    output_position = arguments.index("--output-dir") + 1
+    arguments[output_position] = str(tmp_path / "ci_small_run")
+    args = _resolved(arguments)
+    assert (args.steps, args.long_horizon_steps, args.held_out_problems) == (5, 8, 3)
 
 
 def test_the_old_flag_names_are_kept_as_aliases():
