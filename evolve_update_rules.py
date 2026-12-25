@@ -251,8 +251,9 @@ logs their names (``files_of_an_earlier_run``). All JSON files write a missing n
     ``candidate_lower_on_problems``, ``candidate_higher_on_problems``, ``candidate_equal_on_problems``,
     ``discordant_count_candidate_ends_above_initial`` and
     ``discordant_count_comparator_ends_above_initial``), ``intersection_union_p_value``,
-    ``hodges_lehmann_estimate_below_zero_in_every_family``, ``holm_adjusted_p_value`` and
-    ``holds_at_level``.
+    ``hodges_lehmann_estimate_below_zero_in_every_family``, ``holm_adjusted_p_value``, ``holds_at_level``
+    (false also in a run whose structure search had no candidate valid on the selection problems) and
+    ``reason_it_does_not_hold`` (null when it holds).
     ``largest_holm_family_size`` and ``seconds``: wall-clock seconds by stage (``seed_rule_tuning``,
     ``random_search``, ``evolution_evolved`` and ``evolution_constants_only`` for the evolutions that ran,
     ``selection``, ``held_out_comparison``, ``retuned_comparison`` and ``total``).
@@ -441,6 +442,10 @@ PRIMARY_CANDIDATE = RULE_NAME_BY_SEARCH_MODE[PRIMARY_CANDIDATE_SEARCH_MODE]
 CONTROL_RULE = RULE_NAME_BY_SEARCH_MODE["constants_only"]
 BEST_TUNED_SEED = "best_tuned_seed"
 PRIMARY_LEVEL = 0.05
+FAILED_SELECTION_REASON = (
+    "no candidate of the structure search was valid on the selection problems (a failed selection, which the"
+    " analysis over runs counts as a run without a rule)"
+)
 
 PROTOCOL_FILE_NAME = "protocol.json"
 SELECTION_FILE_NAME = "selection.json"
@@ -1742,7 +1747,8 @@ def primary_analysis_specification(
         "multiplicity": (
             "Holm's step-down adjustment over the two claims (Holm 1979); a claim that cannot be made counts with"
             " p-value 1, so the family always has two members. A claim holds when its adjusted p-value is at"
-            " most the level."
+            " most the level and some candidate of the structure search was valid on the selection problems; in a"
+            " run where none was (a failed selection) no claim holds."
         ),
     }
 
@@ -1802,7 +1808,8 @@ def primary_analysis_result(
     Each claim gets its per-family tests, its intersection-union p-value, the Holm-adjusted p-value over the
     two claims (an unavailable claim counts with p-value 1) and ``holds_at_level``.
     ``candidate_valid_on_selection_problems`` is false when no candidate of the structure search was valid on
-    the selection problems; the analysis is then made with the first candidate, and the flag says so.
+    the selection problems; the analysis is then made with the first candidate, the flag says so, and no claim
+    holds (``reason_it_does_not_hold``), as the analysis over runs counts such a run as without a rule.
     """
     candidate = specification["candidate"]
     result: Dict = {
@@ -1838,7 +1845,16 @@ def primary_analysis_result(
     p_values = [claim_result.get("intersection_union_p_value", 1.0) for claim_result in claims.values()]
     for claim_result, adjusted_p_value in zip(claims.values(), holm_adjusted_p_values(p_values)):
         claim_result["holm_adjusted_p_value"] = adjusted_p_value
-        claim_result["holds_at_level"] = bool(claim_result["available"] and adjusted_p_value <= specification["level"])
+        if not claim_result["available"]:
+            reason_it_does_not_hold = f"not available: {claim_result['reason']}"
+        elif not result["candidate_valid_on_selection_problems"]:
+            reason_it_does_not_hold = FAILED_SELECTION_REASON
+        elif adjusted_p_value > specification["level"]:
+            reason_it_does_not_hold = f"the Holm-adjusted p-value is above the level {specification['level']}"
+        else:
+            reason_it_does_not_hold = None
+        claim_result["holds_at_level"] = reason_it_does_not_hold is None
+        claim_result["reason_it_does_not_hold"] = reason_it_does_not_hold
     result["claims"] = claims
     return result
 
@@ -2308,7 +2324,7 @@ def _print_primary_analysis(primary_analysis: Dict) -> None:
         print(
             f"      intersection-union p {_format_p_value(claim['intersection_union_p_value'])}, Holm-adjusted over"
             f" the two claims {_format_p_value(claim['holm_adjusted_p_value'])}; holds:"
-            f" {'yes' if claim['holds_at_level'] else 'no'}"
+            f" {'yes' if claim['holds_at_level'] else 'no (' + claim['reason_it_does_not_hold'] + ')'}"
         )
 
 

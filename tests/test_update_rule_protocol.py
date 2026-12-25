@@ -22,6 +22,7 @@ import yaml
 
 import evolve_update_rules
 from evolve_update_rules import (
+    FAILED_SELECTION_REASON,
     HELD_OUT_SEED_BASE,
     LARGEST_TASK_SEED,
     META_TRAIN_SEED_BASE,
@@ -1152,19 +1153,40 @@ def test_the_primary_analysis_takes_the_largest_p_over_families_and_adjusts_the_
     assert against_tuned_seed["by_family"]["least_squares"]["discordant_count_comparator_ends_above_initial"] == 2
 
 
-def test_a_primary_claim_that_cannot_be_made_counts_with_p_value_1():
+def _primary_analysis_without_constants_only(candidate_failed_selection):
     specification = primary_analysis_specification(
         TRAINING_FAMILIES, 30, "final_validation", ["structure_and_constants"]
     )
     comparison = _comparison_with({family: {"sgd": _test_with(0.02, -0.3)} for family in TRAINING_FAMILIES})
-    result = primary_analysis_result(
-        specification, comparison, "sgd", {"evolved": _no_candidate_valid(True), "sgd": _no_candidate_valid(False)}
-    )
-    assert result["candidate_valid_on_selection_problems"] is False
+    selection_records = {"evolved": _no_candidate_valid(candidate_failed_selection), "sgd": _no_candidate_valid(False)}
+    return primary_analysis_result(specification, comparison, "sgd", selection_records)
+
+
+def test_a_primary_claim_that_cannot_be_made_counts_with_p_value_1():
+    result = _primary_analysis_without_constants_only(candidate_failed_selection=False)
+    assert result["candidate_valid_on_selection_problems"] is True
     assert result["claims"]["lower_than_constants_only"]["available"] is False
     assert [claim["holm_adjusted_p_value"] for claim in result["claims"].values()] == pytest.approx([0.04, 1.0])
     assert result["claims"]["lower_than_the_best_tuned_seed"]["holds_at_level"] is True
+    assert result["claims"]["lower_than_the_best_tuned_seed"]["reason_it_does_not_hold"] is None
     assert result["claims"]["lower_than_constants_only"]["holds_at_level"] is False
+    assert result["claims"]["lower_than_constants_only"]["reason_it_does_not_hold"].startswith("not available")
+
+
+def test_no_primary_claim_holds_in_a_run_whose_structure_search_failed_selection(capsys):
+    result = _primary_analysis_without_constants_only(candidate_failed_selection=True)
+    assert result["candidate_valid_on_selection_problems"] is False
+    against_tuned_seed = result["claims"]["lower_than_the_best_tuned_seed"]
+    # the tests are still made and reported, with the p-values of the run that did not fail selection
+    assert against_tuned_seed["available"] is True
+    assert against_tuned_seed["holm_adjusted_p_value"] == pytest.approx(0.04)
+    assert against_tuned_seed["holds_at_level"] is False
+    assert against_tuned_seed["reason_it_does_not_hold"] == FAILED_SELECTION_REASON
+    assert "failed selection" in FAILED_SELECTION_REASON
+    evolve_update_rules._print_primary_analysis(result)
+    printed = capsys.readouterr().out
+    assert "holds: yes" not in printed
+    assert f"holds: no ({FAILED_SELECTION_REASON})" in printed
 
 
 def test_the_primary_analysis_is_not_available_without_the_candidate():
