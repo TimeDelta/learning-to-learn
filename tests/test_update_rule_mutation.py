@@ -1,6 +1,7 @@
 """Mutation of update rules: weights per connection, then at most one other change per child (decision D9)."""
 
 import copy
+import itertools
 import math
 import random
 
@@ -9,7 +10,7 @@ import numpy as np
 import pytest
 import scipy.stats
 import torch
-from update_rule_test_helpers import connect, load_update_rule_config, run_rule, set_node
+from update_rule_test_helpers import connect, empty_rule, load_update_rule_config, run_rule, set_node
 
 from evolve_update_rules import apply_search_mode
 from update_rule_graph import (
@@ -19,6 +20,7 @@ from update_rule_graph import (
     build_seed_genomes,
     live_node_keys,
     scale_learning_rate,
+    unused_node_key,
 )
 from utility import repository_file
 
@@ -341,6 +343,66 @@ def test_the_constants_only_search_makes_no_structural_change(neat_config):
                 assert child.connections[connection_key].enabled == connection.enabled
                 weight_changes += child.connections[connection_key].weight != connection.weight
     assert weight_changes > 0 and bias_changes > 0
+
+
+def test_a_bias_change_that_the_bias_bound_undoes_is_no_change_and_raises_nothing(neat_config):
+    genome_config = neat_config.genome_config
+    apply_search_mode(genome_config, "constants_only")
+    genome_config.bias_mutate_rate = 1.0  # every child tries a bias change, the only change allowed
+    genome_config.weight_mutate_rate = 0.0
+    seed = build_seed_genomes(genome_config)["sgd"]
+    for node_key in live_node_keys(seed):
+        seed.nodes[node_key].bias = genome_config.bias_max_value
+    random.seed(12)
+    change_names = []
+    for _ in range(200):
+        child = copy.deepcopy(seed)
+        change_name = child.mutate(genome_config)
+        bias_changed = any(child.nodes[key].bias != node.bias for key, node in seed.nodes.items())
+        assert change_name == ("change_bias" if bias_changed else None)
+        # a child that did not change keeps the records of its seed
+        assert hasattr(child, "seed_name") is (change_name is None)
+        change_names.append(change_name)
+    # a step above the bound is undone, a step below is kept
+    assert 0 < change_names.count("change_bias") < len(change_names)
+    for _ in range(200):
+        genome = copy.deepcopy(seed)
+        reported_change = genome.mutate_bias(genome_config)
+        assert reported_change is any(genome.nodes[key].bias != node.bias for key, node in seed.nodes.items())
+
+
+def test_a_new_aggregation_is_given_only_to_a_node_with_two_or_more_inputs(neat_config):
+    genome_config = neat_config.genome_config
+    sgd = build_seed_genomes(genome_config)["sgd"]  # its only live node has one input
+    random.seed(13)
+    for _ in range(20):
+        genome = copy.deepcopy(sgd)
+        assert genome.mutate_aggregation(genome_config) is False
+        assert {key: node.aggregation for key, node in genome.nodes.items()} == {
+            key: node.aggregation for key, node in sgd.nodes.items()
+        }
+    rule = empty_rule()
+    hidden_key = set_node(rule, 7, activation="tanh")
+    connect(rule, "gradient", hidden_key, 1.0)  # a hidden node with one input
+    connect(rule, hidden_key, "parameter_update", -0.1)
+    connect(rule, "parameter", "parameter_update", -0.01)  # the update node has two inputs
+    aggregations_given = set()
+    for _ in range(60):
+        genome = copy.deepcopy(rule)
+        assert genome.mutate_aggregation(genome_config) is True
+        changed = {key for key, node in genome.nodes.items() if node.aggregation != rule.nodes[key].aggregation}
+        assert changed == {UPDATE_KEY}
+        aggregations_given.add(genome.nodes[UPDATE_KEY].aggregation)
+    assert aggregations_given == set(genome_config.aggregation_options) - {"sum"}
+
+
+def test_unused_node_key_skips_every_key_of_the_counter_that_the_genome_uses(neat_config):
+    genome_config = neat_config.genome_config
+    genome_config.node_indexer = itertools.count(500)
+    rule = empty_rule()
+    for node_key in (500, 501, 503):
+        set_node(rule, node_key)
+    assert [unused_node_key(rule, genome_config) for _ in range(3)] == [502, 504, 505]
 
 
 def test_mutation_removes_the_records_of_a_seed_and_keeps_the_update_scale(neat_config):

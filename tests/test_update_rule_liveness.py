@@ -178,10 +178,18 @@ def test_structure_signature_ignores_keys_constants_dead_parts_and_pass_through_
     assert structure_signature(split) == structure_signature(sgd)
     assert rule_complexity(split) == rule_complexity(sgd) + 2
 
-    # The aggregation of a node with one input does not matter.
+    # The aggregation of a node with one input does not matter, on the update node and on a hidden node.
     other_aggregation = copy.deepcopy(sgd)
     other_aggregation.nodes[UPDATE_KEY].aggregation = "max"
     assert structure_signature(other_aggregation) == structure_signature(sgd)
+    sign_sgd = seeds["sign_sgd"]
+    (sign_key,) = [node_key for node_key in sign_sgd.nodes if node_key not in OUTPUT_KEY_BY_NAME.values()]
+    assert sign_sgd.nodes[sign_key].activation == "sign"
+    for aggregation in ("product", "max", "min"):
+        other_aggregation_of_the_sign = copy.deepcopy(sign_sgd)
+        other_aggregation_of_the_sign.nodes[sign_key].aggregation = aggregation
+        assert structure_signature(other_aggregation_of_the_sign) == structure_signature(sign_sgd), aggregation
+        assert _take_the_same_steps(other_aggregation_of_the_sign, sign_sgd, neat_config.genome_config)
 
 
 def test_structure_signature_changes_with_a_live_function_or_connection(seeds):
@@ -226,12 +234,26 @@ def test_structure_signature_ignores_inputs_that_are_zero_at_every_step(seeds, n
     set_node(reading_a_node_that_is_zero, GRADIENT_SQUARED_KEY, activation="square")
     connect(reading_a_node_that_is_zero, "state_2", GRADIENT_SQUARED_KEY, 1.0)
     connect(reading_a_node_that_is_zero, GRADIENT_SQUARED_KEY, "parameter_update", 0.5)
+    # a product with one zero factor, and the maximum and the minimum of zeros, are zero
+    reading_a_product_with_a_zero_factor = copy.deepcopy(sgd)
+    set_node(reading_a_product_with_a_zero_factor, GRADIENT_SQUARED_KEY, aggregation="product")
+    connect(reading_a_product_with_a_zero_factor, "gradient", GRADIENT_SQUARED_KEY, 1.0)
+    connect(reading_a_product_with_a_zero_factor, "state_2", GRADIENT_SQUARED_KEY, 1.0)
+    connect(reading_a_product_with_a_zero_factor, GRADIENT_SQUARED_KEY, "parameter_update", 0.5)
     variants = [
         with_a_connection_of_weight_zero,
         reading_a_slot_that_is_never_written,
         reading_a_slot_written_with_zero,
         reading_a_node_that_is_zero,
+        reading_a_product_with_a_zero_factor,
     ]
+    for aggregation in ("max", "min"):
+        reading_an_extremum_of_zeros = copy.deepcopy(sgd)
+        set_node(reading_an_extremum_of_zeros, GRADIENT_SQUARED_KEY, aggregation=aggregation)
+        connect(reading_an_extremum_of_zeros, "state_1", GRADIENT_SQUARED_KEY, 1.0)
+        connect(reading_an_extremum_of_zeros, "state_2", GRADIENT_SQUARED_KEY, 1.0)
+        connect(reading_an_extremum_of_zeros, GRADIENT_SQUARED_KEY, "parameter_update", 0.5)
+        variants.append(reading_an_extremum_of_zeros)
     for variant in variants:
         assert structure_signature(variant) == structure_signature(sgd)
         assert _take_the_same_steps(variant, sgd, neat_config.genome_config)

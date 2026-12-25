@@ -3,6 +3,7 @@
 import copy
 import functools
 import random
+import re
 
 import pytest
 import torch
@@ -12,10 +13,12 @@ from update_rule_graph import (
     ACTIVATION_FUNCTIONS,
     AGGREGATION_FUNCTIONS,
     OUTPUT_KEY_BY_NAME,
+    PIN_NAME_BY_KEY,
     SEED_RULES,
     STATE_SLOT_COUNT,
     build_seed_genomes,
     describe_update_rule,
+    live_incoming_connections,
     scale_update,
 )
 
@@ -124,6 +127,44 @@ def test_the_functions_of_the_formula_are_those_of_the_interpreter():
 def test_the_printed_formula_of_a_seed_gives_the_steps_of_the_interpreter(seed_name, neat_config):
     seed = build_seed_genomes(neat_config.genome_config)[seed_name]
     assert_the_formula_gives_the_steps_of_the_interpreter(seed, neat_config.genome_config, step_count=12)
+
+
+def _assert_a_hidden_node_has_a_named_line_exactly_when_it_is_used_more_than_once(genome):
+    text = describe_update_rule(genome)
+    lines = text.split("\n")
+    use_count = {}
+    for node_inputs in live_incoming_connections(genome).values():
+        for source_key, _ in node_inputs:
+            use_count[source_key] = use_count.get(source_key, 0) + 1
+    hidden_keys = [node_key for node_key in live_incoming_connections(genome) if node_key not in PIN_NAME_BY_KEY]
+    for node_key in hidden_keys:
+        name = f"n{node_key}"
+        named_lines = [index for index, line in enumerate(lines) if line.startswith(f"{name} = ")]
+        if use_count.get(node_key, 0) > 1:
+            (named_line,) = named_lines
+            # every use reads the name; an output that another node reads is written out there, so its uses
+            # can add more
+            later_text = "\n".join(lines[named_line + 1 :])
+            assert len(re.findall(rf"\b{name}\b", later_text)) >= use_count[node_key], (name, text)
+        else:
+            assert named_lines == [] and not re.search(rf"\b{name}\b", text), (name, text)
+
+
+def test_a_hidden_node_used_more_than_once_gets_its_own_line_and_is_written_out_nowhere_else(neat_config):
+    seeds = build_seed_genomes(neat_config.genome_config)
+    for seed in seeds.values():
+        _assert_a_hidden_node_has_a_named_line_exactly_when_it_is_used_more_than_once(seed)
+    # the two moments of adam are each read by the update and written to their state slot
+    adam_lines = describe_update_rule(seeds["adam"]).split("\n")
+    assert sum(bool(re.match(r"n\d+ = ", line)) for line in adam_lines) == 2
+    assert [line.split(" = ")[0] for line in adam_lines][2:] == ["parameter_update", "next_state_0", "next_state_1"]
+    random.seed(12)
+    for seed in seeds.values():
+        for _ in range(10):
+            child = copy.deepcopy(seed)
+            for _ in range(4):
+                child.mutate(neat_config.genome_config)
+            _assert_a_hidden_node_has_a_named_line_exactly_when_it_is_used_more_than_once(child)
 
 
 def test_a_constant_state_output_that_is_read_is_printed(neat_config):
