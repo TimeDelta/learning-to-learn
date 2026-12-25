@@ -476,7 +476,6 @@ def graph_to_genome(
                         report.repairs["direct edge read as weight 1"] += 1
                     add_connection(source_index, node_index, 1.0)
 
-    genome.learning_rate_connection_keys = []
     genome.fitness = None
     return genome, report
 

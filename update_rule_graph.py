@@ -348,7 +348,7 @@ class UpdateRuleOptimizer:
                     incoming[node_key],
                 )
             )
-        self.update_scale = float(getattr(genome, UPDATE_SCALE_ATTRIBUTE, 1.0))
+        self.update_scale = update_scale_of(genome)
         self.state_by_parameter_name: Dict[str, List[torch.Tensor]] = {}
         self.update_count_by_parameter_name: Dict[str, int] = {}
 
@@ -525,7 +525,7 @@ def describe_update_rule(genome) -> str:
         expression_by_node_key[node_key] = (body_text, body_level)
         return body_text, body_level
 
-    update_scale = float(getattr(genome, UPDATE_SCALE_ATTRIBUTE, 1.0))
+    update_scale = update_scale_of(genome)
     output_lines = []
     for output_name, output_key in OUTPUT_KEY_BY_NAME.items():
         if output_key not in incoming:
@@ -543,13 +543,15 @@ def describe_update_rule(genome) -> str:
 # --------------------------------------------------------------------------------------------------
 class _RuleBuilder:
     """Assembles one genome. Hidden node keys come from a counter shared by all seeds, so two seeds never
-    share a hidden key and NEAT crossover never treats unrelated nodes as homologous."""
+    share a hidden key and NEAT crossover never treats unrelated nodes as homologous.
+
+    Every seed puts its learning rate into the weights of the connections into ``parameter_update``, which
+    is the identity of a sum, so that ``scale_learning_rate`` changes the learning rate of a seed."""
 
     def __init__(self, genome_config, genome_key: int, hidden_key_counter):
         self.genome_config = genome_config
         self.hidden_key_counter = hidden_key_counter
         self.genome = UpdateRuleGenome(genome_key)
-        self.learning_rate_connection_keys: List[Tuple[int, int]] = []
         for output_key in OUTPUT_KEY_BY_NAME.values():
             self._create_node(output_key, "identity", "sum", 0.0)
 
@@ -561,31 +563,26 @@ class _RuleBuilder:
         node.aggregation = aggregation
         self.genome.nodes[node_key] = node
 
-    def _connect(self, source, target_key: int, weight: float, is_learning_rate: bool) -> None:
+    def _connect(self, source, target_key: int, weight: float) -> None:
         source_key = INPUT_KEY_BY_NAME[source] if isinstance(source, str) else int(source)
         connection = _new_connection_gene(self.genome_config, (source_key, target_key))
         connection.weight = float(weight)
         connection.enabled = True
         self.genome.connections[(source_key, target_key)] = connection
-        if is_learning_rate:
-            self.learning_rate_connection_keys.append((source_key, target_key))
 
     def node(self, inputs, activation: str = "identity", aggregation: str = "sum", bias: float = 0.0) -> int:
         node_key = next(self.hidden_key_counter)
         self._create_node(node_key, activation, aggregation, bias)
         for source, weight in inputs:
-            self._connect(source, node_key, weight, is_learning_rate=False)
+            self._connect(source, node_key, weight)
         return node_key
 
-    def output(self, output_name: str, inputs, learning_rate_inputs=()) -> None:
+    def output(self, output_name: str, inputs) -> None:
         output_key = OUTPUT_KEY_BY_NAME[output_name]
         for source, weight in inputs:
-            self._connect(source, output_key, weight, is_learning_rate=False)
-        for source, weight in learning_rate_inputs:
-            self._connect(source, output_key, weight, is_learning_rate=True)
+            self._connect(source, output_key, weight)
 
     def finish(self):
-        self.genome.learning_rate_connection_keys = list(self.learning_rate_connection_keys)
         self.genome.fitness = None
         return self.genome
 
@@ -608,25 +605,25 @@ def _bias_corrected(builder: _RuleBuilder, moment_key: int, decay: float) -> int
 
 
 def _sgd(builder: _RuleBuilder, learning_rate: float) -> None:
-    builder.output("parameter_update", [], learning_rate_inputs=[("gradient", -learning_rate)])
+    builder.output("parameter_update", [("gradient", -learning_rate)])
 
 
 def _sign_sgd(builder: _RuleBuilder, learning_rate: float) -> None:
     gradient_sign = builder.node([("gradient", 1.0)], activation="sign")
-    builder.output("parameter_update", [], learning_rate_inputs=[(gradient_sign, -learning_rate)])
+    builder.output("parameter_update", [(gradient_sign, -learning_rate)])
 
 
 def _momentum(builder: _RuleBuilder, learning_rate: float, momentum: float = 0.9) -> None:
     velocity = builder.node([("state_0", momentum), ("gradient", 1.0)])
     builder.output("next_state_0", [(velocity, 1.0)])
-    builder.output("parameter_update", [], learning_rate_inputs=[(velocity, -learning_rate)])
+    builder.output("parameter_update", [(velocity, -learning_rate)])
 
 
 def _nesterov(builder: _RuleBuilder, learning_rate: float, momentum: float = 0.9) -> None:
     velocity = builder.node([("state_0", momentum), ("gradient", 1.0)])
     lookahead = builder.node([("gradient", 1.0), (velocity, momentum)])
     builder.output("next_state_0", [(velocity, 1.0)])
-    builder.output("parameter_update", [], learning_rate_inputs=[(lookahead, -learning_rate)])
+    builder.output("parameter_update", [(lookahead, -learning_rate)])
 
 
 def _adagrad(builder: _RuleBuilder, learning_rate: float, epsilon: float = 1e-10) -> None:
@@ -636,7 +633,7 @@ def _adagrad(builder: _RuleBuilder, learning_rate: float, epsilon: float = 1e-10
     inverse_root = builder.node([(root, 1.0)], activation="reciprocal", bias=epsilon)
     scaled_gradient = builder.node([("gradient", 1.0), (inverse_root, 1.0)], aggregation="product")
     builder.output("next_state_1", [(accumulator, 1.0)])
-    builder.output("parameter_update", [], learning_rate_inputs=[(scaled_gradient, -learning_rate)])
+    builder.output("parameter_update", [(scaled_gradient, -learning_rate)])
 
 
 def _rmsprop(builder: _RuleBuilder, learning_rate: float, decay: float = 0.99, epsilon: float = 1e-8) -> None:
@@ -646,7 +643,7 @@ def _rmsprop(builder: _RuleBuilder, learning_rate: float, decay: float = 0.99, e
     inverse_root = builder.node([(root, 1.0)], activation="reciprocal", bias=epsilon)
     scaled_gradient = builder.node([("gradient", 1.0), (inverse_root, 1.0)], aggregation="product")
     builder.output("next_state_1", [(second_moment, 1.0)])
-    builder.output("parameter_update", [], learning_rate_inputs=[(scaled_gradient, -learning_rate)])
+    builder.output("parameter_update", [(scaled_gradient, -learning_rate)])
 
 
 def _adam_direction(builder: _RuleBuilder, beta1: float, beta2: float, epsilon: float, centered: bool) -> int:
@@ -670,7 +667,7 @@ def _adam(
     builder: _RuleBuilder, learning_rate: float, beta1: float = 0.9, beta2: float = 0.999, epsilon: float = 1e-8
 ) -> None:
     direction = _adam_direction(builder, beta1, beta2, epsilon, centered=False)
-    builder.output("parameter_update", [], learning_rate_inputs=[(direction, -learning_rate)])
+    builder.output("parameter_update", [(direction, -learning_rate)])
 
 
 def _adamw(
@@ -682,11 +679,7 @@ def _adamw(
     epsilon: float = 1e-8,
 ) -> None:
     direction = _adam_direction(builder, beta1, beta2, epsilon, centered=False)
-    builder.output(
-        "parameter_update",
-        [],
-        learning_rate_inputs=[(direction, -learning_rate), ("parameter", -learning_rate * weight_decay)],
-    )
+    builder.output("parameter_update", [(direction, -learning_rate), ("parameter", -learning_rate * weight_decay)])
 
 
 def _adabelief(
@@ -706,14 +699,14 @@ def _adabelief(
     above 3.2e-3 and so shorten the steps wherever the gradient deviates from its mean by less than that.
     """
     direction = _adam_direction(builder, beta1, beta2, epsilon, centered=True)
-    builder.output("parameter_update", [], learning_rate_inputs=[(direction, -learning_rate)])
+    builder.output("parameter_update", [(direction, -learning_rate)])
 
 
 def _lion(builder: _RuleBuilder, learning_rate: float, beta1: float = 0.9, beta2: float = 0.99) -> None:
     interpolation = builder.node([("state_0", beta1), ("gradient", 1.0 - beta1)], activation="sign")
     momentum = builder.node([("state_0", beta2), ("gradient", 1.0 - beta2)])
     builder.output("next_state_0", [(momentum, 1.0)])
-    builder.output("parameter_update", [], learning_rate_inputs=[(interpolation, -learning_rate)])
+    builder.output("parameter_update", [(interpolation, -learning_rate)])
 
 
 # name -> (builder function, default learning rate)
@@ -853,15 +846,71 @@ def build_seed_genomes(
     return genomes
 
 
-def scale_learning_rate(genome, factor: float):
-    """Return a copy of a seed genome whose learning-rate edges are multiplied by ``factor``."""
+def unused_node_key(genome, genome_config) -> int:
+    """The next key of the config's node counter that ``genome`` does not use yet."""
+    if genome_config.node_indexer is None:
+        genome_config.node_indexer = itertools.count(max(list(genome.nodes) + [len(OUTPUT_NAMES) - 1]) + 1)
+    node_key = next(genome_config.node_indexer)
+    while node_key in genome.nodes:
+        node_key = next(genome_config.node_indexer)
+    return node_key
+
+
+def scale_learning_rate(genome, factor: float, genome_config=None):
+    """Return a copy of any genome whose parameter update is ``factor`` times larger, through its genes.
+
+    When ``parameter_update`` is the identity of a sum and no connection leaves it, its bias and the weights
+    of all its incoming connections are multiplied by ``factor``. A seed is built that way, with its learning
+    rate in those weights, so a scaled seed is the seed with ``factor`` times its learning rate. Otherwise
+    the node's activation, aggregation, bias, response and incoming connections move to a new hidden node,
+    the connections that left ``parameter_update`` leave that node instead, and ``parameter_update`` becomes
+    the identity of the new node times ``factor``. This needs ``genome_config``, whose node counter gives
+    the key of the new node. Either way every update is ``factor`` times the update of the original rule at
+    every step, and every state slot is written as before.
+
+    Unlike with ``scale_update`` the factor is part of the graph, so mutation can change it and crossover
+    passes it on. A recorded learning rate (``genome.hyperparameters["learning_rate"]``) is multiplied too.
+    """
     scaled = copy.deepcopy(genome)
-    for connection_key in getattr(genome, "learning_rate_connection_keys", []):
-        scaled.connections[connection_key].weight *= factor
-    if hasattr(scaled, "hyperparameters") and "learning_rate" in scaled.hyperparameters:
+    update_key = OUTPUT_KEY_BY_NAME["parameter_update"]
+    if update_key not in scaled.nodes:
+        raise ValueError("the genome has no parameter_update node")
+    update_node = scaled.nodes[update_key]
+    incoming_keys = [connection_key for connection_key in scaled.connections if connection_key[1] == update_key]
+    outgoing_keys = [connection_key for connection_key in scaled.connections if connection_key[0] == update_key]
+    if update_node.activation == "identity" and update_node.aggregation == "sum" and not outgoing_keys:
+        update_node.bias = float(update_node.bias) * factor
+        for connection_key in incoming_keys:
+            scaled.connections[connection_key].weight = float(scaled.connections[connection_key].weight) * factor
+    else:
+        if genome_config is None:
+            raise ValueError(
+                "parameter_update is not the identity of a sum, or a connection leaves it: scaling it needs a new"
+                " node, whose key comes from the genome config"
+            )
+        function_node_key = unused_node_key(scaled, genome_config)
+        function_node = copy.deepcopy(update_node)
+        function_node.key = function_node_key
+        scaled.nodes[function_node_key] = function_node
+        for source_key, _ in incoming_keys:
+            _move_connection(scaled, (source_key, update_key), (source_key, function_node_key))
+        for _, target_key in outgoing_keys:
+            _move_connection(scaled, (update_key, target_key), (function_node_key, target_key))
+        update_node.activation, update_node.aggregation = "identity", "sum"
+        update_node.bias, update_node.response = 0.0, 1.0
+        factor_connection = _new_connection_gene(genome_config, (function_node_key, update_key))
+        factor_connection.weight, factor_connection.enabled = float(factor), True
+        scaled.connections[(function_node_key, update_key)] = factor_connection
+    if "learning_rate" in getattr(scaled, "hyperparameters", {}):
         scaled.hyperparameters = {**scaled.hyperparameters}
         scaled.hyperparameters["learning_rate"] = scaled.hyperparameters["learning_rate"] * factor
     return scaled
+
+
+def _move_connection(genome, old_key: Tuple[int, int], new_key: Tuple[int, int]) -> None:
+    connection = genome.connections.pop(old_key)
+    connection.key = new_key
+    genome.connections[new_key] = connection
 
 
 def update_scale_of(genome) -> float:
@@ -870,12 +919,12 @@ def update_scale_of(genome) -> float:
 
 
 def scale_update(genome, factor: float):
-    """Return a copy of any genome whose parameter update is multiplied by ``factor``.
+    """Return a copy of any genome whose parameter update is multiplied by ``factor``, outside its genes.
 
-    For a seed this is the same change as ``scale_learning_rate``, up to rounding. Unlike it, this works for
-    every rule, evolved ones included, because the factor is applied to the graph's output and not to
-    particular edges. The factor is stored on the genome, outside the graph: mutation does not change it
-    and crossover does not pass it on.
+    The factor is stored on the genome, outside the graph: mutation does not change it, crossover does not
+    pass it on and the graph format of the VAE bridge does not hold it. It changes no gene, so it suits a
+    rule that is retuned after the search. For a seed it gives the same steps as ``scale_learning_rate``, up
+    to rounding.
     """
     scaled = copy.deepcopy(genome)
     setattr(scaled, UPDATE_SCALE_ATTRIBUTE, update_scale_of(genome) * float(factor))
