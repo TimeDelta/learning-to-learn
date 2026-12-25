@@ -1786,6 +1786,29 @@ def test_a_candidate_that_failed_the_check_in_a_claim_family_makes_no_claim_and_
     assert set(comparison["claims_over_families"]["constants_only"][field_name]) == {"sgd", "adam", "fast_sgd"}
 
 
+def test_the_every_tuned_seed_claim_takes_the_largest_p_value_over_the_tuned_seeds(seeds):
+    problems = make_problem_suite(TRAINING_FAMILIES, problems_per_family=3, random_seed=13)
+    rules = {
+        "sgd": seeds["sgd"],
+        # a hundredth of the learning rate: the candidate is lower on every problem
+        "slow_sgd": scale_learning_rate(seeds["sgd"], 0.01),
+        "evolved": scale_learning_rate(seeds["sgd"], 0.5),
+    }
+    comparison = compare_on_held_out(
+        rules, problems, steps=6, candidate_names=("evolved",), tuned_seed_names=["sgd", "slow_sgd"]
+    )
+    field_name = "final_validation_log_ratio"
+    claims = comparison["claims_over_families"]["evolved"][field_name]
+    # three problems per family, all lower: the exact one-sided p-value is 1/8 in each family
+    assert claims["slow_sgd"]["intersection_union_p_value"] == pytest.approx(0.125)
+    assert claims["sgd"]["intersection_union_p_value"] == 1.0
+    every_tuned_seed = comparison["every_tuned_seed"]["evolved"][field_name]
+    assert every_tuned_seed["tuned_seeds"] == ["sgd", "slow_sgd"]
+    assert every_tuned_seed["intersection_union_p_value"] == 1.0
+    assert every_tuned_seed["hodges_lehmann_estimate_below_zero_against_every_tuned_seed_in_every_family"] is False
+    assert claims["slow_sgd"]["hodges_lehmann_estimate_below_zero_in_every_family"] is True
+
+
 def test_a_comparison_without_rules_reported_separately_tests_every_pair_in_the_claims():
     comparison = _comparison_with_rules_reported_separately(None)
     assert comparison["tests_reported_separately"] == {} and comparison["claims_not_made"] == {}
