@@ -3,7 +3,9 @@ neat-python @ git+https://github.com/CodeReclaimers/neat-python@37bc8bb73fd6153a
 # update-rule search gives the same numbers under numpy 1.26.4 (Python 3.12) and numpy 2.5.5 (Python 3.13).
 numpy>=1.23
 # torch 2.16.0 no longer exposes torch.jit.script, torch.jit.load or torch.jit.save, which genome.py,
-# graph_builder.py and computation_graphs/ call. Checked 25 December 2026: 2.15.0 runs the test suite.
+# graph_builder.py and computation_graphs/ call. torch_geometric 2.8.1, the newest release on 25 December
+# 2026, calls torch.jit.script when it is imported (torch_geometric/nn/pool/select/base.py:65), so under
+# torch 2.16.0 the VAE cannot be imported either. Checked 25 December 2026: 2.15.0 runs the test suite.
 torch<2.16
 torch_geometric
 fbm
