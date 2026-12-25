@@ -63,13 +63,14 @@ the two discordant counts of the latter.
 Secondary comparisons
 ---------------------
 
-The tables of ``SECONDARY_TABLES`` are computed as in steps 1 to 3 from the paired tests that every run stored:
-the two primary comparisons at the long horizon, in the score fields of the two other selection objectives, on
-the held-out families with the rules as selected and with retuned update scales, and the ``constants_only`` rule
-against the best tuned seed. Each table is one family for Holm's adjustment over its rows; nothing is adjusted
-across tables. A row rests on the runs that define it, and the number of runs in which one of its two rules was
-not valid before held-out scoring in the family of the row is given beside it. Such a test is still used here,
-also where its run reports it separately (``tests_reported_separately``, at the long horizon).
+The tables of ``SECONDARY_TABLES`` are computed as in steps 1 to 3 from the paired tests that every run stored.
+Four of them hold the two primary comparisons: at the long horizon, in the score fields of the two other
+selection objectives, on the held-out families with the rules as selected and on the held-out families with
+retuned update scales. The fifth compares the ``constants_only`` rule with the best tuned seed. Each table is
+one family for Holm's adjustment over its rows; nothing is adjusted across tables. A row rests on the runs that
+define it, and the number of runs in which one of its two rules was not valid before held-out scoring in the
+family of the row is given beside it. Such a test is still used here, also where its run reports it separately
+(``tests_reported_separately``, at the long horizon).
 
 Extract and README table
 ------------------------

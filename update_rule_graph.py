@@ -200,8 +200,8 @@ class UpdateRuleGenome(neat.DefaultGenome):
     1. every connection mutates its weight with probability ``weight_mutate_rate`` (LogScaleConnectionGene);
     2. then, with a probability equal to the sum of the settings named in ``SINGLE_CHANGE_SETTINGS``,
        exactly one other change is made. Its kind is drawn with probabilities proportional to those settings
-       among the kinds that the genome allows (a new aggregation needs a node with two or more inputs, a
-       deletion of a node needs a hidden node, and so on).
+       among the kinds that the genome allows (for example, a new aggregation needs a node with two or more
+       inputs and a deletion of a node needs a hidden node).
 
     Every such change is made in the live part of the rule (``live_node_keys``), where it can change what
     the rule computes. A new connection gets a small weight, a random sign times 10 ** u with u uniform on
@@ -576,8 +576,8 @@ def structure_signature(genome) -> Tuple:
     - a node without input is a constant whatever its activation;
     - an input that is zero at every step (a connection of weight zero, a node that is zero, a state slot
       that is never written or only ever written with zero; see ``_zero_at_every_step``) is left out of a
-      sum, makes a product the constant activation(bias), and is a constant among the inputs of a maximum
-      or minimum.
+      sum and makes a product the constant activation(bias); among the inputs of a maximum or minimum it is
+      a constant.
 
     A rule counts as a new structure when its signature differs from that of every seed rule. The signature
     is syntactic: it compares graphs, so rules with different signatures can still compute the same updates,
@@ -1200,8 +1200,8 @@ def scale_learning_rate(genome, factor: float, genome_config=None):
     When ``parameter_update`` is the identity of a sum and no connection leaves it, its bias and the weights
     of all its incoming connections are multiplied by ``factor``. A seed is built that way, with its learning
     rate in those weights, so a scaled seed is the seed with ``factor`` times its learning rate. Otherwise
-    the node's activation, aggregation, bias, response and incoming connections move to a new hidden node,
-    the connections that left ``parameter_update`` leave that node instead, and ``parameter_update`` becomes
+    the node's activation, aggregation, bias, response and incoming connections move to a new hidden node.
+    The connections that left ``parameter_update`` leave that node instead, and ``parameter_update`` becomes
     the identity of the new node times ``factor``. This needs ``genome_config``, whose node counter gives
     the key of the new node. Either way every update is ``factor`` times the update of the original rule at
     every step, and every state slot is written as before.

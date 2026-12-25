@@ -234,7 +234,7 @@ def test_structure_signature_ignores_inputs_that_are_zero_at_every_step(seeds, n
     set_node(reading_a_node_that_is_zero, GRADIENT_SQUARED_KEY, activation="square")
     connect(reading_a_node_that_is_zero, "state_2", GRADIENT_SQUARED_KEY, 1.0)
     connect(reading_a_node_that_is_zero, GRADIENT_SQUARED_KEY, "parameter_update", 0.5)
-    # a product with one zero factor, and the maximum and the minimum of zeros, are zero
+    # a product with one zero factor is zero, and so are the maximum and the minimum of zeros
     reading_a_product_with_a_zero_factor = copy.deepcopy(sgd)
     set_node(reading_a_product_with_a_zero_factor, GRADIENT_SQUARED_KEY, aggregation="product")
     connect(reading_a_product_with_a_zero_factor, "gradient", GRADIENT_SQUARED_KEY, 1.0)

@@ -39,13 +39,14 @@ What a run does
        NEAT as configured: a child may also get one structural change (``UpdateRuleGenome.mutate``).
 
    The first two are controls for the claim "evolution found a new rule": a gain that they also reach comes
-   from tuning constants, not from a new structure. The first generation holds every tuned seed rule once,
-   unchanged, and children one mutation away from them. An evolution runs generation after generation until
-   its budget is used; in the last generation the genomes are scored in order while the budget lasts and the
-   others get the fitness of an invalid rule. An evolution that finds too few new rules stops after
-   ``GENERATION_LIMIT_FACTOR`` times as many generations as the budget would fill with new rules only, and
-   says so (``budget_reached`` is false). The search is one population (``compatibility_threshold = inf`` in
-   the NEAT config); the history holds the species sizes of every generation, so that this can be checked.
+   from tuning constants, not from a new structure. The first generation holds every tuned seed rule once
+   without a change; the rest of it are children one mutation away from them. An evolution runs generation
+   after generation until its budget is used; in the last generation the genomes are scored in order while
+   the budget lasts and the others get the fitness of an invalid rule. An evolution that finds too few new
+   rules stops after ``GENERATION_LIMIT_FACTOR`` times as many generations as the budget would fill with new
+   rules only, and says so (``budget_reached`` is false). The search is one population
+   (``compatibility_threshold = inf`` in the NEAT config); the history holds the species sizes of every
+   generation, so that this can be checked.
    Fitness is the Pareto front index (``pareto.nondominated_sort``) over three objectives to minimize: final
    validation loss, a loss area (validation loss when ``--selection-objective`` is ``validation_area``,
    training loss otherwise) and rule complexity. Ties within a front are broken by ``--selection-objective``.
@@ -69,7 +70,7 @@ What a run does
    problems (``retune_update_scales``). The retuned rules are also checked at ``--long-horizon-steps`` on the
    retuning problems before their long-horizon comparison. At ``--long-horizon-steps``, a rule that failed the
    check in a family is reported separately there: its tests in that family are kept apart
-   from the others (``tests_reported_separately``), enter no claim and form Holm families of their own, and a
+   from the others (``tests_reported_separately``), enter no claim and form Holm families of their own. A
    candidate that failed in a claim family makes no claim. A family that no check covered (a held-out family
    without retuning problems) is marked as not checked. At ``--steps`` the rules whose selection or retuning
    failed are only marked, so that the primary analysis keeps both of its comparators.
@@ -80,7 +81,8 @@ final validation loss above the initial one and lowers the validation loss on av
 
 Comparisons (``compare_on_held_out``) are paired over the problems of one family. A test is the exact Wilcoxon
 signed-rank test with Pratt's treatment of zero differences; its estimate is the Hodges-Lehmann estimate with
-the interval that inverts the test, and the share of problems on which the candidate is lower
+the two-sided interval that inverts the two-sided test and the one-sided upper bound that inverts the one-sided
+test. The share of problems on which the candidate is lower is given with them
 (``update_rule_statistics.compare_candidate_with_baseline``). The mean difference is kept as a description
 that depends on the cap and never stands next to a p-value. Failures are counted: for every rule and family
 the problems that diverged and the problems that end above their initial validation loss (a diverged problem
@@ -129,7 +131,7 @@ logs their names (``files_of_an_earlier_run``). All JSON files write a missing n
     ``task_seed``, ``search_seed`` and ``largest_generation_count`` (``largest_generation_count_for``).
     ``problem_sets``: for ``meta_training``, ``selection``, ``held_out`` and ``retuning``, the ``seed`` passed
     to ``make_problem_suite``, ``families``, ``problems_per_family``, ``seed_by_family`` (seed plus the
-    family's offset) and ``problem_digests`` (SHA-256 of each problem's training and validation data).
+    family's offset) and ``problem_digests`` (SHA-256 of each problem's family, training data and validation data).
     ``steps_without_sample_reuse``: the largest number of steps in which no streaming problem uses a training
     sample twice (null without streaming problems); ``largest_horizon_steps``.
     ``code``: ``git_commit``, ``git_changed_tracked_files``, ``git_untracked_files`` (empty outside a git
@@ -1166,7 +1168,7 @@ def evolve(
 ) -> EvolutionResult:
     """Run NEAT from the tuned seed rules until ``rules_per_search`` rules are run (``SearchBudget``).
 
-    The first generation holds every tuned seed rule once, unchanged, and fills the rest of the population
+    The first generation holds every tuned seed rule once without a change and fills the rest of the population
     with children one change away from them: a child that a mutation leaves equal to its seed rule is mutated
     again, up to ``FIRST_GENERATION_MUTATION_ATTEMPTS`` times (one call of ``UpdateRuleGenome.mutate`` leaves
     a rule of one connection unchanged with probability of about 0.6 at the configured rates, and of about 0.8
@@ -1812,8 +1814,8 @@ def primary_analysis_result(
     Each claim gets its per-family tests, its intersection-union p-value, the Holm-adjusted p-value over the
     two claims (an unavailable claim counts with p-value 1) and ``holds_at_level``.
     ``candidate_valid_on_selection_problems`` is false when no candidate of the structure search was valid on
-    the selection problems; the analysis is then made with the first candidate, the flag says so, and no claim
-    holds (``reason_it_does_not_hold``), as the analysis over runs counts such a run as without a rule.
+    the selection problems; the analysis is then made with the first candidate and the flag says so. No claim
+    holds then (``reason_it_does_not_hold``), as the analysis over runs counts such a run as without a rule.
     """
     candidate = specification["candidate"]
     result: Dict = {
@@ -2162,7 +2164,7 @@ SECONDARY_ANALYSES_TEXT = (
     " selection problems for the training families and on the retuning problems for the held-out families (the"
     " retuned rules on the retuning problems of their family). In a family where the candidate or the other"
     " rule failed that check, the test is reported separately (tests_reported_separately): it enters no claim"
-    " and its own Holm family, and a candidate that failed in a claim family makes no claim (claims_not_made)."
+    " and its own Holm family. A candidate that failed in a claim family makes no claim (claims_not_made)."
     " At the training horizon a rule whose selection or retuning failed is only marked. Every one of these is"
     " secondary."
 )
@@ -2587,7 +2589,7 @@ def _comparisons_at_both_horizons(
     rules_not_valid_by_family_at_each_horizon: Dict[int, Tuple[Dict[str, List[str]], str]],
 ) -> Dict:
     """``compare_on_held_out`` at ``--steps`` and at ``--long-horizon-steps``, each marked with the result of the
-    check before held-out scoring at its horizon (rules not valid by family, and what the check was). At the
+    check before held-out scoring at its horizon (the rules not valid by family and what the check was). At the
     long horizon the rules that failed the check are reported separately."""
     comparisons = {}
     for horizon_steps in dict.fromkeys((args.steps, args.long_horizon_steps)):
@@ -2786,7 +2788,7 @@ def _select_rules(
     elapsed_seconds_by_stage: Dict[str, float],
 ) -> Tuple[Dict[str, object], Dict]:
     """Step 4 of the module docstring: select one rule per method by the same procedure for every method,
-    check the selected rules at the long horizon, and write selection.json and rules.pkl. Return the rules and
+    check the selected rules at the long horizon and write selection.json and rules.pkl. Return the rules and
     the contents of selection.json; the records of the evolutions get the description of their rule."""
     stage_start_time = time.perf_counter()
     seed_tuning = searches.seed_tuning

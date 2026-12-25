@@ -21,8 +21,7 @@ if str(REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(REPOSITORY_ROOT))
 
 # The models in these tests have at most a few thousand parameters, so intra-op threads cannot speed them
-# up, and on a machine whose cores are busy they slow every small tensor operation down by two orders of
-# magnitude (measured: 3.9 s against 0.017 s for ten training steps on two problems).
+# up, and on a machine whose cores are busy they slow small tensor operations down.
 torch.set_num_threads(1)
 
 
