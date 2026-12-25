@@ -12,7 +12,7 @@
   - [Stabilizing Graph Decoding](#stabilizing-graph-decoding)
   - [Module Freeze Scheduling](#module-freeze-scheduling)
   - [Latent Decoder Relaxation](#latent-decoder-relaxation)
-  - [Generative Cross-Species Crossover (Graph-VAE)](#generative-cross-species-crossover-graph-vae)
+  - [Graph-VAE Offspring and Planned Cross-Species Crossover](#graph-vae-offspring-and-planned-cross-species-crossover)
   - [Other explanations to incorporate](#other-explanations-to-incorporate-todo)
 - [Update-Rule Search](#update-rule-search-added-25-december-2026)
   - [Why it exists](#why-it-exists)
@@ -23,7 +23,6 @@
 - [Visualizing Final Population Snapshots](#visualizing-final-population-snapshots)
 - [Other Papers that Might be Useful](#other-papers-that-might-be-useful)
 - [Abbreviations](#abbreviations)
-- [References](#references)
 - [References](#references)
 
 ## Setup and Tests
@@ -48,13 +47,13 @@ python -m pytest -q
   - Limited adaptability: The final solution is static (even ones with continued online learning have a static learning paradigm)
   - Most focus only on topology and/or weights
      - “Such experimental trials convinced us that to solve the [Neural Architecture Search] dilemma, the connectionist paradigm alone is not adequate.” [1](#references)
-  - Weight sharing speeds up the search by reducing the size of the search space but "there is evidence that [weight sharing] inhibits the search for optimal architectures (Yu et al., 2020)" though this would only apply under some circumstances. [5](#references)
+  - Weight sharing speeds up the search by letting candidate architectures share weights, so that they are trained together, but "there is evidence that [weight sharing] inhibits the search for optimal architectures (Yu et al., 2020)" [5](#references); this may apply only under some circumstances ([5](#references) does not qualify the claim).
   - Can take a while to find solution
-     - [5](#references) addresses this by linearizing the loss function of untrained networks at the data points in each batch and using Kendall’s Tau correlation coefficient, which measures the strength and direction of association that exists between two variables, to determine that an initialized network is not worth training.
-     It is uncertain whether this generalizes to harder tasks.
+     - [5](#references) addresses this by scoring untrained networks: on one mini-batch it records which rectified linear units each input switches on, builds a kernel from the Hamming distances between these binary codes and uses the log-determinant of the kernel as the score (the first arXiv version compared Jacobians of the network output instead). The search samples N untrained networks and keeps the highest-scoring one without training any of them. Kendall’s Tau correlation coefficient, which measures the strength and direction of association between two variables, shows how well the score agrees with the accuracy after training.
+     [5](#references) reports results up to ImageNet16-120 and one plot on ImageNet (scored on a mini-batch of ImageNette2, a 10-class subset of ImageNet) and limits its scope to convolutional image classifiers; it is uncertain whether the score works for harder tasks.
      It also remains to be seen whether it can be used for an unsupervised context.
      It might be adaptable to reinforcement learning but that has not been shown and could prove unstable due to the general sparsity of signal in the reinforcement context.
-     It's also unclear if this method can be adapted to spiking neural networks.
+     Kim et al. adapt the score to spiking neural networks: they normalize the Hamming distance for the sparsity of the spike patterns ([61](#references)).
 
 ## Proposed Solution
 ### Initial Population
@@ -74,27 +73,27 @@ To generate the corresponding .pt files, run `python scripts/build_seed_optimize
 
 A central innovation is the use of **Pareto-based multi-objective optimization** for evaluating and selecting candidate networks.
 Each network (or "individual") in the population is evaluated on multiple objectives rather than a single metric.
-One set of objectives reflect task-specific performance and another reflects computational cost.
+One set of objectives reflects task performance and another reflects cost: time and memory in the TorchScript-genome search (`main.py`; at present memory is recorded as 0 for every evaluated genome, because `evaluate_optimizer` never measures it), rule complexity in the update-rule search (`evolve_update_rules.py`; the number of hidden nodes and enabled connections that affect the rule's outputs). The TorchScript-genome search also adds a novelty score by default.
 Instead of combining these objectives into a single weighted fitness score, the algorithm employs **Pareto ranking** via non-dominated sorting: an individual is considered fitter if it is *Pareto-superior*-that is, better in at least one objective without being worse in any other-compared to others in the population ([53](#references)).
 
-Using Pareto-based selection yields a diverse **Pareto front** of solutions, each representing a different balance of objectives (for example, one network might be extremely simple but moderately accurate, while another is more complex but achieves higher accuracy).
-This approach has several advantages for evolving learning systems:
+Pareto-based selection identifies in each generation a **Pareto front**: the solutions that no other member of the population dominates, each a different balance of objectives (for example, one network might be fast but less accurate, while another is slower but more accurate).
+This approach is meant to bring several advantages for evolving learning systems:
 
-* **Robust, Generalizable Solutions:**
-Multi-objective evolution tends to produce more robust models than optimizing a single metric.
-The algorithm doesn't commit to one arbitrary trade-off; instead, it preserves a spectrum of high-performing solutions.
-Researchers can then analyze this Pareto front for insights into how different architectures trade off performance vs. complexity ([53](#references)).
+* **Robust, Generalizable Solutions (hypothesis):**
+The hypothesis is that multi-objective evolution produces more robust models than optimizing a single metric; this project has not tested it.
+Non-dominated sorting ranks every genome of a better Pareto front above every genome of a worse one, so no single trade-off decides between fronts ([53](#references)); within a front, the TorchScript-genome search breaks ties by the mean of the min–max-normalized metrics (task loss and its area, time, memory (at present always 0) and, by default, the novelty score) and the update-rule search by its selection objective, rather than by NSGA-II's crowding distance.
+Neither search saves its fronts. The TorchScript-genome search logs each evaluated genome's task loss, loss area, time, memory (at present always 0) and fitness, whose integer part identifies the genome's front, so each generation's fronts can be read from that log; the novelty score, an objective by default, is logged only as a mean per species, so the fronts cannot be recomputed from the logged metrics. The update-rule search would need new code to save its fronts.
 * **Favoring Minimal Architectures:**
-By explicitly treating computational cost as an objective to minimize, the evolution **naturally favors minimal efficient networks** that align with the Minimum Description principle-the best solution is the simplest one that explains the data ([55](#references)).
-The smallest networks that still perform well can be seen as **minimum description estimates (MDEs)** of the task.
-These MDEs are not just efficient; they are also scientifically interpretable, as they highlight the core components necessary to implement a given function or behavior.
+By treating cost as objectives to minimize (time in the TorchScript-genome search, where memory is also an objective but at present always 0, and rule complexity in the update-rule search), the evolution **favors cheaper networks among otherwise equal ones**; the hope is that the smallest networks that still perform well follow the spirit of the minimum description length (MDL) principle: choose the model that gives the shortest description of the data ([55](#references)).
+The smallest networks that still perform well can be seen as what this README calls **minimum description estimates (MDEs)** of the task.
+The hope is that MDEs are also easier to interpret, because they keep only the components that a given function or behavior needs.
 * **No Manual Tuning of Trade-offs:**
-Pareto ranking removes the need to hand-tune weights between objectives (such as how much to penalize complexity).
-Instead of a single "optimal" network according to a weighted sum, a set of Pareto-optimal networks is obtained that captures different compromises.
-This is especially useful in research contexts, where one might prefer simpler models for interpretation unless complexity is absolutely required for performance ([53](#references)).
+Pareto ranking needs no weights to order the fronts (such as how much to penalize complexity); within a front, and for the reported genome, a fixed rule still decides (equal weights of the normalized metrics, or the selection objective), and guided offspring use per-metric guidance weights.
+Instead of a single "optimal" network according to a weighted sum, non-dominated sorting yields in each generation a set of networks that no other member of the population dominates, which captures different compromises ([53](#references)); each run still reports one best genome (in the TorchScript-genome search the first-front genome with the highest mean of the normalized metrics; in the update-rule search, among the candidates that were best on the meta-training problems, the one with the best selection objective on the separate selection problems).
+This is especially useful in research contexts, where one might prefer simpler models for interpretation unless complexity is absolutely required for performance.
 
-In summary, multi-objective evolutionary selection ensures that the project optimizes not only for how well a network learns, but also for how elegant or tractable its design is.
-This keeps the search grounded, preventing bloated solutions and steering evolution toward general-purpose networks that are both **high-performing and low-complexity**.
+In summary, multi-objective evolutionary selection makes the project optimize not only for how well a network learns, but also for its cost: time in the TorchScript-genome search (memory is also an objective there, but at present it is always 0), rule complexity in the update-rule search.
+The aim is to keep solutions from bloating and to steer evolution toward networks that **perform well at low cost**; whether it does so has not been measured.
 
 ### Canonicalized Metrics for Surrogate Guidance
 
@@ -103,7 +102,7 @@ Two mechanisms keep the guided offspring search well-behaved:
 
 - **Signed log-space distances:**
 Each metric advertises a best value (typically 0).
-Before computing the surrogate loss raw scores are converted to `sign(best_value) * log1p(|best_value|)`, compressing large ranges so accuracy, time, and memory all yield comparable gradients.
+Before computing the surrogate loss raw scores are converted to `sign(value - best_value) * log1p(|value - best_value|)`, compressing large ranges so that task loss, time and memory are on more similar scales.
 - **Per-metric guidance weights:**
 Metrics also expose a guidance weight that scales their contribution in the surrogate/predictor losses and the latent optimization loop.
 Pareto ranking remains unbiased; weights only affect how the surrogate prioritizes improvements when generating children.
@@ -112,7 +111,7 @@ Pareto ranking remains unbiased; weights only affect how the surrogate prioritiz
 
 The guided decoder sometimes samples latent points that produce unusable computation graphs (e.g., no edges or incompatible tensor shapes), particularly in the first few generations.
 To prevent these invalid or non-operative graphs from biasing the surrogate or inflating Pareto scores, every genome passes explicit validity filters before it is evaluated.
-Any sample that fails (decodes to an empty DAG, cannot be rebuilt, or produces an optimizer that leaves model parameters unchanged) is assigned a deterministic penalty vector: each fitness metric is set to ±10^6 depending on its objective direction.
+Any sample that fails (decodes to an empty DAG, cannot be rebuilt, or produces an optimizer that leaves model parameters unchanged) is assigned a deterministic penalty vector: each fitness metric is set to 10^6 times a factor between 0.2 and 1 that depends on the reason, positive for metrics to minimize and negative for metrics to maximize.
 These penalties propagate into the population’s fitness log.
 Invalid graphs are omitted from normalizations for pareto fronts, etc.
 To keep these failures from overwhelming the surrogate model:
@@ -162,7 +161,7 @@ The teacher-forcing refresh temporarily unfreezes all heads so the auxiliary reh
 
 ### Latent Decoder Relaxation
 
-During guided offspring generation the latent optimizer now runs an extra "relaxed" decode after every gradient step. Instead of sampling discrete nodes/edges, this pass tracks the decoder's stop and edge logits directly, which keeps the computation graph differentiable. The relaxed decode penalizes latents whose expected node count falls below the enforced pin quota, whose continue probabilities collapse before hitting the output slots, or whose expected edge mass is near zero. This injects structural feedback early, so the ICNN fitness head is no longer the only source of gradients.
+During guided offspring generation the latent objective includes an extra "relaxed" decode of each latent. Instead of sampling discrete nodes/edges, this pass tracks the decoder's stop and edge logits directly, which keeps the computation graph differentiable. The relaxed decode penalizes latents whose expected node count falls below the enforced pin quota, whose continue probabilities collapse before hitting the output slots, or whose expected edge mass is near zero. This injects structural feedback early, so the ICNN fitness head is no longer the only source of gradients.
 
 Fine-tune the behavior via the `[GuidedPopulation]` config keys:
 
@@ -173,45 +172,52 @@ Fine-tune the behavior via the `[GuidedPopulation]` config keys:
 
 The resulting statistics (expected nodes, edges, shortfall, etc.) are logged in the guided-offspring diagnostics so you can see whether latent updates are fighting decoder constraints or the surrogate fitness loss.
 
-### Generative Cross-Species Crossover (Graph-VAE)
+### Graph-VAE Offspring and Planned Cross-Species Crossover
 
-Another key innovation is a Variational Autoencoder (VAE) that enables unrestricted structural recombination of neural network architectures.
+Another part of the project is a variational autoencoder (VAE) meant to allow structural recombination of network architectures without aligning their genes.
 Traditional neuroevolution methods like NEAT use crossover within the same "species" of networks and rely on aligning genes (nodes and connections) based on historical markers to recombine two parents.
 Those methods struggle to recombine vastly different topologies because the correspondence between parts of two very different networks is ambiguous.
-The approach addresses this by **learning a continuous encoding of network graphs**, allowing any two networks-even of entirely different designs-to **mate** in a meaningful way ([54](#references)).
+The approach addresses this by **learning a continuous encoding of network graphs** with a variational autoencoder for directed acyclic graphs.
+It follows D-VAE ([59](#references)) in decoding a graph node by node; like DAGNN's aggregator ([60](#references)), its encoder attends over each node's predecessors, but it also attends over the node itself and updates all nodes at once from the previous layer, as a graph attention layer does, rather than in topological order as DAGNN does; and it is in the line of GraphVAE ([54](#references)), which encodes and generates small molecular graphs.
+Networks of entirely different designs then share one latent space, in which they could **mate** by recombining their latent codes.
+This is not implemented yet: each guided offspring is decoded, after a gradient step on the guidance objective, from one latent (that of one of the fittest members of its species, that of a replayed graph plus Gaussian noise, or a standard-normal sample).
 
-The implemented module (called *SelfCompressingFitnessRegularizedDAGVAE*, in [`search_space_compression.py`](search_space_compression.py)) acts as a **generative recombination mechanism** or a "cross-species mating system" for networks:
+The implemented module (called *SelfCompressingFitnessRegularizedDAGVAE*, in [`search_space_compression.py`](search_space_compression.py)) is meant to act as a **generative recombination mechanism** or a "cross-species mating system" for networks; in `main.py` it currently generates offspring from single latents:
 
 * **Graph Encoding and Decoding:**
-The VAE is trained to take arbitrary computation graphs and encode them into a continuous latent vector space. It can then decode a latent vector back into a network graph.
-This provides a common representation for all networks, regardless of their topology ([54](#references)).
+The VAE encodes computation graphs into a continuous latent vector space and decodes a latent vector back into a graph, one node at a time, up to a fixed maximum number of nodes (at present `GraphDecoder.max_nodes` + 1, because the limit check lets one node more through; `max_nodes` is at least 250).
+This gives networks of different topologies one common representation. Mapping graphs to a continuous latent space and back follows D-VAE ([59](#references)) and GraphVAE ([54](#references)); GraphVAE's decoder instead outputs a whole probabilistic graph (all nodes and edges, up to a predefined maximum number of nodes) in one pass.
 * **Fitness-Regularized Compression:**
 The VAE's training is not just a standard graph autoencoding.
-It is **regularized with fitness prediction**: part of the VAE's objective is to predict the network's performance and complexity from the latent encoding.
+It is **regularized with fitness prediction**: part of the VAE's objective is to predict the network's metrics from the latent encoding (in `main.py` the task loss, its area, time and memory; in `scripts/evaluate_latent_guidance.py` the three objectives of the update-rule search, rule complexity among them).
 This means the VAE is encouraged to organize the latent space such that important features (those that correlate with high fitness) are captured in the representation.
 Dimensions of the latent vector that do not contribute to explaining variation in performance tend to be pruned out automatically (using techniques like Automatic Relevance Determination).
-The result is a compressed, fitness-informed search space: a smooth landscape where distances reflect meaningful differences in network capability.
+The intended result is a compressed, fitness-informed search space: a smooth landscape where distances reflect differences in network capability. At commit `57d8c65` the latent fitness head ranked held-out update rules no better than a ridge regression on six graph counts (see [Graph VAE on update-rule graphs](#graph-vae-on-update-rule-graphs)).
 * **Convex ICNN Guidance:**
-To keep latent descent smooth without losing the heteroscedastic fitness predictor, the guide model’s fitness head itself is an Input Convex Neural Network (ICNN) inspired by the convexity-regularized latent space optimization (CR-LSO) paper ([56](#references)).
-The ICNN enforces non-negative skip weights so the latent-to-fitness surface stays convex, letting guided offspring generation follow a single, well-behaved gradient from the fitness predictor.
-This reduces empty or duplicate decodes caused by jagged surrogate landscapes and eliminates the need for a parallel MLP head.
+To keep latent descent smooth, the guide model’s fitness head itself is an Input Convex Neural Network (ICNN), with a learned log-scale per metric, inspired by the convexity-regularized latent space optimization (CR-LSO) paper ([56](#references)).
+As in CR-LSO, the ICNN keeps the weights on each layer's input from the previous layer (between hidden layers and into the output) non-negative (here a softplus of the raw parameters) and uses convex, non-decreasing activations (here softplus), while the direct connections from the latent vector to each layer are unconstrained; each predicted metric is therefore a convex function of the latent vector.
+Guided offspring generation does not minimize these predictions themselves.
+By default, for each latent, it takes a gradient step on the weighted squared signed-log distance of one randomly chosen metric to its best value, plus a smaller penalty (weight 0.6) on the other metrics' distances beyond a tolerance of 0.05, plus structure, decoder and latent-tether penalties; that objective is not convex in the latent vector.
+Three defects of `population.py` limit this at present: each latent gets a single Adam step, because the step comes after the loop over `latent_steps` (so the latent tether, which measures the distance from the starting latents, is zero at that step and has no effect); with the novelty archive on (the default) the guidance weights are matched to the predictor's outputs by position, so Time Cost gets weight 0; and Memory Cost is 0 for every evaluated genome, because `evaluate_optimizer` never measures memory (penalized genomes get the penalty value instead).
+The intent is to reduce empty or duplicate decodes, assumed to come from a jagged surrogate landscape (not measured); the ICNN is the only fitness head, so no parallel MLP head is needed.
 The ICNN predictor is jointly trained alongside the other signals (reconstruction from decoder, KL divergence, and learned L2 log-variance).
-* **Cross-Species Mating via Latent Interpolation:**
-Once networks are encoded in this latent space, **any two networks** can be recombined by interpolating or randomly mixing their latent vectors and then decoding the result.
-In other words, the VAE enables **cross-species crossover**-two parent networks from entirely different niches or architectures can produce an offspring network.
-This generative crossover bypasses the historical gene-matching problem that NEAT faced without needing to explicitly align nodes or connections between parents.
-* **Sharing Innovations Across Lineages:** This mechanism effectively breaks down barriers between separate evolutionary lineages.
-Useful innovations that arise in one species can be transferred to very different architectures. Because a portion of each generation's offspring are generated via latent-space recombination, **new architectures can emerge that combine traits from wildly different ancestors**. This helps inject novel structural patterns that pure mutation or traditional crossover (limited to similar parents) might never produce.
-* **Expanded Exploration with Guided Search:** The VAE-driven crossover significantly **expands the exploration** of the search space while still being guided towards promising regions (due to the fitness-informed latent space).
-It serves as a kind of **surrogate model** that directs evolution: by sampling in latent space, it effectively samples networks that are expected to be high-performing or at least valid.
-This compresses the combinatorially vast search space of all possible networks into a more tractable form.
-The net effect is **increased diversity** of candidate solutions and the ability to discover innovative network motifs that conventional genetic operators might miss ([54](#references)).
-* **Weisfeiler–Lehman Structural Alignment (NASGEM-inspired):** During VAE training, the Weisfeiler–Lehman subtree histograms for each graph in a minibatch are computed and discrepancies between those topology-aware distances and the Euclidean distances among latent codes are penalized.
-This WL alignment loss—controlled by `wl_kernel_loss_weight` and `wl_kernel_iterations`—keeps structurally similar optimizers close in latent space while pushing apart graphs with distinct WL fingerprints, mirroring NASGEM’s topology-aware encoder regularization [58].
+* **Cross-Species Mating via Latent Interpolation (not implemented yet):**
+Once networks are encoded in this latent space, **any two networks** could be recombined by interpolating or randomly mixing their latent vectors and then decoding the result.
+In other words, the VAE would enable **cross-species crossover**: two parent networks from entirely different niches or architectures could produce an offspring network.
+Such a generative crossover would avoid NEAT's gene-matching problem, because it needs no alignment of nodes or connections between parents.
+* **Sharing Innovations Across Lineages (not implemented yet):** This mechanism would let separate lineages exchange structure.
+A useful structure that arises in one species could be transferred to very different architectures. If a portion of each generation's offspring were generated by latent-space recombination, **new architectures could combine traits of very different ancestors**, and the search could gain structural patterns that mutation or crossover between similar parents might not produce.
+* **Expanded Exploration with Guided Search:** The VAE-decoded offspring are meant to **widen the exploration** of the search space while the fitness-informed latent space guides them toward promising regions.
+The VAE then serves as a **surrogate model** that directs evolution: sampling in latent space is meant to yield networks that the fitness head predicts to perform well. So far no decoded offspring has been valid: a 6-generation `main.py --test` run produced none of 88, but in that search no child, NEAT-bred or decoded, could compute a gradient step (see [Update-Rule Search](#update-rule-search-added-25-december-2026)); on update-rule graphs, at commit `57d8c65`, no decoded proposal was a valid optimizer (see [Graph VAE on update-rule graphs](#graph-vae-on-update-rule-graphs)).
+The latent space is meant to compress the combinatorially large search space of all networks into a more tractable form.
+The intended effect is **increased diversity** of candidate solutions and the ability to discover network motifs that conventional genetic operators might miss.
+* **Weisfeiler–Lehman Structural Alignment (NASGEM-inspired):** During VAE training (when `wl_kernel_loss_weight` is above 0), a Weisfeiler–Lehman colour histogram is computed for each graph in a minibatch (the relative frequencies of node colours after the last refinement round; at present the node attributes of a batched minibatch are not matched to their nodes, so these histograms do not yet describe each graph), and the mean squared difference between the Euclidean distances among these histograms and the Euclidean distances among latent codes (each scaled by its largest value in the batch) is penalized.
+This WL alignment loss, set by the `[GuidedPopulation]` keys `wl_kernel_loss_weight` (0, the default in code, turns it off; `neat-config` sets 1.0) and `wl_kernel_iterations`, is meant to keep structurally similar optimizers close in latent space and to push apart graphs with distinct WL fingerprints.
+It adapts NASGEM’s kernel-guided encoder training ([58](#references)), which trains the encoder so that the cosine similarity of two graph embeddings matches the WL kernel value of the two graphs (NASGEM prefers cosine similarity to Euclidean distance because it is scale-invariant and bounded, so that it can be compared with the WL kernel value); here Euclidean distances between latent codes are compared with Euclidean distances between WL histograms instead.
 
-Importantly, the evolutionary algorithm **combines** this Graph-VAE crossover with more traditional NEAT-style mating within species.
-In practice, this means there are two crossover pathways: (1) standard crossover between similar individuals (preserving fine-tuned structures within a species), and (2) occasional **graph-VAE generated offspring** that mix across species.
-This balance ensures both **exploitation and exploration**: the population can refine known good solutions while still injecting radically new variations.
+The evolutionary algorithm of `main.py` **combines** these VAE-decoded offspring with NEAT-style mating within species.
+Each species keeps its elites unchanged and gets two kinds of new children: (1) NEAT crossover of two parents drawn, with replacement, from its fittest members, followed by mutation (a child that fails the parameter-update check is replaced by a random minimal graph), and (2) **VAE-decoded offspring**, generated for each species from the latents of its fittest members, of replayed graphs plus noise and of standard-normal samples.
+The aim is a balance of **exploitation and exploration**: the population refines known good solutions while it also receives new variations; this has not been measured.
 
 ### Other explanations to incorporate (!!TODO)
 
@@ -221,10 +227,10 @@ Linear ramp up of percentage of population created via guided mechanism to provi
 
 Adaptive metric scaling for the fitness predictor uses a learned log-variance per metric inside the [`FitnessPredictor`](search_space_compression.py).
 Each metric’s squared canonical error is modulated by `exp(-s_i)` and regularized by `s_i`, where `s_i` is the head’s log variance parameter (initialized at 0).
-This keeps gradients for wildly different metrics (e.g., memory cost vs. AU task reward) much closer to the same numeric range without relying on per-generation normalization and still allows `metric_guidance_weights` to express explicit preferences.
+This is meant to keep gradients for very different metrics (e.g., time cost against the area under the task loss) closer to the same numeric range without per-generation normalization, while each metric's `guidance_weight` still expresses an explicit preference.
 
-*Learnable latent tether.* Guided decoding now keeps each latent within the encoder’s posterior by penalizing `||z_g - z_g^0||_2` with a softplus-parameterized weight that is optimized alongside the latents (and softly regularized toward a prior).
-This lets “trust region” radii expand for confident tasks and tighten whenever the decoder starts collapsing to empty graphs.
+*Learnable latent tether.* Guided decoding is meant to keep each latent near its starting value `z_g^0` (for encoded members, a sample of the encoder’s posterior) by penalizing the mean squared difference between `z_g` and `z_g^0`, with a softplus-parameterized weight that is optimized alongside the latents (and softly regularized toward a prior).
+This is meant to let “trust region” radii expand for confident tasks and tighten whenever the decoder starts collapsing to empty graphs. At present the tether has no effect: the single Adam step (see [Graph-VAE Offspring and Planned Cross-Species Crossover](#graph-vae-offspring-and-planned-cross-species-crossover)) is taken while every latent still equals its starting value.
 
 *Teacher-forcing reconstruction refresh.* After every generation, the self-compressing autoencoder now runs an additional joint teacher-forcing pass on the valid graph replay buffer, temporarily unfreezing every module so the decoder, encoder, and surrogate heads stay synchronized.
 This stage replays ground-truth node/attribute sequences for a few extra epochs (`teacher_force_epochs`, default 5) with an amplified cross-entropy weight (`teacher_force_weight`, default 2.0) so the decoder keeps producing non-empty graphs even as the latent mask prunes dimensions.
@@ -278,7 +284,7 @@ Geometric mean over the 40 held-out problems of (mean training loss / initial tr
 
 ### Graph VAE on update-rule graphs
 `update_rule_vae_bridge.py` converts a genome to the VAE's graph format and back. The VAE has no edge attributes, so each connection becomes a node that carries the weight's sign and log10 magnitude; the round trip is exact for all ten seeds and preserves the updates of mutated rules (tested).
-`scripts/evaluate_latent_guidance.py` trains `SelfCompressingFitnessRegularizedDAGVAE` on scored rules and measures prediction, reconstruction and proposals against mutation.
+`scripts/evaluate_latent_guidance.py` trains `SelfCompressingFitnessRegularizedDAGVAE` on scored rules and measures prediction, reconstruction and proposals against mutation. It trains without the Weisfeiler–Lehman alignment loss (weight 0).
 The table was measured at commit `57d8c65`, on the first benchmark; the decoder, the graph format and the script have changed since, and the table does not describe the current code:
 
 | measurement | 240 training rules, 30 epochs | 10 training rules, 200 epochs |
@@ -312,15 +318,13 @@ Key flags:
 - `--num-generations`: change the evolutionary horizon (default 1000).
 - `--enable-mlflow`: turn on MLflow streaming. Pair it with `--mlflow-tracking-uri`, `--mlflow-experiment`, `--mlflow-run-name`, `--mlflow-tag KEY=VALUE`, and `--mlflow-nested` to match your tracking server layout.
 
-When MLflow is enabled, the run logs population best/mean/worst fitnesses, species counts, genome complexity per generation, final winner metrics, the NEAT config artifact, and a JSON summary of invalid guided-offspring reasons. It now also captures:
+When MLflow is enabled, the run logs final winner metrics, the NEAT config artifact, `best_genome.txt`, `trainer_losses.csv`, the population snapshot when one is written and, if any genome was penalized, `invalid_offspring_summary.json`, a count of penalties by reason (a decoded child rejected at decoding is counted twice). The reporter also has code for per-generation fitness statistics, species counts, genome complexity, genetic-distance statistics and a species table, but `GuidedPopulation.run` never calls the hook (`post_evaluate`) that logs them, so these are not logged at present. It now also captures:
 
 - OnlineTrainer epoch summaries (adjacency/attribute reconstruction, KL terms, fitness loss, and totals) so the `Epoch … Loss terms per batch` lines end up in the MLflow run as metrics + `logs/progress.log` text.
-- Per-metric fitness predictor losses (`trainer_metric_<metric_name>` metrics plus the CSV/HTML artifacts) so you can see which task objectives dominate each epoch.
+- Per-metric fitness predictor losses (`fitness_predictor_loss_for_<metric_name>` metrics, and `metric_loss_<metric_name>` columns in the `trainer_losses.csv` artifact) so you can see which task objectives dominate each epoch.
 - Guided offspring production stats (`guided_children_*` metrics for requested/created totals and invalid counts per reason) logged once per generation alongside your trainer curves.
 - Attribute supervision health via `trainer_attr_type_mismatch_skips`: this MLflow metric (and the column in `trainer_losses.csv`) counts nodes whose teacher-forced attr loss was skipped because their predicted node type didn’t match the teacher graph. Sustained high values mean the decoder is generating the wrong operator kinds, so attribute CE/value losses are being withheld; once the count drops to near-zero, you know attr supervision is reaching almost every node again.
-- Genetic-distance statistics, compatibility-threshold changes, and a per-generation species table (same columns as the NEAT stdout reporter) under `species/generation_*.json`.
-
-This mirrors what shows up in stdout while giving you a permanent experiment record.
+- Compatibility-threshold changes. (Genetic-distance statistics and a per-generation species table under `species/generation_*.json` are written only by `post_evaluate`, which is not called at present; the species table still reaches stdout through NEAT's reporter.)
 
 ## Visualizing Final Population Snapshots
 Once `main.py` finishes, it saves a serialized population snapshot under `artifacts/final_population/`.
@@ -340,29 +344,28 @@ Key behaviors:
 - A JSON manifest (default `summary.json`) is emitted alongside the figures so you can correlate filenames back to genome/fitness metadata.
 
 ## Other Papers that Might be Useful
-- [On the Relationship Between Variational Inference and Auto-Associative Memory](https://arxiv.org/pdf/2210.08013.pdf)
+- [On the Relationship Between Variational Inference and Auto-Associative Memory](https://arxiv.org/abs/2210.08013)
   - "In order to improve the memory capacity, modern Hopfield networks [22, 21, 8] propose several variants of the energy function using polynomial or exponential interactions.
   Extending these models to the continuous case, [30] proposed the Modern Continuous Hopfield Network (MCHN) with update rules implementing self attention, that they relate to the transformer model [36].
   In [26], the authors introduce a general Hopfield network framework where the update rules are built using three components: a similarity function, a separation function, and a projection function."
   - "It has been shown that overparameterized auto-encoders also implement AM [28, 33].
   These methods embed the stored patterns as attractors through training, and retrieval is performed by iterating over the auto-encoding loop."
-- [Multifactorial Evolutionary Algorithm with Online Transfer Parameter Estimation: MFEA-II](https://www.researchgate.net/profile/Abhishek-Gupta-17/publication/331729696_Multifactorial_Evolutionary_Algorithm_With_Online_Transfer_Parameter_Estimation_MFEA-II/links/5c98495892851cf0ae95ec75/Multifactorial-Evolutionary-Algorithm-With-Online-Transfer-Parameter-Estimation-MFEA-II.pdf)
-- [STCA: Spatio-Temporal Credit Assignment with Delayed Feedback in Deep Spiking Neural Networks](https://www.ijcai.org/proceedings/2019/0189.pdf)
-- [Sparse Distributed Memory using N-of-M Codes](https://doi.org/10.1016/j.neunet.2004.07.003)
-- [A discrete time neural network model with spiking neurons: II: Dynamics with noise](https://arxiv.org/abs/1709.06206)
-- [The Information Bottleneck Problem and Its Applications in Machine Learning](https://arxiv.org/pdf/2004.14941.pdf)
+- [Multifactorial Evolutionary Algorithm With Online Transfer Parameter Estimation: MFEA-II](https://doi.org/10.1109/TEVC.2019.2906927)
+- [STCA: Spatio-Temporal Credit Assignment with Delayed Feedback in Deep Spiking Neural Networks](https://doi.org/10.24963/ijcai.2019/189)
+- [Sparse distributed memory using N-of-M codes](https://doi.org/10.1016/j.neunet.2004.07.003)
+- [A discrete time neural network model with spiking neurons: II: Dynamics with noise](https://doi.org/10.1007/s00285-010-0358-4)
+- [The Information Bottleneck Problem and Its Applications in Machine Learning](https://arxiv.org/abs/2004.14941)
   - “The information bottleneck (IB) theory recently emerged as a bold information-theoretic paradigm for analyzing DL systems.
   Adopting mutual information as the figure of merit, it suggests that the best representation T should be maximally informative about Y while minimizing the mutual information with X.” (a.k.a. compression)
-- [Neurons detect cognitive boundaries to structure episodic memories in humans](https://authors.library.caltech.edu/107546/4/41593_2022_1020_MOESM1_ESM.pdf)
-- [Why think step-by-step? Reasoning emerges from the locality of experience](https://arxiv.org/pdf/2304.03843.pdf)
-- [Accurate online training of dynamical spiking neural networks through Forward Propagation Through Time](https://arxiv.org/abs/2112.11231#:~:text=Here%2C%20we%20show%20how%20a,regularized%20risk%20on%20the%20loss.)
+- [Neurons detect cognitive boundaries to structure episodic memories in humans](https://doi.org/10.1038/s41593-022-01020-w)
+- [Why think step by step? Reasoning emerges from the locality of experience](https://arxiv.org/abs/2304.03843)
+- [Accurate online training of dynamical spiking neural networks through Forward Propagation Through Time](https://arxiv.org/abs/2112.11231)
 - [Dynamics-Aware Unsupervised Discovery of Skills](https://arxiv.org/abs/1907.01657)
-- [Frahmentation Instability in Aggregating Systems](https://www.sciencedirect.com/science/article/abs/pii/S0378437122000930)
-- [Rethinking the performance comparison between SNNs and ANNs](https://www.sciencedirect.com/science/article/abs/pii/S0893608019302667)
-- [A survey on computationally efficient neural architecture search](https://www.sciencedirect.com/science/article/pii/S2949855422000028)
+- [Fragmentation instability in aggregating systems](https://doi.org/10.1016/j.physa.2022.127021)
+- [Rethinking the performance comparison between SNNs and ANNs](https://doi.org/10.1016/j.neunet.2019.09.005)
+- [A survey on computationally efficient neural architecture search](https://doi.org/10.1016/j.jai.2022.100002)
 - [Scaling Laws for Reward Model Overoptimization](https://arxiv.org/abs/2210.10760)
-- [Interpreting neural computations by examining intrinsic and embedding dimensionality of neural activity
-](https://arxiv.org/abs/2107.04084)
+- [Interpreting neural computations by examining intrinsic and embedding dimensionality of neural activity](https://arxiv.org/abs/2107.04084)
   - "Task-relevant computations usually depend on structured neural activity whose dimensionality is lower than that of the state space"
   - "we refer to the number of Euclidean dimensions that are required to capture a given fraction of the structured activity as the embedding dimensionality of the data"
   - "While the embedding dimensionality carries information about structure, because of an assumption of linearity, it does not in general correspond to the number of independent variables needed to describe the data ... we call the number of independent variables the intrinsic dimension, and we refer to each independent variable describing the neural activity as a latent variable."
@@ -388,7 +391,7 @@ Key behaviors:
   - "For instance, ring-like manifolds, on which activity is represented by a single angular latent variable, can emerge from only weak structure in the connectivity"
 - [Model-agnostic Measure of Generalization Difficulty](https://arxiv.org/abs/2305.01034)
 - [Adaptive Inference through Early-Exit Networks: Design, Challenges and Directions](https://arxiv.org/abs/2106.05022)
-  - very interesting paper about progressive inference using an exit policy based on context
+  - very interesting survey of early-exit networks for adaptive (progressive) inference, in which each sample can exit early depending on its difficulty, the confidence of the prediction and potential application-specific service-level objectives
   - probably use the "vanilla backbone networks, enhanced with early exits along their depth" approach because modularity would be useful for the gene representations
     - "when disentangling the backbone network’s design from the early exits, one can have the flexibility of lazily selecting the architecture of the latter ones"
   - "existence of residual connections spanning across early exits can help generalisability of the network"
@@ -398,11 +401,11 @@ Key behaviors:
   - equidistant vs variable distance "decision depends on the use-case, the exit rate and the accuracy of each early exit"
   - "inter-exit distance is not actual 'depth', but can be quantified by means of FLOPs or parameters in the network"
   - train network and early exits together
-    - "joint loss function is shaped which sums intermediate and the last output losses (𝐿(𝑖)) in a 𝑡𝑎𝑠𝑘 weighted manner (Eq. 1) and then backpropagates the signals to the respective parts of the network"
+    - "joint loss function is shaped which sums intermediate and the last output losses (𝐿_𝑡𝑎𝑠𝑘^(𝑖)) in a weighted manner (Eq. 1) and then backpropagates the signals to the respective parts of the network"
     - "accuracy of this approach can be higher both for the intermediate (𝑦𝑖<𝑁) and the last exit (𝑦𝑁)" but "not guaranteed due to cross-talk between exits"
     - "interplay of multiple backpropagation signals and the relative weighting (𝑤𝑖) of the loss components" finnicky w.r.t. "enabl[ing] the extraction of reusable features across exits"
   - train separately
-    - first train backbone then freeze it, place and train the exit policies
+    - first train the backbone (or take a pretrained one), then freeze it, attach the early exits and train them
     - "means that each exit is only fine-tuning its own layers and does not affect the convergence of the rest of the network"
     - no "cross talk between classifiers nor need to hand-tune the loss function", which allows "more exit variants [to] be placed at arbitrary positions in the network and be trained in parallel, offering scalability in training while leaving the selection of exit heads for deployment time"
     - "more restrictive in terms of degrees of freedom on the overall model changes, and thus can yield lower accuracy than an optimised jointly trained variant."
@@ -412,9 +415,9 @@ Key behaviors:
       - alpha (𝛼) "balances the learning objective between ground truth (𝑦) and soft labels (𝑦𝑗)"
   - to deal with non-IID and inference-context-specific variation, can customize early exits "while retaining the performance of the last exit in the source global domain"
     - can still be used in conjunction with knowledge distillation
-  - 3 main deployment methods: up to specific exit, full adaptive inference (each sample exits early depending on difficulty), budgeted adaptive inference ("maximise the throughput of correct predictions" given i.e. a total latency budget)
-  - rule-based exiting "need[s] to manually define an arbitrary threshold"
-  - learned early exiting can be modeled with or without independence from previous states of exit decisions
+  - 3 main deployment methods: subnet-based inference (up to a specific exit), anytime adaptive inference (each sample exits early depending on difficulty), budgeted adaptive inference ("maximise the throughput of correct predictions" given i.e. a total latency budget)
+  - confidence-based exit rules have been criticised for "the need to manually define an arbitrary threshold"
+  - a learned exit decision can be independent of the other exits (the Markov property) or can also take the outputs of adjacent exits into account
 - [Network of Evolvable Neural Units: Evolving to Learn at a Synaptic Level](https://arxiv.org/abs/1912.07589)
   - uses 4-gate recurrent nodes (reset, update, cell, output)
   - each node uses same shared gate parameters
@@ -422,8 +425,8 @@ Key behaviors:
   - this reduces the required chromosomes to two
 - [Leveraging dendritic properties to advance machine learning and neuro-inspired computing](https://arxiv.org/abs/2306.08007)
 - [Dendrites and Efficiency: Optimizing Performance and Resource Utilization](https://arxiv.org/abs/2306.07101)
-- [Faith and Fate: Limits of Transformers on Compositionality](https://arxiv.org/pdf/2305.18654.pdf)
-- [Building transformers from neurons and astrocytes](https://www.pnas.org/doi/epdf/10.1073/pnas.2219150120)
+- [Faith and Fate: Limits of Transformers on Compositionality](https://arxiv.org/abs/2305.18654)
+- [Building transformers from neurons and astrocytes](https://doi.org/10.1073/pnas.2219150120)
 
 ---
 
@@ -432,61 +435,64 @@ Key behaviors:
 - ICNN: Input Convex Neural Network
 
 ## References
-1. [An Empirical Review of Automated Machine Learning](https://www.mdpi.com/2073-431X/10/1/11#sec3-computers-10-00011)
-2. [AutoML: A survey of the state-of-the-art](https://arxiv.org/pdf/1908.00709.pdf?arxiv.org)
+1. [An Empirical Review of Automated Machine Learning](https://doi.org/10.3390/computers10010011)
+2. [AutoML: A survey of the state-of-the-art](https://doi.org/10.1016/j.knosys.2020.106622)
 3. [Automated machine learning: Review of the state-of-the-art and opportunities for healthcare](https://www.sciencedirect.com/science/article/pii/S0933365719310437)
-4. [A Systematic Literature Review of the Successors of “NeuroEvolution of Augmenting Topologies”](https://direct.mit.edu/evco/article/29/1/1/97341/A-Systematic-Literature-Review-of-the-Successors)
+4. [A Systematic Literature Review of the Successors of “NeuroEvolution of Augmenting Topologies”](https://doi.org/10.1162/evco_a_00282)
 5. [Neural Architecture Search without Training](https://arxiv.org/abs/2006.04647)
-6. [Spiking Neural Networks and online learning: An overview and perspectives](https://arxiv.org/pdf/1908.08019.pdf)
-7. [Supervised learning in spiking neural networks: A review of algorithms and evaluations](https://www.researchgate.net/profile/Xiangwen-Wang-3/publication/339481763_Supervised_learning_in_spiking_neural_networks_A_review_of_algorithms_and_evaluations/links/5e70ea344585150a0d167d97/Supervised-learning-in-spiking-neural-networks-A-review-of-algorithms-and-evaluations.pdf)
-8. [A review of learning in biologically plausible spiking neural networks](https://orca.cardiff.ac.uk/id/eprint/126388/1/Aboozar%20Manuscript.pdf)
+6. [Spiking Neural Networks and online learning: An overview and perspectives](https://doi.org/10.1016/j.neunet.2019.09.004)
+7. [Supervised learning in spiking neural networks: A review of algorithms and evaluations](https://doi.org/10.1016/j.neunet.2020.02.011)
+8. [A review of learning in biologically plausible spiking neural networks](https://doi.org/10.1016/j.neunet.2019.09.036)
 9. [Training Spiking Neural Networks Using Lessons From Deep Learning](https://arxiv.org/abs/2109.12894)
-10. [Deep Residual Learning in Spiking Neural Networks](https://proceedings.neurips.cc/paper/2021/file/afe434653a898da20044041262b3ac74-Paper.pdf)
-11. [Event-based backpropagation can compute exact gradients for spiking neural networks](https://arxiv.org/pdf/2009.08378.pdf)
+10. [Deep Residual Learning in Spiking Neural Networks](https://proceedings.neurips.cc/paper_files/paper/2021/hash/afe434653a898da20044041262b3ac74-Abstract.html)
+11. [Event-based backpropagation can compute exact gradients for spiking neural networks](https://doi.org/10.1038/s41598-021-91786-z)
 12. [Symmetric spike timing-dependent plasticity at CA3–CA3 synapses optimizes storage and recall in autoassociative networks](https://www.nature.com/articles/ncomms11552)
 13. [Attention Spiking Neural Networks](https://arxiv.org/abs/2209.13929)
 14. [Foundations and Modeling of Dynamic Networks Using Dynamic Graph Neural Networks: A Survey](https://ieeexplore.ieee.org/abstract/document/9439502)
-15. [The synchronized dynamics of time-varying networks](https://arxiv.org/pdf/2109.07618.pdf)
-16. [Multimodality in Meta-Learning: A Comprehensive Survey](https://arxiv.org/pdf/2109.13576)
-17. [Meta-Learning in Neural Networks: A Survey](https://ieeexplore.ieee.org/stamp/stamp.jsp?arnumber=9428530)
-18. [Model-Agnostic Meta-Learning for Fast Adaptation of Deep Networks](https://arxiv.org/abs/1703.03400)
+15. [The synchronized dynamics of time-varying networks](https://doi.org/10.1016/j.physrep.2021.10.006)
+16. [Multimodality in meta-learning: A comprehensive survey](https://doi.org/10.1016/j.knosys.2022.108976)
+17. [Meta-Learning in Neural Networks: A Survey](https://doi.org/10.1109/TPAMI.2021.3079209)
+18. [Model-Agnostic Meta-Learning for Fast Adaptation of Deep Networks](https://proceedings.mlr.press/v70/finn17a.html)
 19. [Perceiver: General Perception with Iterative Attention](https://arxiv.org/abs/2103.03206)
-20. [A Generalist Agent](https://openreview.net/pdf?id=1ikK0kHjvj)
+20. [A Generalist Agent](https://openreview.net/forum?id=1ikK0kHjvj)
 21. [PaLM-E: An Embodied Multimodal Language Model](https://arxiv.org/abs/2303.03378)
-22. [Attention is all you need](https://arxiv.org/abs/1706.03762)
+22. [Attention Is All You Need](https://arxiv.org/abs/1706.03762)
 23. [Investigating the Limitations of Transformers with Simple Arithmetic Tasks](https://arxiv.org/abs/2102.13019)
-24. [Transformers In Vision: A Survey](https://arxiv.org/pdf/2101.01169.pdf)
-25. [Coinductive guide to inductive transformer heads](https://www.arxiv-vanity.com/papers/2302.01834/)
-26. [Addressing Some Limitations Of Transformers With Feedback Memory](https://arxiv.org/abs/2002.09402)
+24. [Transformers in Vision: A Survey](https://arxiv.org/abs/2101.01169)
+25. [Coinductive guide to inductive transformer heads](https://arxiv.org/abs/2302.01834)
+26. [Addressing Some Limitations of Transformers with Feedback Memory](https://arxiv.org/abs/2002.09402)
 27. [Rethinking the Role of Demonstrations: What Makes In-Context Learning Work?](https://arxiv.org/abs/2202.12837)
-28. [Why Can GPT Learn In-Context? Language Models Secretly Perform Gradient Descent as Meta-Optimizers](https://arxiv.org/pdf/2212.10559.pdf)
+28. [Why Can GPT Learn In-Context? Language Models Secretly Perform Gradient Descent as Meta-Optimizers](https://doi.org/10.18653/v1/2023.findings-acl.247)
 29. [In-context Learning and Induction Heads](https://transformer-circuits.pub/2022/in-context-learning-and-induction-heads/index.html)
-30. [Emergence of Scale-free Graphs in Dynamical Spiking Neural Networks](https://filip.piekniewski.info/stuff/papers/poster2007.pdf)
+30. [Emergence of Scale-free Graphs in Dynamical Spiking Neural Networks](https://doi.org/10.1109/IJCNN.2007.4371052)
 31. [Learning place cells, grid cells and invariances with excitatory and inhibitory plasticity](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC5927772/)
-32. [On the approximation by single hidden layer feedforward neural networks with fixed weights](https://arxiv.org/pdf/1708.06219.pdf)
-33. [Compressive Transformers For Long-Range Sequence Modelling](https://arxiv.org/pdf/1911.05507.pdf)
-34. [Compressed Learning: A Deep Neural Network Approach](https://arxiv.org/pdf/1610.09615.pdf)
-35. [Rethinking Lossy Compression: The Rate-Distortion-Perception Tradeoff](https://proceedings.mlr.press/v97/blau19a/blau19a.pdf)
-36. [Lecture from Stanford by Jack Rae - Compression for AGI](https://www.youtube.com/live/dO4TPJkeaaU?feature=share)
+32. [On the approximation by single hidden layer feedforward neural networks with fixed weights](https://arxiv.org/abs/1708.06219)
+33. [Compressive Transformers for Long-Range Sequence Modelling](https://arxiv.org/abs/1911.05507)
+34. [Compressed Learning: A Deep Neural Network Approach](https://arxiv.org/abs/1610.09615)
+35. [Rethinking Lossy Compression: The Rate-Distortion-Perception Tradeoff](https://proceedings.mlr.press/v97/blau19a.html)
+36. [Compression for AGI - Jack Rae | Stanford MLSys #76](https://www.youtube.com/watch?v=dO4TPJkeaaU)
 37. [How learning unfolds in the brain: toward an optimization view](https://www.sciencedirect.com/science/article/pii/S0896627321006772)
 38. [Orbitofrontal Cortex as a Cognitive Map of Task Space](https://www.sciencedirect.com/science/article/pii/S0896627313010398)
 39. [Population coding in the cerebellum: a machine learning perspective](https://pubmed.ncbi.nlm.nih.gov/33112717/)
 40. [A bio-inspired bistable recurrent cell allows for long-lasting memory](https://arxiv.org/abs/2006.05252)
 41. [Scale-Invariant Memory Representations Emerge from Moiré Interference between Grid Fields That Produce Theta Oscillations: A Computational Model](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC6672484/)
-42. [Scale-Invariance and Self-Similar 'Wavelet' Transforms: an Analysis of Natural Scenes and Mammalian Visual Systems](https://redwood.psych.cornell.edu/papers/field-1993.pdf)
-43. [A Comprehensive Survey of Continual Learning: Theory, Method and Application](https://arxiv.org/pdf/2302.00487.pdf)
-44. [Riemannian walk for incremental learning: Understanding forgetting and intransigence](https://arxiv.org/abs/1801.10112)
+42. [Scale-Invariance and Self-Similar 'Wavelet' Transforms: An Analysis of Natural Scenes and Mammalian Visual Systems](http://redwood.psych.cornell.edu/papers/field-1993.pdf) ([archived copy](https://web.archive.org/web/20230620231759/http://redwood.psych.cornell.edu/papers/field-1993.pdf))
+43. [A Comprehensive Survey of Continual Learning: Theory, Method and Application](https://arxiv.org/abs/2302.00487)
+44. [Riemannian Walk for Incremental Learning: Understanding Forgetting and Intransigence](https://arxiv.org/abs/1801.10112)
 45. [Gradient Episodic Memory for Continual Learning](https://arxiv.org/abs/1706.08840)
-46. [Signaling Mechanisms Linking Neuronal Activity to Gene Expression](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC2728073/)
-47. [Plasticity of the Nervous System & Neuronal Activity–Regulated Gene Transcription in Synapse Development and Cognitive Function](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC3098681/)
+46. [Signaling Mechanisms Linking Neuronal Activity to Gene Expression and Plasticity of the Nervous System](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC2728073/)
+47. [Neuronal Activity–Regulated Gene Transcription in Synapse Development and Cognitive Function](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC3098681/)
 48. [Neural Coding in Spiking Neural Networks: A Comparative Study for Robust Neuromorphic Systems](https://www.frontiersin.org/articles/10.3389/fnins.2021.638474/full)
 49. [Lifelong learning of human actions with deep neural network self-organization](https://www.sciencedirect.com/science/article/pii/S0893608017302034)
-50. [Brain-inspired learning in artificial neural networks: a review](https://arxiv.org/pdf/2305.11252.pdf)
+50. [Brain-inspired learning in artificial neural networks: a review](https://arxiv.org/abs/2305.11252)
 51. [There's Plenty of Room Right Here: Biological Systems as Evolved, Overloaded, Multi-scale Machines](https://arxiv.org/abs/2212.10675)
-52. [Universal Mechanical Polycomputation in Granular Matter](https://arxiv.org/pdf/2305.17872.pdf)
-53. [A Fast and Elitist Multiobjective Genetic Algorithm: NSGA-II](https://sci2s.ugr.es/sites/default/files/files/Teaching/OtherPostGraduateCourses/Metaheuristicas/Deb_NSGAII.pdf)
-54. [GraphVAE: Towards Generation of Small Graphs Using Variational Autoencoders](https://arxiv.org/pdf/1802.03480.pdf)
+52. [Universal Mechanical Polycomputation in Granular Matter](https://arxiv.org/abs/2305.17872)
+53. [A Fast and Elitist Multiobjective Genetic Algorithm: NSGA-II](https://doi.org/10.1109/4235.996017)
+54. [GraphVAE: Towards Generation of Small Graphs Using Variational Autoencoders](https://arxiv.org/abs/1802.03480)
 55. [Modeling by shortest data description](https://doi.org/10.1016/0005-1098(78)90005-5)
 56. [X. Rao, B. Zhao, and D. Liu, “CR-LSO: Convex Neural Architecture Optimization in the Latent Space of Graph Variational Autoencoder with Input Convex Neural Networks,” arXiv, Nov. 2022, doi: 10.48550/arXiv.2211.05950.](https://arxiv.org/abs/2211.05950)
-57. [Y. Chen, H. Li, and Q. Zhang, “CTFGNAS: Constraint-Triggered Feasible Graph Neural Architecture Search,” Applied Soft Computing, vol. 136, 2023.]
-58. [A. Luo, Q. Chen, and G. Zhang, “NASGEM: Neural Architecture Search via Graph Embedding Matching,” arXiv, 2020.](https://arxiv.org/abs/2007.04452)
+57. [Y. Liu and J. Liu, “A surrogate evolutionary neural architecture search algorithm for graph neural networks,” Applied Soft Computing, vol. 144, Art. no. 110485, 2023 (CTFGNAS).](https://doi.org/10.1016/j.asoc.2023.110485)
+58. [H.-P. Cheng, T. Zhang, Y. Zhang, S. Li, F. Liang, F. Yan, M. Li, V. Chandra, H. Li and Y. Chen, “NASGEM: Neural Architecture Search via Graph Embedding Method,” Proceedings of the AAAI Conference on Artificial Intelligence, vol. 35, no. 8, pp. 7090–7098, 2021.](https://doi.org/10.1609/aaai.v35i8.16872)
+59. [D-VAE: A Variational Autoencoder for Directed Acyclic Graphs](https://proceedings.neurips.cc/paper_files/paper/2019/hash/e205ee2a5de471a70c1fd1b46033a75f-Abstract.html)
+60. [Directed Acyclic Graph Neural Networks](https://openreview.net/forum?id=JbuYF437WB6)
+61. [Neural Architecture Search for Spiking Neural Networks](https://doi.org/10.1007/978-3-031-20053-3_3)

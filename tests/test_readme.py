@@ -104,11 +104,14 @@ def test_every_other_link_is_a_web_address_or_a_file_of_the_repository(readme_te
     assert broken == []
 
 
+ARCHIVED_COPY_PREFIX = "https://web.archive.org/web/"  # an archived copy names the original address inside its own
+
+
 def test_no_link_holds_two_addresses(readme_text):
     joined = [
         (line_number, target)
         for line_number, _, target in links(readme_text)
-        if sum(target.count(scheme) for scheme in ("http://", "https://")) > 1
+        if sum(target.removeprefix(ARCHIVED_COPY_PREFIX).count(scheme) for scheme in ("http://", "https://")) > 1
     ]
     assert joined == []
 
