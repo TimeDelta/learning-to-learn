@@ -246,10 +246,12 @@ def test_evaluation_run_compares_proposals_with_mutation(evaluation_summary):
     assert sum(part["children"] for part in mutation_arm["by_change"].values()) == mutation_arm["proposed"]
 
 
-def test_memorization_run_reports_history_and_reconstruction(tmp_path):
+@pytest.mark.parametrize("edge_decoder", ["pairwise", "recurrent"])
+def test_memorization_run_reports_history_and_reconstruction(tmp_path, edge_decoder):
     arguments = SMALL_PROBLEM_ARGUMENTS + ["--memorize", "1", "--epochs", "2", "--check-every", "1"]
-    arguments += ["--latent-dimension", "8", "--output-dir", str(tmp_path)]
+    arguments += ["--latent-dimension", "8", "--edge-decoder", edge_decoder, "--output-dir", str(tmp_path)]
     summary = latent_guidance.main(arguments)
+    assert summary["arguments"]["edge_decoder"] == edge_decoder
     assert summary["rules"] == ["sgd"]
     assert [entry["epochs"] for entry in summary["history"]] == [1, 2]
     assert summary["optimizer_steps"] == 2

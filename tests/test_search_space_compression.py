@@ -1,3 +1,5 @@
+import math
+
 import numpy as np
 import pytest
 import torch
@@ -1177,3 +1179,151 @@ def test_decoder_counts_its_right_teacher_forced_decisions():
     assert decoder_aux["edge_positive_targets"] == 1
     assert 0.0 <= rates["edge_recall"] <= 1.0
     assert rates["nodes_skipped_for_type_mismatch"] == 0
+
+
+def _pairwise_decoder(**decoder_arguments):
+    vocab = SharedAttributeVocab([], embedding_dim=4)
+    settings = dict(num_node_types=3, latent_dim=8, shared_attr_vocab=vocab, hidden_dim=8, min_pin_nodes=0)
+    settings.update(decoder_arguments)
+    return GraphDecoder(edge_decoder="pairwise", **settings)
+
+
+def _set_pairwise_edge_logit(decoder, logit):
+    with torch.no_grad():
+        decoder.edge_scorer[-1].weight.zero_()
+        decoder.edge_scorer[-1].bias.fill_(logit)
+
+
+def test_unknown_edge_decoder_is_refused():
+    vocab = SharedAttributeVocab([], embedding_dim=4)
+    with pytest.raises(ValueError, match="edge_decoder"):
+        GraphDecoder(num_node_types=3, latent_dim=8, shared_attr_vocab=vocab, edge_decoder="attention")
+
+
+def test_pairwise_edge_scores_follow_the_earlier_nodes():
+    """Each score belongs to one earlier node: reordering those nodes reorders the scores."""
+    torch.manual_seed(0)
+    decoder = _pairwise_decoder()
+    earlier_nodes = [torch.randn(8) for _ in range(4)]
+    state_of_new_node = torch.randn(1, 8)
+    logits = decoder._pairwise_edge_logits(earlier_nodes, state_of_new_node)
+    reversed_logits = decoder._pairwise_edge_logits(earlier_nodes[::-1], state_of_new_node)
+    assert logits.shape == (4,)
+    assert len({round(value, 6) for value in logits.tolist()}) == 4
+    assert reversed_logits.tolist() == pytest.approx(logits.flip(0).tolist(), abs=1e-6)
+    # and on the new node: another state gives other scores
+    other_logits = decoder._pairwise_edge_logits(earlier_nodes, torch.randn(1, 8))
+    assert other_logits.tolist() != pytest.approx(logits.tolist(), abs=1e-6)
+
+
+def test_pairwise_edge_decoder_supervises_every_pair_of_nodes():
+    torch.manual_seed(0)
+    decoder = _pairwise_decoder()
+    decoder.train()
+    _set_pairwise_edge_logit(decoder, -2.0)  # the decoder predicts no edge
+    node_count = 5
+    target_adjacency = torch.zeros(node_count, node_count)
+    target_adjacency[0, 3] = 1.0
+    target_adjacency[2, 4] = 1.0
+    _, decoder_aux = decoder(
+        torch.randn(1, decoder.latent_dim),
+        teacher_adj_targets=[target_adjacency],
+        teacher_attr_targets=[[[decoder.attr_eos_index] for _ in range(node_count)]],
+        teacher_node_types=[torch.zeros(node_count, dtype=torch.long)],
+    )
+    pair_count = node_count * (node_count - 1) // 2
+    assert decoder_aux["edge_tokens"] == pair_count
+    assert decoder_aux["edge_positive_targets"] == 2
+    assert decoder_aux["edge_positive_found"] == 0
+    assert decoder_aux["edge_correct"] == pair_count - 2
+    # the summed loss is that of eight absent edges scored at logit -2 and two present ones
+    expected_loss = (pair_count - 2) * math.log1p(math.exp(-2.0)) + 2 * math.log1p(math.exp(2.0))
+    assert decoder_aux["edge_loss"].item() == pytest.approx(expected_loss, rel=1e-5)
+
+
+def _decoder_that_wants_every_edge(edge_decoder):
+    vocab = SharedAttributeVocab([], embedding_dim=4)
+    decoder = GraphDecoder(
+        num_node_types=3,
+        latent_dim=8,
+        shared_attr_vocab=vocab,
+        hidden_dim=8,
+        min_pin_nodes=0,
+        edge_decoder=edge_decoder,
+    )
+    decoder.eval()
+    with torch.no_grad():
+        decoder.stop_head.weight.zero_()
+        decoder.stop_head.bias.fill_(-20.0)  # never stops by itself
+        decoder.edge_head.weight.zero_()
+        decoder.edge_head.bias.fill_(20.0)
+    if edge_decoder == "pairwise":
+        _set_pairwise_edge_logit(decoder, 20.0)
+    return decoder
+
+
+def test_pairwise_edge_decoder_keeps_the_edge_caps_of_the_recurrent_one():
+    """With every edge wanted, both edge decoders return the same edges under the same caps."""
+    latent = torch.zeros(1, 8)
+    for max_edges_per_node, max_edges_per_graph in ((256, 1000), (2, 1000), (256, 7)):
+        decoded = {}
+        for edge_decoder in ("recurrent", "pairwise"):
+            decoder = _decoder_that_wants_every_edge(edge_decoder)
+            decoder.max_edges_per_node = max_edges_per_node
+            decoder.max_edges_per_graph = max_edges_per_graph
+            first = decoder(latent, sample=False, max_nodes=6)[0]
+            second = decoder(latent, sample=False, max_nodes=6)[0]
+            assert first["edge_index"].tolist() == second["edge_index"].tolist()
+            decoded[edge_decoder] = first["edge_index"].tolist()
+        assert decoded["pairwise"] == decoded["recurrent"]
+        sources, targets = decoded["pairwise"]
+        assert all(source < target for source, target in zip(sources, targets))
+        incoming_counts = torch.bincount(torch.tensor(targets), minlength=6).tolist()
+        assert max(incoming_counts) <= max_edges_per_node
+        assert len(sources) <= max_edges_per_graph
+        if (max_edges_per_node, max_edges_per_graph) == (256, 1000):
+            assert len(sources) == 6 * 5 // 2
+        if max_edges_per_node == 2:
+            assert incoming_counts == [0, 1, 2, 2, 2, 2]
+
+
+def test_pairwise_edge_decoder_samples_edges_from_their_probabilities():
+    torch.manual_seed(0)
+    decoder = _decoder_that_wants_every_edge("pairwise")
+    _set_pairwise_edge_logit(decoder, 0.0)  # probability one half
+    latent = torch.randn(1, decoder.latent_dim)
+    edge_counts = [decoder(latent, sample=True, max_nodes=8)[0]["edge_index"].size(1) for _ in range(30)]
+    assert len(set(edge_counts)) > 1
+    # 28 pairs at probability one half: the mean is 14, and the mean of 30 draws stays well inside [10, 18]
+    assert 10 < sum(edge_counts) / len(edge_counts) < 18
+    assert decoder(latent, sample=False, max_nodes=8)[0]["edge_index"].size(1) == 0  # 0.5 is not above the threshold
+
+
+def test_edge_decay_of_one_probability_matches_the_tensor_version():
+    decoder = _pairwise_decoder()
+    decoder.max_edges_per_graph = 100
+    for emitted_edges in (0, 10, 20, 21, 22, 40, 60, 99, 100, 150):
+        for edge_probability in (0.0, 0.3, 0.9, 1.0):
+            as_tensor = decoder._apply_edge_continue_decay(torch.tensor([edge_probability]), emitted_edges).item()
+            as_float = decoder._edge_probability_after_decay(edge_probability, emitted_edges)
+            assert as_float == pytest.approx(as_tensor, abs=1e-6), (emitted_edges, edge_probability)
+
+
+def test_edge_loss_of_the_pairwise_decoder_trains_the_scorer_and_not_the_edge_gru():
+    torch.manual_seed(0)
+    decoder = _pairwise_decoder()
+    decoder.train()
+    node_count = 4
+    target_adjacency = torch.zeros(node_count, node_count)
+    target_adjacency[1, 3] = 1.0
+    _, decoder_aux = decoder(
+        torch.randn(1, decoder.latent_dim),
+        teacher_adj_targets=[target_adjacency],
+        teacher_attr_targets=[[[decoder.attr_eos_index] for _ in range(node_count)]],
+        teacher_node_types=[torch.zeros(node_count, dtype=torch.long)],
+    )
+    decoder_aux["edge_loss"].backward()
+    assert decoder.edge_scorer[0].weight.grad.abs().sum().item() > 0
+    assert decoder.node_rnn.weight_hh.grad.abs().sum().item() > 0  # the scores read the node states
+    assert decoder.edge_rnn.weight_hh.grad is None
+    assert decoder.edge_head.weight.grad is None

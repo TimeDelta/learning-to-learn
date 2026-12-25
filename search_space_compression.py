@@ -1029,6 +1029,9 @@ class GraphDeconvNet(MessagePassing):
         return x_j * norm.view(-1, 1)
 
 
+EDGE_DECODERS = ("recurrent", "pairwise")
+
+
 class GraphDecoder(nn.Module):
     """
     Recurrent generation + GDN refinement.
@@ -1050,8 +1053,20 @@ class GraphDecoder(nn.Module):
         required_input_count: int | None = None,
         required_output_slots: Sequence[int] | None = None,
         max_attr_value_dim: int = 64,
+        edge_decoder: str = "recurrent",
     ):
+        """
+        edge_decoder: how the edges into a new node are decided.
+            "recurrent": one GRU step per earlier node (GraphRNN style). The GRU reads nothing but its own
+                previous edge probability, so it must count positions to place an edge, and a graph of N
+                nodes costs N * (N - 1) / 2 sequential steps.
+            "pairwise": one score per earlier node from that node's embedding and the state of the new node,
+                all earlier nodes at once.
+        """
         super().__init__()
+        if edge_decoder not in EDGE_DECODERS:
+            raise ValueError(f"edge_decoder must be one of {EDGE_DECODERS}, got {edge_decoder!r}")
+        self.edge_decoder = edge_decoder
         self.shared_attr_vocab = shared_attr_vocab
         self.latent_dim = latent_dim
         # — map latent → initial Node‐RNN state
@@ -1064,6 +1079,9 @@ class GraphDecoder(nn.Module):
         self.type_head = nn.Linear(hidden_dim, num_node_types)
         self.edge_rnn = nn.GRUCell(input_size=1, hidden_size=hidden_dim)
         self.edge_head = nn.Linear(hidden_dim, 1)
+        if self.edge_decoder == "pairwise":
+            # reads [embedding of the earlier node, state of the new node]
+            self.edge_scorer = nn.Sequential(nn.Linear(2 * hidden_dim, hidden_dim), nn.ReLU(), nn.Linear(hidden_dim, 1))
 
         self.attr_type_rnn = nn.GRU(input_size=1, hidden_size=hidden_dim)
         self.attr_type_head = nn.Linear(hidden_dim, 1)
@@ -1203,6 +1221,62 @@ class GraphDecoder(nn.Module):
         else:
             adjusted = adjusted.clamp_(0.0, 1.0)
         return adjusted
+
+    def _edge_probability_after_decay(self, edge_probability: float, emitted_edges: int) -> float:
+        """``_apply_edge_continue_decay`` for one probability given as a float."""
+        if self.max_edges_per_graph <= 0:
+            return edge_probability
+        decay_start = int(self.max_edges_per_graph * self.edge_stop_decay_start_ratio)
+        decay_start = min(max(0, decay_start - self.edge_stop_decay_margin), self.max_edges_per_graph)
+        if emitted_edges < decay_start:
+            return edge_probability
+        span = max(1, self.max_edges_per_graph - decay_start)
+        distance = max(0, emitted_edges - decay_start + 1)
+        scale = float(max(self.edge_stop_decay_min, min(1.0, 1.0 - distance / span)))
+        lower_bound = self.edge_stop_decay_min if self.edge_stop_decay_min > 0 else 0.0
+        return float(min(1.0, max(lower_bound, edge_probability * scale)))
+
+    def _pairwise_edge_logits(self, earlier_node_embeddings: List[torch.Tensor], hidden_node: torch.Tensor):
+        """One logit per earlier node for an edge from that node to the node whose state is ``hidden_node``."""
+        source_embeddings = torch.stack(earlier_node_embeddings, dim=0)
+        target_state = hidden_node.reshape(1, -1).expand(source_embeddings.size(0), -1)
+        return self.edge_scorer(torch.cat([source_embeddings, target_state], dim=-1)).reshape(-1)
+
+    def _choose_pairwise_edges(
+        self,
+        edge_logits: torch.Tensor,
+        edges_in_graph: int,
+        max_edges_per_graph: int,
+        use_thresholds_without_decay: bool,
+        sample: bool,
+    ) -> Tuple[List[int], bool]:
+        """Indices of the earlier nodes that get an edge to the new node, and whether the graph's edge cap was hit.
+
+        The caps and the decay near the cap are those of the recurrent edge decoder.
+        """
+        edge_probabilities = torch.nan_to_num(torch.sigmoid(edge_logits.detach()), nan=0.0).clamp(0.0, 1.0).tolist()
+        uniform_draws = torch.rand(len(edge_probabilities)).tolist() if sample else None
+        chosen_sources: List[int] = []
+        hit_edge_cap = False
+        for source_index, edge_probability in enumerate(edge_probabilities):
+            if len(chosen_sources) >= self.max_edges_per_node:
+                break
+            if edges_in_graph + len(chosen_sources) >= max_edges_per_graph:
+                hit_edge_cap = True
+                break
+            if use_thresholds_without_decay:
+                edge_active = edge_probability > self.edge_threshold
+            else:
+                edge_probability = self._edge_probability_after_decay(
+                    edge_probability, edges_in_graph + len(chosen_sources)
+                )
+                if sample:
+                    edge_active = uniform_draws[source_index] < edge_probability
+                else:
+                    edge_active = edge_probability > self.edge_threshold
+            if edge_active:
+                chosen_sources.append(source_index)
+        return chosen_sources, hit_edge_cap
 
     def _emit_pin_debug_snapshot(self, node_attributes: List[Dict[str, Any]]) -> None:
         """Write the attributes of a graph with too few nodes to a file, when L2L_DEBUG_DECODER is set."""
@@ -1714,7 +1788,40 @@ class GraphDecoder(nn.Module):
                             edge_in = torch.zeros(1, 1, device=device)
                             node_edge_budget = 0
                             total_edge_budget = len(edges)
-                            for i in range(node_index):
+                            if self.edge_decoder == "pairwise" and node_index > 0:
+                                edge_logits = self._pairwise_edge_logits(node_embeddings[:node_index], hidden_node)
+                                if (
+                                    teacher_force_nodes
+                                    and graph_adj_target is not None
+                                    and node_index < graph_adj_target.size(1)
+                                ):
+                                    supervised_sources = min(node_index, graph_adj_target.size(0))
+                                    target_edges = graph_adj_target[:supervised_sources, node_index]
+                                    edge_teacher_loss = edge_teacher_loss + F.binary_cross_entropy_with_logits(
+                                        edge_logits[:supervised_sources], target_edges, reduction="sum"
+                                    )
+                                    edge_teacher_tokens += supervised_sources
+                                    edges_predicted = edge_logits[:supervised_sources].detach() > 0.0
+                                    edges_wanted = target_edges > 0.5
+                                    teacher_forced_counts["edge_correct"] += int(
+                                        (edges_predicted == edges_wanted).sum().item()
+                                    )
+                                    teacher_forced_counts["edge_positive_targets"] += int(edges_wanted.sum().item())
+                                    teacher_forced_counts["edge_positive_found"] += int(
+                                        (edges_predicted & edges_wanted).sum().item()
+                                    )
+                                chosen_sources, edge_cap_was_hit = self._choose_pairwise_edges(
+                                    edge_logits,
+                                    edges_in_graph=total_edge_budget,
+                                    max_edges_per_graph=max_edges_per_graph,
+                                    use_thresholds_without_decay=teacher_force_nodes,
+                                    sample=sample,
+                                )
+                                hit_max_edges_cap = hit_max_edges_cap or edge_cap_was_hit
+                                edges.extend([source_index, node_index] for source_index in chosen_sources)
+                                node_edge_budget += len(chosen_sources)
+                                total_edge_budget += len(chosen_sources)
+                            for i in range(node_index if self.edge_decoder == "recurrent" else 0):
                                 if node_edge_budget >= self.max_edges_per_node:
                                     break
                                 if total_edge_budget >= max_edges_per_graph:
@@ -1811,7 +1918,19 @@ class GraphDecoder(nn.Module):
                         edge_in = torch.zeros(1, 1, device=device)
                         node_edge_budget = 0
                         total_edge_budget = len(edges)
-                        for i in range(node_index):
+                        if self.edge_decoder == "pairwise" and node_index > 0:
+                            chosen_sources, edge_cap_was_hit = self._choose_pairwise_edges(
+                                self._pairwise_edge_logits(node_embeddings[:node_index], hidden_node),
+                                edges_in_graph=total_edge_budget,
+                                max_edges_per_graph=max_edges_per_graph,
+                                use_thresholds_without_decay=False,
+                                sample=sample,
+                            )
+                            hit_max_edges_cap = hit_max_edges_cap or edge_cap_was_hit
+                            edges.extend([source_index, node_index] for source_index in chosen_sources)
+                            node_edge_budget += len(chosen_sources)
+                            total_edge_budget += len(chosen_sources)
+                        for i in range(node_index if self.edge_decoder == "recurrent" else 0):
                             if node_edge_budget >= self.max_edges_per_node:
                                 break
                             if total_edge_budget >= max_edges_per_graph:
