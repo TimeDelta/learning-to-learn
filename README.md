@@ -9,6 +9,7 @@
   - [Handling Invalid Guided Offspring](#handling-invalid-guided-offspring)
   - [Stabilizing Graph Attribute Decoding](#stabilizing-graph-attribute-decoding)
   - [Generative Cross-Species Crossover (Graph-VAE)](#generative-cross-species-crossover--graph-vae-)
+- [Update-Rule Search](#update-rule-search-added-25-december-2026)
 - [Experiment Tracking and CLI options](#experiment-tracking-and-cli-options)
 - [Other Papers that Might be Useful](#other-papers-that-might-be-useful)
 - [Future Ideas](#future-ideas)
@@ -206,6 +207,60 @@ That combination keeps the decoder anchored to the latent manifold that actually
 *Partial latent KL.* The `[GuidedPopulation]` block inside `neat-config` accepts `kl_partial_slice_ratio` (or an explicit `kl_partial_slice_dims`) plus `kl_partial_slice_start`, letting you clamp the KL divergence term to a contiguous slice of the latent bottleneck.
 Set `kl_partial_slice_dims = -1` (the default) to rely on the ratio, or pin it to any non-negative integer to override the ratio entirely—`0` disables the KL term outright.
 The remaining coordinates float freely until ARD pruning catches up, which helps keep a subset of latents well-structured without forcing every dimension to collapse—useful when the decoder was drifting toward empty graphs under full-latent KL pressure.
+
+## Update-Rule Search (added 25 December 2026)
+### Why it exists
+On commit `15d6546`, `python scripts/diagnose_offspring_validity.py --mutations-per-seed 20` reports that all 26 seed optimizers update parameters as loaded, that 0 of 26 still do after a crossover with themselves and no mutation and that 0 of 520 do after one `mutate()`.
+The cause is in `graph_builder.rebuild_and_script`: a genome without `serialized_module` or `graph_ir` is rebuilt as `DynamicOptimizerModule`, which adds slot values along edges and ignores each node's operation, and `OptimizerGenome.mutate()` clears `serialized_module`.
+So no child of the TorchScript search, bred by NEAT or decoded by the graph VAE, could compute a gradient step, and a 6-generation `main.py --test` run produced 0 valid guided offspring of 88.
+Connection genes hold only (source, target), so the argument order of a TorchScript node cannot be recovered from a genome; repairing the rebuild needs a change of representation.
+
+### What it is
+`update_rule_graph.py` defines a search space in which every acyclic graph executes.
+A genome is a per-parameter update rule: a node computes `activation(bias + response * aggregation(weight_i * input_i))` on tensors, aggregations are commutative (sum, product, max, min) and the outer loop (autograd, the loop over parameters, three state slots) is fixed.
+This is the kind of space searched by Bello et al. (2017, "Neural Optimizer Search with Reinforcement Learning", arXiv:1709.07417) and Chen et al. (2023, "Symbolic Discovery of Optimization Algorithms", arXiv:2302.06675); it gives up the evolution of control flow that the sections above describe.
+Ten seed rules (SGD, sign-SGD, momentum, Nesterov, Adagrad, RMSProp, Adam, AdamW, AdaBelief, Lion) are built in the same format; `tests/test_update_rule_graph.py` checks seven of them against `torch.optim` step for step.
+
+`evolve_update_rules.py` tunes each seed's learning rate on the meta-training tasks, evolves with NEAT under Pareto ranking of final validation loss, training-loss area and rule complexity, then compares the evolved rule with every tuned seed on tasks it never saw (paired Wilcoxon signed-rank test):
+
+```
+python evolve_update_rules.py --generations 40 --random-seed 0 --output-dir artifacts/update_rules/area_seed0
+```
+
+`--selection-objective` (`training_area`, the default, or `final_validation`) sets what the learning-rate tuning, the Pareto tie-break and the choice of the returned rule minimize.
+
+### Results so far (25 December 2026, this commit, 3 random seeds, 40 generations, 60 genomes, 8 meta-training and 40 held-out `RegressionTask` problems)
+Geometric mean over the 40 held-out problems of (mean training loss / initial training loss), lower is faster, and of (final validation loss / initial validation loss):
+
+| run | horizon | evolved: training area | best tuned seed: training area | evolved: validation | best tuned seed: validation |
+|---|---|---|---|---|---|
+| 0 | 30 steps | 0.595 | 0.651 (AdaBelief) | 0.895 | 0.697 (SGD) |
+| 0 | 150 steps | 0.233 | 0.326 (AdaBelief) | 1.302 | 0.720 (SGD) |
+| 1 | 30 steps | 0.715 | 0.695 (AdaBelief) | 0.749 | 0.743 (Nesterov) |
+| 1 | 150 steps | 0.602 | 0.356 (AdaBelief) | 0.848 | 0.756 (SGD) |
+| 2 | 30 steps | 0.579 | 0.604 (AdaBelief) | 0.743 | 0.627 (Nesterov) |
+| 2 | 150 steps | 0.253 | 0.332 (AdaBelief) | 1.117 | 0.641 (SGD) |
+
+- In runs 0 and 2 the evolved rule lowers training loss faster than every tuned seed on held-out problems (faster than AdaBelief, the fastest seed, on 32 of 40 and 30 of 40 problems at 30 steps and on 40 of 40 and 39 of 40 at 150 steps, two-sided p <= 0.0011; against every other seed p <= 0.039). In run 1 it does not (faster than AdaBelief on 16 of 40, p = 0.044 against it).
+- The same rules generalize worse. In runs 0 and 2 the evolved rule has higher validation loss than SGD on 38 of 40 and 35 of 40 problems at 30 steps, and at 150 steps its validation loss is above the initial value (ratios 1.302 and 1.117). Tuned Adam, AdamW and AdaBelief show the same pattern at 150 steps.
+- So the search optimizes what it is asked to, and on this benchmark that is fitting noise faster. With `--selection-objective final_validation` a 3-generation run (6 held-out problems) returned plain SGD with a retuned step size and no significant difference from the tuned seeds. `RegressionTask` with the current models does not separate optimizers by generalization, so a claim that evolution finds a better optimizer needs other tasks.
+- Limits: three runs; seeds are tuned over one learning-rate factor at 30 steps and are not retuned for 150; 10 seeds, 2 objectives and 2 horizons are compared without multiplicity correction.
+
+### Graph VAE on update-rule graphs
+`update_rule_vae_bridge.py` converts a genome to the VAE's graph format and back. The VAE has no edge attributes, so each connection becomes a node that carries the weight's sign and log10 magnitude; the round trip is exact for all ten seeds and preserves the updates of mutated rules (tested).
+`scripts/evaluate_latent_guidance.py` trains `SelfCompressingFitnessRegularizedDAGVAE` on scored rules and measures prediction, reconstruction and proposals against mutation:
+
+| measurement | 240 training rules, 30 epochs | 10 training rules, 200 epochs |
+|---|---|---|
+| Spearman correlation of the latent fitness head with training-loss area, held-out rules | 0.31 (n = 60); ridge regression on six graph counts: 0.34 | not meaningful (n = 2) |
+| training rules decoded from their own latent mean with the same structure | 0 of 100 | 0 of 10 |
+| repairs needed per decoded graph (mean) | 19.4 | 15.4 |
+| valid optimizers among decoded proposals (perturbed parents, descent on predicted area, prior samples) | 0 of 300 | 0 of 60 |
+| valid optimizers among one-mutation children of the same parents | 72 of 100 (45 new structures) | 11 of 20 |
+| seconds: training the VAE / scoring every rule | 2042 / 136 | 606 / 5 |
+
+At these settings the VAE adds nothing to the search: its fitness head ranks held-out rules no better than a six-feature ridge regression, the decoder does not reproduce a rule it was trained on even when it has only ten to memorize and no decoded proposal was a valid optimizer.
+Not established: whether the failure lies in training (teacher-forced losses that do not transfer to free-running decoding), in decoding at inference or in settings of this script (one latent size, one KL weight, at most 200 epochs). The memorization case is the one to debug first, because a decoder that cannot return ten memorized graphs cannot guide a search.
 
 ## Experiment Tracking and CLI options
 Run `main.py` directly to evolve optimizers. The script now exposes switches for MLflow tracking and general configuration, so you can keep experiments reproducible:

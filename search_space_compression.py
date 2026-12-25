@@ -3393,15 +3393,17 @@ class OnlineTrainer:
                 for idx, value in enumerate(metric_values):
                     per_metric_losses[self._metric_name_for_index(idx)] = float(value)
 
+            # Computed outside the callback branch: the verbose log line below reads them
+            # whether or not a progress callback is registered.
+            attr_skip_value = int(attr_type_mismatch_total) if attr_type_mismatch_total > 0 else None
+            node_type_loss_value = None
+            node_type_tokens_value = None
+            if node_type_tokens_total > 0:
+                node_type_loss_value = node_type_loss_total / node_type_tokens_total
+                node_type_tokens_value = int(node_type_tokens_total)
             if self.progress_callback is not None:
                 loss_metrics = {name: float(value) for name, value in zip(loss_term_labels, avg_loss_terms.tolist())}
                 loss_metrics["kl_beta"] = float(current_kl_weight)
-                attr_skip_value = int(attr_type_mismatch_total) if attr_type_mismatch_total > 0 else None
-                node_type_loss_value = None
-                node_type_tokens_value = None
-                if node_type_tokens_total > 0:
-                    node_type_loss_value = node_type_loss_total / node_type_tokens_total
-                    node_type_tokens_value = int(node_type_tokens_total)
                 self.progress_callback(
                     generation=generation,
                     epoch=epoch,
