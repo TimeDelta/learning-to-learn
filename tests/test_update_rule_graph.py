@@ -294,6 +294,45 @@ def test_every_seed_survives_the_round_trip_through_the_vae_graph_format(neat_co
         assert canonical_form(rebuilt_genome) == canonical_form(seed_genome), seed_name
 
 
+def _tiny_quadratic_loss(parameters):
+    """A quadratic whose gradients are about 1e-12: an epsilon of 1e-20 still changes the steps of an
+    adaptive rule, so a constant that the round trip lost would show."""
+    return sum((1e-12 * (parameter - 0.5) ** 2 * (index + 1)).sum() for index, parameter in enumerate(parameters))
+
+
+def _rebuilt_through_the_graph_format(genome, genome_config):
+    from update_rule_vae_bridge import genome_to_graph_data, graph_to_genome
+
+    graph = genome_to_graph_data(genome)
+    rebuilt_genome, report = graph_to_genome(
+        graph.node_types, graph.edge_index, graph.node_attributes, genome_config, genome_key=998
+    )
+    assert not report.repairs
+    return rebuilt_genome
+
+
+@pytest.mark.parametrize(
+    "seed_name, hyperparameters",
+    [(seed_name, {}) for seed_name in sorted(SEED_RULES)]
+    + [("adabelief", {"epsilon": SEED_HYPERPARAMETER_RANGES["adabelief"]["epsilon"][1]})],
+)
+def test_a_seed_takes_the_same_steps_after_the_round_trip_through_the_vae_graph_format(
+    seed_name, hyperparameters, neat_config
+):
+    seed_genome = build_seed_genomes(neat_config.genome_config, hyperparameters={seed_name: hyperparameters})[seed_name]
+    rebuilt_genome = _rebuilt_through_the_graph_format(seed_genome, neat_config.genome_config)
+    initial_values = [
+        torch.linspace(-1.0, 1.0, 6, dtype=torch.float64).reshape(2, 3),
+        torch.ones(4, dtype=torch.float64),
+    ]
+    for loss_function in (_quadratic_loss, _tiny_quadratic_loss):
+        expected_steps = run_rule(seed_genome, neat_config.genome_config, initial_values, 12, loss_function)
+        rebuilt_steps = run_rule(rebuilt_genome, neat_config.genome_config, initial_values, 12, loss_function)
+        for step_index, (expected_values, rebuilt_values) in enumerate(zip(expected_steps, rebuilt_steps)):
+            for expected_value, rebuilt_value in zip(expected_values, rebuilt_values):
+                assert torch.allclose(expected_value, rebuilt_value, rtol=1e-9, atol=0.0), (seed_name, step_index)
+
+
 def test_round_trip_preserves_what_a_mutated_rule_computes(neat_config):
     from update_rule_vae_bridge import genome_to_graph_data, graph_to_genome
 

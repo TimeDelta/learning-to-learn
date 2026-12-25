@@ -74,9 +74,11 @@ COMPUTING_NODE_TYPES = [
 WEIGHT_ATTRIBUTE_NAMES = ("weight_sign", "weight_log10")
 COMPUTING_ATTRIBUTE_NAMES = ("bias_sign", "bias_log10", "response")
 DEFAULT_RESPONSE = 1.0
-# Magnitudes below this are stored as exactly zero (sign 0). The smallest constant in a seed rule is the
-# 1e-8 that Adam adds to its denominator.
-SMALLEST_STORED_MAGNITUDE = 1e-12
+# Magnitudes below this are stored as exactly zero (sign 0), and a decoded magnitude is kept between it and
+# LARGEST_STORED_MAGNITUDE. The smallest constant of a seed rule is the 1e-16 that AdaBelief adds to its
+# second moment and to its denominator; the random search over that epsilon reaches 1e-20.
+SMALLEST_STORED_MAGNITUDE = 1e-30
+LARGEST_STORED_MAGNITUDE = 1e6
 # Decimals of the log10 magnitudes that order sources of equal structure (see canonical_node_order).
 ORDERING_DECIMALS = 9
 # Nodes of the smallest graph that can be read: the input pins, one computing node and the pin of the
@@ -121,7 +123,9 @@ def _join_sign_and_log10(sign_value: float, log10_magnitude: float) -> float:
     rounded_sign = max(-1, min(1, int(round(float(sign_value)))))
     if rounded_sign == 0:
         return 0.0
-    bounded_exponent = max(-12.0, min(6.0, float(log10_magnitude)))
+    bounded_exponent = max(
+        math.log10(SMALLEST_STORED_MAGNITUDE), min(math.log10(LARGEST_STORED_MAGNITUDE), float(log10_magnitude))
+    )
     return rounded_sign * 10.0**bounded_exponent
 
 
