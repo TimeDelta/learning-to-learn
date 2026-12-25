@@ -500,46 +500,154 @@ def rule_complexity(genome) -> int:
     return hidden_count + sum(len(node_inputs) for node_inputs in incoming.values())
 
 
+def _zero_at_every_step(genome, incoming: Dict[int, List[Tuple[int, float]]]) -> Tuple[set, set]:
+    """Live nodes whose value is zero at every step, and the state slots that hold zero at every step.
+
+    A node is zero when its activation of its bias is zero and what it aggregates is zero: a sum, maximum or
+    minimum of inputs that are all zero, a product with a zero input, or no input at all. An input is zero
+    when its weight is zero or its source is a zero node or a zero slot. A slot starts at zero; it stays zero
+    when the output that writes it is zero as long as the zero slots are, or when that output is not live.
+    The zero slots are the largest set with this property: start from all slots and remove the slots whose
+    output is not zero until none is left to remove.
+    """
+
+    def activation_of_bias_is_zero(node) -> bool:
+        activation = ACTIVATION_FUNCTIONS.get(node.activation)
+        if activation is None:
+            return False
+        with torch.no_grad():
+            return bool(activation(torch.tensor(float(node.bias), dtype=torch.float64)) == 0)
+
+    def zero_nodes_if_these_slots_are_zero(zero_slots: set) -> set:
+        node_is_zero: Dict[int, bool] = {}
+        being_checked: set = set()
+
+        def is_zero(node_key: int) -> bool:
+            if node_key not in node_is_zero:
+                if node_key in being_checked:
+                    raise ValueError("update-rule graph contains a cycle")
+                being_checked.add(node_key)
+                node = genome.nodes[node_key]
+                input_is_zero = [
+                    weight == 0.0
+                    or (source_key in STATE_SLOT_BY_INPUT_KEY and STATE_SLOT_BY_INPUT_KEY[source_key] in zero_slots)
+                    or (source_key >= 0 and is_zero(source_key))
+                    for source_key, weight in incoming[node_key]
+                ]
+                if not input_is_zero:
+                    aggregate_is_zero = True
+                elif node.aggregation == "product":
+                    aggregate_is_zero = any(input_is_zero)
+                elif node.aggregation in ("sum", "max", "min"):
+                    aggregate_is_zero = all(input_is_zero)
+                else:
+                    aggregate_is_zero = False
+                node_is_zero[node_key] = aggregate_is_zero and activation_of_bias_is_zero(node)
+            return node_is_zero[node_key]
+
+        return {node_key for node_key in incoming if is_zero(node_key)}
+
+    zero_slots = set(range(STATE_SLOT_COUNT))
+    while True:
+        zero_nodes = zero_nodes_if_these_slots_are_zero(zero_slots)
+        slots_still_zero = {
+            slot
+            for slot in zero_slots
+            if OUTPUT_KEY_BY_NAME[f"next_state_{slot}"] not in incoming
+            or OUTPUT_KEY_BY_NAME[f"next_state_{slot}"] in zero_nodes
+        }
+        if slots_still_zero == zero_slots:
+            return zero_nodes, zero_slots
+        zero_slots = slots_still_zero
+
+
 def structure_signature(genome) -> Tuple:
     """What the live part of a rule computes, without node keys and without constants.
 
     Two rules have the same signature when they differ at most in weights, biases, responses, the keys of
-    their hidden nodes and in nodes that only pass one value on. For each output in ``OUTPUT_NAMES`` order
-    the signature holds a nested tuple of activations, aggregations and inputs, or None when the output is
-    not live. Three kinds of edit leave it unchanged because they cannot change the kind of function a rule
-    computes: an identity node with a single input is replaced by that input (splitting a connection adds
-    such a node), the aggregation of a node with fewer than two inputs is ignored, and a node without
-    input is a constant whatever its activation. A rule counts as a new structure when its signature differs
-    from that of every seed rule.
+    their hidden nodes, in nodes that only pass one value on and in inputs that are zero at every step. For
+    each output in ``OUTPUT_NAMES`` order the signature holds a nested tuple of activations, aggregations and
+    inputs, or None when no part of the update reads the output. These edits leave it unchanged because they
+    cannot change the kind of function a rule computes:
+
+    - an identity node with a single input is replaced by that input (splitting a connection adds such a
+      node);
+    - the aggregation of a node with fewer than two inputs is ignored;
+    - a node without input is a constant whatever its activation;
+    - an input that is zero at every step (a connection of weight zero, a node that is zero, a state slot
+      that is never written or only ever written with zero; see ``_zero_at_every_step``) is left out of a
+      sum, makes a product the constant activation(bias), and is a constant among the inputs of a maximum
+      or minimum.
+
+    A rule counts as a new structure when its signature differs from that of every seed rule. The signature
+    is syntactic: it compares graphs, so rules with different signatures can still compute the same updates,
+    for example a clamp of a value that never leaves [-1, 1].
     """
     incoming = live_incoming_connections(genome)
+    update_key = OUTPUT_KEY_BY_NAME["parameter_update"]
+    if update_key not in incoming:
+        return tuple(None for _ in OUTPUT_NAMES)
+    zero_nodes, zero_slots = _zero_at_every_step(genome, incoming)
+    zero_input = ("constant",)
+
+    def effective_sources(node_key: int) -> List[Optional[int]]:
+        """The inputs of a node that the signature shows; None stands for an input that is always zero."""
+        if node_key in zero_nodes:
+            return []
+        node = genome.nodes[node_key]
+        sources: List[Optional[int]] = []
+        for source_key, weight in incoming[node_key]:
+            input_is_zero = (
+                weight == 0.0
+                or (source_key in STATE_SLOT_BY_INPUT_KEY and STATE_SLOT_BY_INPUT_KEY[source_key] in zero_slots)
+                or source_key in zero_nodes
+            )
+            if not input_is_zero:
+                sources.append(source_key)
+            elif node.aggregation == "product":
+                return []  # the product is zero, so the node is the constant activation(bias)
+            elif node.aggregation != "sum":
+                sources.append(None)
+        return [] if all(source is None for source in sources) else sources
+
     description_by_node_key: Dict[int, Tuple] = {}
     being_described: set = set()
+    read_slots: set = set()
+
+    def describe_input(source_key: Optional[int]) -> Tuple:
+        if source_key is None:
+            return zero_input
+        if source_key < 0:
+            if source_key in STATE_SLOT_BY_INPUT_KEY:
+                read_slots.add(STATE_SLOT_BY_INPUT_KEY[source_key])
+            return ("input", PIN_NAME_BY_KEY[source_key])
+        return describe(source_key)
 
     def describe(node_key: int) -> Tuple:
-        if node_key < 0:
-            return ("input", PIN_NAME_BY_KEY[node_key])
         if node_key not in description_by_node_key:
             if node_key in being_described:
                 raise ValueError("update-rule graph contains a cycle")
             being_described.add(node_key)
             node = genome.nodes[node_key]
-            source_keys = [source_key for source_key, _ in incoming[node_key]]
+            source_keys = effective_sources(node_key)
             if not source_keys:
                 description: Tuple = ("constant",)
             elif len(source_keys) == 1 and node.activation == "identity":
-                description = describe(source_keys[0])
+                description = describe_input(source_keys[0])
             else:
                 aggregation = node.aggregation if len(source_keys) > 1 else ""
-                source_descriptions = tuple(sorted(describe(source_key) for source_key in source_keys))
+                source_descriptions = tuple(sorted(describe_input(source_key) for source_key in source_keys))
                 description = (node.activation, aggregation, source_descriptions)
             description_by_node_key[node_key] = description
         return description_by_node_key[node_key]
 
-    return tuple(
-        describe(OUTPUT_KEY_BY_NAME[output_name]) if OUTPUT_KEY_BY_NAME[output_name] in incoming else None
-        for output_name in OUTPUT_NAMES
-    )
+    description_by_output = {"parameter_update": describe(update_key)}
+    described_slots: set = set()
+    while read_slots - described_slots:
+        slot = min(read_slots - described_slots)
+        described_slots.add(slot)
+        description_by_output[f"next_state_{slot}"] = describe(OUTPUT_KEY_BY_NAME[f"next_state_{slot}"])
+    return tuple(description_by_output.get(output_name) for output_name in OUTPUT_NAMES)
 
 
 # --------------------------------------------------------------------------------------------------

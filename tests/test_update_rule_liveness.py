@@ -200,6 +200,68 @@ def test_structure_signature_changes_with_a_live_function_or_connection(seeds):
     assert structure_signature(reading_slot_2) != structure_signature(momentum)
 
 
+def _take_the_same_steps(first_rule, second_rule, genome_config, step_count=5):
+    torch.manual_seed(0)
+    initial_values = [torch.randn(3, 2), torch.randn(4)]
+    first_steps = run_rule(first_rule, genome_config, initial_values, step_count)
+    second_steps = run_rule(second_rule, genome_config, initial_values, step_count)
+    return all(
+        torch.equal(first_value, second_value)
+        for first_step, second_step in zip(first_steps, second_steps)
+        for first_value, second_value in zip(first_step, second_step)
+    )
+
+
+def test_structure_signature_ignores_inputs_that_are_zero_at_every_step(seeds, neat_config):
+    sgd = seeds["sgd"]
+    with_a_connection_of_weight_zero = copy.deepcopy(sgd)
+    connect(with_a_connection_of_weight_zero, "parameter", "parameter_update", 0.0)
+    reading_a_slot_that_is_never_written = copy.deepcopy(sgd)
+    connect(reading_a_slot_that_is_never_written, "state_2", "parameter_update", 0.3)
+    # next_state_1 = 0.9 * state_1: the slot starts at zero and stays zero
+    reading_a_slot_written_with_zero = copy.deepcopy(sgd)
+    connect(reading_a_slot_written_with_zero, "state_1", "parameter_update", 0.3)
+    connect(reading_a_slot_written_with_zero, "state_1", "next_state_1", 0.9)
+    reading_a_node_that_is_zero = copy.deepcopy(sgd)
+    set_node(reading_a_node_that_is_zero, GRADIENT_SQUARED_KEY, activation="square")
+    connect(reading_a_node_that_is_zero, "state_2", GRADIENT_SQUARED_KEY, 1.0)
+    connect(reading_a_node_that_is_zero, GRADIENT_SQUARED_KEY, "parameter_update", 0.5)
+    variants = [
+        with_a_connection_of_weight_zero,
+        reading_a_slot_that_is_never_written,
+        reading_a_slot_written_with_zero,
+        reading_a_node_that_is_zero,
+    ]
+    for variant in variants:
+        assert structure_signature(variant) == structure_signature(sgd)
+        assert _take_the_same_steps(variant, sgd, neat_config.genome_config)
+
+
+def test_structure_signature_keeps_a_zero_input_where_it_changes_the_function(seeds, neat_config):
+    sgd = seeds["sgd"]
+    parameter_update_position = 0
+    # A zero factor makes the update the constant activation(bias).
+    product_with_a_zero = copy.deepcopy(sgd)
+    connect(product_with_a_zero, "state_2", "parameter_update", 1.0)
+    product_with_a_zero.nodes[UPDATE_KEY].aggregation = "product"
+    assert structure_signature(product_with_a_zero)[parameter_update_position] == ("constant",)
+    # max(-lr * gradient, 0) is not the gradient step.
+    maximum_with_a_zero = copy.deepcopy(product_with_a_zero)
+    maximum_with_a_zero.nodes[UPDATE_KEY].aggregation = "max"
+    assert structure_signature(maximum_with_a_zero)[parameter_update_position] == (
+        "identity",
+        "max",
+        (("constant",), ("input", "gradient")),
+    )
+    # A slot written with exp(0) = 1 holds 1 from the second step on.
+    reading_a_slot_that_holds_one = copy.deepcopy(sgd)
+    connect(reading_a_slot_that_holds_one, "state_2", "parameter_update", 0.3)
+    reading_a_slot_that_holds_one.nodes[OUTPUT_KEY_BY_NAME["next_state_2"]].activation = "exp"
+    for variant in (product_with_a_zero, maximum_with_a_zero, reading_a_slot_that_holds_one):
+        assert structure_signature(variant) != structure_signature(sgd)
+        assert not _take_the_same_steps(variant, sgd, neat_config.genome_config)
+
+
 def test_the_ten_seeds_have_nine_structure_signatures_because_adagrad_and_rmsprop_differ_in_weights_only(seeds):
     signature_by_name = {name: structure_signature(genome) for name, genome in seeds.items()}
     assert set(signature_by_name) == set(SEED_RULES)
