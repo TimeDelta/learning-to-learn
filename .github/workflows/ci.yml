@@ -56,8 +56,8 @@ jobs:
       - name: Small run of the update-rule search
         run: >
           python evolve_update_rules.py --generations 2 --steps 5 --long-horizon-steps 8
-          --meta-train-tasks 2 --selection-tasks 2 --held-out-tasks 3 --retuning-tasks 2
-          --hyperparameter-trials 2 --random-seed 0 --output-dir "$RUNNER_TEMP/update_rules_small_run"
+          --meta-training-problems 2 --selection-problems 2 --held-out-problems 3 --retuning-problems 2
+          --random-seed 0 --output-dir "$RUNNER_TEMP/update_rules_small_run"
 
   # The job above installs the versions of the constraints file. This one installs the newest versions that
   # requirements.txt allows, so that a release that breaks the code shows up here and not on a user's machine.

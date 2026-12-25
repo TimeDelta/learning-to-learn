@@ -1,0 +1,1201 @@
+"""Tests of a whole run of evolve_update_rules.py: the files it writes, the order of its stages and the controls.
+
+Most tests read the shared small run (``small_update_rule_run`` in conftest.py, arguments in
+``SMALL_UPDATE_RULE_RUN_ARGUMENTS``): task seed and search seed 3, a population of 12, 24 rules per search, 5
+and 8 steps, 1 meta-training, 1 selection, 2 held-out and 1 retuning problem per family and 4 candidates per
+method.
+"""
+
+import argparse
+import copy
+import gzip
+import json
+import os
+import pickle
+import re
+import shlex
+import shutil
+import subprocess
+
+import pytest
+import yaml
+
+import evolve_update_rules
+from evolve_update_rules import (
+    FAILED_SELECTION_REASON,
+    HELD_OUT_SEED_BASE,
+    LARGEST_TASK_SEED,
+    META_TRAIN_SEED_BASE,
+    PER_PROBLEM_FILE_NAME,
+    PER_PROBLEM_KEYS,
+    PRIMARY_LEVEL,
+    PROTOCOL_FILE_NAME,
+    PROTOCOL_KEYS,
+    RETUNING_SEED_BASE,
+    RULES_FILE_NAME,
+    RUN_FILE_NAMES,
+    SEARCH_MODES,
+    SELECTION_FILE_NAME,
+    SELECTION_KEYS,
+    SELECTION_SEED_BASE,
+    SUMMARY_FILE_NAME,
+    SUMMARY_KEYS,
+    TASK_SEED_UPPER_BOUND,
+    build_argument_parser,
+    check_horizons,
+    code_differences,
+    code_state,
+    draw_problem_sets,
+    file_sha256,
+    git_state,
+    is_structurally_new,
+    load_neat_config,
+    loaded_source_files,
+    main,
+    prepare_output_directory,
+    primary_analysis_result,
+    primary_analysis_specification,
+    problem_digest,
+    protocol_arguments,
+    resolve_arguments,
+)
+from update_rule_evaluation import SCORE_FIELDS
+from update_rule_graph import (
+    SEED_HYPERPARAMETER_RANGES,
+    SEED_RULES,
+    build_seed_genomes,
+    structure_signature,
+    update_scale_of,
+)
+from update_rule_problems import (
+    FAMILY_SEED_OFFSETS,
+    PROBLEM_FAMILIES,
+    STREAMING_POOL_STEPS,
+    make_problem_suite,
+    make_problems,
+)
+from update_rule_statistics import compare_candidate_with_baseline, holm_adjusted_p_values
+from utility import REPOSITORY_ROOT
+
+TASK_SEED = 3
+POPULATION_SIZE = 12
+RULES_PER_SEARCH = 24
+SELECTION_CANDIDATES = 4
+STEPS, LONG_HORIZON_STEPS = 5, 8
+TRAINING_FAMILIES = ["teacher_student_streaming", "least_squares"]
+HELD_OUT_FAMILIES = ["mixture_classification_streaming", "noisy_regression_full_batch"]
+ALL_RULE_NAMES = set(SEED_RULES) | {name + "_random_search" for name in SEED_RULES} | {"evolved", "constants_only"}
+UPDATE_RULE_MODULES = [
+    "evolve_update_rules.py",
+    "update_rule_evaluation.py",
+    "update_rule_graph.py",
+    "update_rule_problems.py",
+    "update_rule_statistics.py",
+]
+
+
+def _reject_constant(name):
+    raise AssertionError(f"the file holds the non-standard constant {name}")
+
+
+def _read_json(path):
+    with open(path) as handle:
+        return json.load(handle, parse_constant=_reject_constant)
+
+
+@pytest.fixture(scope="module")
+def run_files(small_update_rule_run):
+    directory = small_update_rule_run.output_directory
+    with gzip.open(directory / PER_PROBLEM_FILE_NAME, "rt") as handle:
+        per_problem = json.load(handle, parse_constant=_reject_constant)
+    with open(directory / RULES_FILE_NAME, "rb") as handle:
+        rules = pickle.load(handle)
+    return {
+        "protocol": _read_json(directory / PROTOCOL_FILE_NAME),
+        "selection": _read_json(directory / SELECTION_FILE_NAME),
+        "summary": _read_json(directory / SUMMARY_FILE_NAME),
+        "per_problem": per_problem,
+        "rules": rules,
+    }
+
+
+@pytest.fixture(scope="module")
+def seed_signatures():
+    return {structure_signature(seed) for seed in build_seed_genomes(load_neat_config().genome_config).values()}
+
+
+def _problem_set_of_every_digest(protocol):
+    return {
+        digest: set_name
+        for set_name, record in protocol["problem_sets"].items()
+        for digest in record["problem_digests"]
+    }
+
+
+def _problem_sets_of_event(event, protocol):
+    problem_set_by_digest = _problem_set_of_every_digest(protocol)
+    return {problem_set_by_digest[digest] for digest in event.problem_digests}
+
+
+def _all_comparisons(summary):
+    comparisons = dict(summary["comparison"])
+    for family, family_comparison in summary["comparison_update_scale_retuned"].items():
+        for horizon_name, horizon_comparison in family_comparison.items():
+            comparisons[f"{horizon_name} retuned on {family}"] = horizon_comparison
+    return comparisons
+
+
+def _all_tests(comparison):
+    """Every test of the comparison, those reported separately included."""
+    for key in ("tests", "tests_reported_separately"):
+        for candidate_name, candidate_tests in comparison[key].items():
+            for family, family_tests in candidate_tests.items():
+                for field_name, tests_of_field in family_tests.items():
+                    for other_name, test in tests_of_field.items():
+                        yield candidate_name, family, field_name, other_name, test
+
+
+def _holm_families(comparison):
+    """(key, candidate, family, score field) -> the tests of that Holm family, for both kinds of tests."""
+    families = {}
+    for key in ("tests", "tests_reported_separately"):
+        for candidate_name, candidate_tests in comparison[key].items():
+            for family, family_tests in candidate_tests.items():
+                for field_name, tests_of_field in family_tests.items():
+                    families[(key, candidate_name, family, field_name)] = tests_of_field
+    return families
+
+
+# --------------------------------------------------------------------------------------------------
+# Files
+# --------------------------------------------------------------------------------------------------
+def test_the_files_have_the_documented_top_level_keys_and_the_summary_repeats_protocol_and_selection(run_files):
+    assert tuple(run_files["protocol"]) == PROTOCOL_KEYS
+    assert tuple(run_files["selection"]) == SELECTION_KEYS
+    assert tuple(run_files["summary"]) == SUMMARY_KEYS
+    assert run_files["summary"]["protocol"] == run_files["protocol"]
+    assert run_files["summary"]["selection"] == run_files["selection"]
+    assert set(run_files["per_problem"]) == {"comparison", "comparison_update_scale_retuned"}
+    for comparison in run_files["per_problem"]["comparison"].values():
+        assert tuple(comparison) == PER_PROBLEM_KEYS
+    for family_comparison in run_files["per_problem"]["comparison_update_scale_retuned"].values():
+        for comparison in family_comparison.values():
+            assert tuple(comparison) == PER_PROBLEM_KEYS
+
+
+# The hyperparameter names of the seed rules: keys of ``hyperparameters`` records.
+HYPERPARAMETER_NAMES = {"learning_rate"} | {
+    name for ranges_of_seed_rule in SEED_HYPERPARAMETER_RANGES.values() for name in ranges_of_seed_rule
+}
+
+
+def _is_a_data_key(key, rule_names):
+    """Keys that are values (rule, family, field, mode, comparison, file and hyperparameter names, numbers and
+    digests), not names of entries that the docstring has to name."""
+    if key in rule_names or key in PROBLEM_FAMILIES or key in SCORE_FIELDS or key in SEARCH_MODES:
+        return True
+    if key in HYPERPARAMETER_NAMES or key.endswith(".py"):
+        return True
+    if re.fullmatch(r"held_out_\d+_steps", key) or re.fullmatch(r"[0-9a-f]{64}", key):
+        return True
+    try:
+        float(key)
+    except ValueError:
+        return False
+    return True
+
+
+def _undocumented_keys(record, rule_names, documented_names, path, found):
+    if isinstance(record, dict):
+        for key, value in record.items():
+            if key not in documented_names and not _is_a_data_key(key, rule_names):
+                found.setdefault(key, path)
+            _undocumented_keys(value, rule_names, documented_names, f"{path}/{key}", found)
+    elif isinstance(record, list):
+        for value in record:
+            _undocumented_keys(value, rule_names, documented_names, f"{path}[]", found)
+    return found
+
+
+def test_the_module_docstring_names_every_key_that_the_files_hold(run_files):
+    documented_names = set(re.findall(r"``([A-Za-z_][A-Za-z0-9_]*)``", evolve_update_rules.__doc__))
+    rule_names = set(run_files["rules"])
+    undocumented = {}
+    for file_name in ("protocol", "selection", "summary", "per_problem"):
+        for key, path in _undocumented_keys(run_files[file_name], rule_names, documented_names, file_name, {}).items():
+            undocumented.setdefault(key, path)
+    arguments = set(run_files["protocol"]["arguments"])
+    undocumented = {key: path for key, path in undocumented.items() if not path.endswith("/arguments")}
+    assert not undocumented, f"keys that the module docstring does not name, with where they are: {undocumented}"
+    # the arguments are recorded under the names of the argument parser
+    assert arguments - {"output_directory_name", "config_file_name"} <= set(
+        vars(build_argument_parser().parse_args([]))
+    )
+
+
+def test_the_files_hold_only_numbers_that_json_defines(small_update_rule_run):
+    directory = small_update_rule_run.output_directory
+    for file_name in (PROTOCOL_FILE_NAME, SELECTION_FILE_NAME, SUMMARY_FILE_NAME):
+        _read_json(directory / file_name)  # refuses NaN and infinity
+    with gzip.open(directory / PER_PROBLEM_FILE_NAME, "rt") as handle:
+        json.load(handle, parse_constant=_reject_constant)
+
+
+def test_the_protocol_records_the_arguments_without_paths(run_files, small_update_rule_run):
+    arguments = run_files["protocol"]["arguments"]
+    assert "output_dir" not in arguments and "config_file" not in arguments
+    assert arguments["output_directory_name"] == small_update_rule_run.output_directory.name
+    assert arguments["config_file_name"] == "neat-config-update-rules"
+    assert not [value for value in arguments.values() if isinstance(value, str) and os.sep in value]
+    assert (arguments["task_seed"], arguments["search_seed"]) == (TASK_SEED, TASK_SEED)
+    assert arguments["rules_per_search"] == RULES_PER_SEARCH and arguments["population_size"] == POPULATION_SIZE
+    assert run_files["protocol"]["largest_generation_count"] == 10 * RULES_PER_SEARCH // POPULATION_SIZE
+
+
+def test_the_protocol_records_the_code_that_the_run_loaded(run_files):
+    code = run_files["protocol"]["code"]
+    assert set(UPDATE_RULE_MODULES) <= set(code["source_file_sha256"])
+    assert not [path for path in code["source_file_sha256"] if path.startswith("tests")]
+    for relative_path, sha256 in code["source_file_sha256"].items():
+        assert sha256 == file_sha256(REPOSITORY_ROOT / relative_path), relative_path
+    assert code["config_file_sha256"] == file_sha256(REPOSITORY_ROOT / "neat-config-update-rules")
+    assert code["config_text"] == (REPOSITORY_ROOT / "neat-config-update-rules").read_text()
+    assert set(code) >= {"git_commit", "git_changed_tracked_files", "git_untracked_files"}
+    summary = run_files["summary"]
+    assert summary["code_changed_during_run"] is False and summary["code_differences"] == []
+    assert summary["code_at_end"] == code
+
+
+# --------------------------------------------------------------------------------------------------
+# Problem sets and the order of the stages
+# --------------------------------------------------------------------------------------------------
+def test_the_four_problem_sets_are_drawn_from_their_own_seeds(small_update_rule_run, run_files):
+    assert [seed for _, _, seed in small_update_rule_run.problem_suite_calls] == [1003, 500003, 2000003, 3000003]
+    assert [families for families, _, _ in small_update_rule_run.problem_suite_calls] == [
+        TRAINING_FAMILIES,
+        TRAINING_FAMILIES,
+        TRAINING_FAMILIES + HELD_OUT_FAMILIES,
+        HELD_OUT_FAMILIES,
+    ]
+    problem_sets = run_files["protocol"]["problem_sets"]
+    assert list(problem_sets) == ["meta_training", "selection", "held_out", "retuning"]
+    for (_, problems_per_family, seed), problems, record in zip(
+        small_update_rule_run.problem_suite_calls, small_update_rule_run.problem_suite_results, problem_sets.values()
+    ):
+        # the file holds the seeds and problems of the calls, not numbers rebuilt from the constants
+        assert record["seed"] == seed and record["problems_per_family"] == problems_per_family
+        assert record["problem_digests"] == [problem_digest(problem) for problem in problems]
+
+
+def test_the_four_problem_sets_share_no_problem(run_files):
+    digests_by_set = {
+        name: set(record["problem_digests"]) for name, record in run_files["protocol"]["problem_sets"].items()
+    }
+    for first, second in [("meta_training", "selection"), ("meta_training", "held_out"), ("selection", "held_out")]:
+        assert not digests_by_set[first] & digests_by_set[second], (first, second)
+    assert not digests_by_set["retuning"] & digests_by_set["held_out"]
+    assert sum(len(record["problem_digests"]) for record in run_files["protocol"]["problem_sets"].values()) == (
+        2 + 2 + 2 * 4 + 2
+    )
+
+
+def test_the_protocol_is_written_before_the_first_rule_is_scored(small_update_rule_run):
+    first_event = small_update_rule_run.scoring_events[0]
+    assert first_event.run_files_present == (PROTOCOL_FILE_NAME,)
+
+
+def test_no_held_out_problem_is_scored_before_selection_and_rules_files_exist(small_update_rule_run, run_files):
+    held_out_digests = set(run_files["protocol"]["problem_sets"]["held_out"]["problem_digests"])
+    held_out_events = [
+        event for event in small_update_rule_run.scoring_events if held_out_digests & set(event.problem_digests)
+    ]
+    assert held_out_events
+    for event in held_out_events:
+        assert {PROTOCOL_FILE_NAME, SELECTION_FILE_NAME, RULES_FILE_NAME} <= set(event.run_files_present)
+        assert SUMMARY_FILE_NAME not in event.run_files_present
+
+
+def test_each_stage_scores_the_problem_set_and_the_horizon_that_the_protocol_assigns_to_it(
+    small_update_rule_run, run_files
+):
+    stages = []
+    for event in small_update_rule_run.scoring_events:
+        (problem_set,) = _problem_sets_of_event(event, run_files["protocol"])  # one set per batch
+        stage = (problem_set, event.steps)
+        if not stages or stages[-1] != stage:
+            stages.append(stage)
+    held_out_family_stages = [("retuning", STEPS), ("retuning", LONG_HORIZON_STEPS)]
+    held_out_family_stages += [("held_out", STEPS), ("held_out", LONG_HORIZON_STEPS)]
+    assert stages == [
+        ("meta_training", STEPS),  # seed-rule tuning, random search and both evolutions
+        ("selection", STEPS),  # selection
+        # the check of the selected rules at the long horizon: training families, then held-out families
+        ("selection", LONG_HORIZON_STEPS),
+        ("retuning", LONG_HORIZON_STEPS),
+        ("held_out", STEPS),
+        ("held_out", LONG_HORIZON_STEPS),
+        *held_out_family_stages,
+        *held_out_family_stages,
+    ]
+
+
+# --------------------------------------------------------------------------------------------------
+# Searches
+# --------------------------------------------------------------------------------------------------
+def test_the_random_search_and_both_evolutions_run_the_same_number_of_rules(run_files):
+    summary = run_files["summary"]
+    assert summary["random_search"]["rule_budget"] == summary["random_search"]["rules_run"] == RULES_PER_SEARCH
+    assert sum(record["rules_run"] for record in summary["random_search"]["by_seed_rule"].values()) == RULES_PER_SEARCH
+    assert set(summary["evolutions"]) == {"evolved", "constants_only"}
+    for evolution in summary["evolutions"].values():
+        assert evolution["rule_budget"] == evolution["rules_run"] == RULES_PER_SEARCH
+        assert evolution["budget_reached"] is True
+        assert evolution["rules_run_on_the_shared_evaluator"] <= evolution["rules_run"]
+        assert sum(generation["new_rule_count"] for generation in evolution["history"]) == RULES_PER_SEARCH
+
+
+def test_every_generation_is_one_species_and_is_scored_while_the_budget_lasts(run_files):
+    for evolution in run_files["summary"]["evolutions"].values():
+        history = evolution["history"]
+        assert [generation["generation"] for generation in history] == list(range(evolution["generation_count"]))
+        rules_run_so_far = 0
+        for generation in history:
+            assert generation["species_sizes"] == [POPULATION_SIZE]
+            assert generation["population_size"] == POPULATION_SIZE
+            assert generation["scored_genome_count"] + generation["unscored_genome_count"] == POPULATION_SIZE
+            rules_run_so_far += generation["new_rule_count"]
+            assert generation["rules_run_so_far"] == rules_run_so_far
+        assert history[0]["new_rule_count"] == POPULATION_SIZE  # ten seed rules unchanged and two children
+        assert all(generation["unscored_genome_count"] == 0 for generation in history[:-1])
+
+
+def test_the_constants_only_evolution_keeps_the_structure_of_the_seed_rules(run_files, seed_signatures):
+    evolution = run_files["summary"]["evolutions"]["constants_only"]
+    assert all(generation["structurally_new_valid_genome_count"] == 0 for generation in evolution["history"])
+    assert evolution["rule_is_structurally_new"] is False
+    assert structure_signature(run_files["rules"]["constants_only"]) in seed_signatures
+
+
+def test_structural_novelty_in_the_files_agrees_with_the_pickled_rules(run_files, seed_signatures):
+    for name, rule in run_files["rules"].items():
+        assert run_files["selection"]["methods"][name]["is_structurally_new"] == is_structurally_new(
+            rule, seed_signatures
+        ), name
+    for name, evolution in run_files["summary"]["evolutions"].items():
+        assert evolution["rule_is_structurally_new"] == run_files["selection"]["methods"][name]["is_structurally_new"]
+
+
+# --------------------------------------------------------------------------------------------------
+# Selection
+# --------------------------------------------------------------------------------------------------
+def test_every_method_hands_over_at_most_the_same_number_of_candidates_and_each_is_scored(run_files):
+    methods = run_files["selection"]["methods"]
+    assert set(methods) == ALL_RULE_NAMES
+    for name, record in methods.items():
+        assert 1 <= record["candidate_count"] <= SELECTION_CANDIDATES, name
+        assert (
+            len(record["selection_values"]) == len(record["valid_on_selection_problems"]) == record["candidate_count"]
+        )
+        assert record["distinct_score_count_on_selection_problems"] <= record["candidate_count"]
+        assert record["valid_candidate_count"] == sum(record["valid_on_selection_problems"])
+        assert record["no_candidate_valid"] == (record["valid_candidate_count"] == 0)
+        if not record["no_candidate_valid"]:
+            assert record["valid_on_selection_problems"][record["selected_candidate_index"]]
+            valid_values = [
+                value
+                for value, valid in zip(record["selection_values"], record["valid_on_selection_problems"])
+                if valid
+            ]
+            assert record["selected_selection_value"] == min(valid_values)
+    # the learning-rate grid hands over as many candidates as the evolutions, not a number of its own
+    for name in SEED_RULES:
+        assert methods[name]["candidate_count"] == SELECTION_CANDIDATES
+        assert run_files["summary"]["seed_rule_tuning"][name]["candidate_count_handed_to_selection"] == (
+            SELECTION_CANDIDATES
+        )
+    for name in ("evolved", "constants_only"):
+        assert methods[name]["candidate_count"] == SELECTION_CANDIDATES
+        assert methods[name]["distinct_score_count_on_selection_problems"] == SELECTION_CANDIDATES
+
+
+def test_the_best_tuned_seed_rule_is_the_tuned_rule_with_the_lowest_selection_value(run_files):
+    selection = run_files["selection"]
+    tuned_names = list(SEED_RULES) + [name + "_random_search" for name in SEED_RULES]
+    valid_names = [name for name in tuned_names if not selection["methods"][name]["no_candidate_valid"]]
+    best = min(valid_names, key=lambda name: selection["methods"][name]["selected_selection_value"])
+    assert selection["best_tuned_seed"]["rule"] == best
+    assert selection["best_tuned_seed"]["rules_considered"] == tuned_names
+    assert selection["primary_candidate"] == {"rule": "evolved", "available": True, "valid_on_selection_problems": True}
+
+
+def test_the_selected_rules_are_checked_at_the_long_horizon_before_the_held_out_problems(run_files):
+    check = run_files["selection"]["long_horizon_check"]
+    assert check["steps"] == LONG_HORIZON_STEPS and check["problem_set"] == "selection"
+    assert set(check["rules"]) == ALL_RULE_NAMES and check["families"] == TRAINING_FAMILIES
+    assert check["rules_not_valid"] == [name for name, record in check["rules"].items() if not record["valid"]]
+    for name, record in check["rules"].items():
+        assert record["valid"] is all(record["valid_by_family"].values())
+    rules_not_valid = set(check["rules_not_valid"])
+    rules_not_valid |= set(run_files["selection"]["long_horizon_check_on_retuning_problems"]["rules_not_valid"])
+    long_comparison = run_files["summary"]["comparison"][f"held_out_{LONG_HORIZON_STEPS}_steps"]
+    assert long_comparison["rules_not_valid_before_held_out_scoring"] == [
+        name for name in long_comparison["rules"] if name in rules_not_valid
+    ]
+    for name, rule_row in long_comparison["rules"].items():
+        assert rule_row["valid_before_held_out_scoring"] == (name not in rules_not_valid)
+    short_comparison = run_files["summary"]["comparison"][f"held_out_{STEPS}_steps"]
+    assert short_comparison["rules_not_valid_before_held_out_scoring"] == [
+        name for name, record in run_files["selection"]["methods"].items() if record["no_candidate_valid"]
+    ]
+
+
+# --------------------------------------------------------------------------------------------------
+# Comparisons
+# --------------------------------------------------------------------------------------------------
+def test_every_comparison_runs_at_the_horizon_that_its_name_states(run_files):
+    summary = run_files["summary"]
+    expected_names = {f"held_out_{STEPS}_steps", f"held_out_{LONG_HORIZON_STEPS}_steps"}
+    assert set(summary["comparison"]) == expected_names
+    assert set(summary["comparison_update_scale_retuned"]) == set(HELD_OUT_FAMILIES)
+    for family_comparison in summary["comparison_update_scale_retuned"].values():
+        assert set(family_comparison) == expected_names
+    for name, comparison in _all_comparisons(summary).items():
+        assert f"held_out_{comparison['steps']}_steps" == name.split()[0]
+
+
+def test_comparisons_are_made_within_families_and_have_no_pooled_group(run_files):
+    summary = run_files["summary"]
+    for comparison in summary["comparison"].values():
+        assert comparison["families"] == TRAINING_FAMILIES + HELD_OUT_FAMILIES
+        assert comparison["claim_families"] == TRAINING_FAMILIES
+        for candidate_tests in comparison["tests"].values():
+            assert set(candidate_tests) == set(comparison["families"])
+    for family, family_comparison in summary["comparison_update_scale_retuned"].items():
+        for comparison in family_comparison.values():
+            assert comparison["families"] == [family] and comparison["claim_families"] == [family]
+
+
+def test_the_tests_are_those_of_the_per_problem_values_in_the_compressed_file(run_files):
+    summary_comparison = run_files["summary"]["comparison"][f"held_out_{STEPS}_steps"]
+    per_problem = run_files["per_problem"]["comparison"][f"held_out_{STEPS}_steps"]
+    problem_families = per_problem["problem_families"]
+    assert len(problem_families) == 2 * len(TRAINING_FAMILIES + HELD_OUT_FAMILIES)
+    indices = [index for index, family in enumerate(problem_families) if family == "least_squares"]
+    field_name = "final_validation_log_ratio"
+    candidate_values = [per_problem["per_problem_log_ratios"]["evolved"][field_name][index] for index in indices]
+    for other_name in ("sgd", "constants_only"):
+        other_values = [per_problem["per_problem_log_ratios"][other_name][field_name][index] for index in indices]
+        stored = dict(summary_comparison["tests"]["evolved"]["least_squares"][field_name][other_name])
+        for added_key in (
+            "discordant_count_candidate_ends_above_initial",
+            "discordant_count_other_ends_above_initial",
+            "holm_adjusted_one_sided_p_candidate_lower",
+            "holm_family_size",
+        ):
+            stored.pop(added_key)
+        recomputed = json.loads(
+            json.dumps(evolve_update_rules.json_ready(compare_candidate_with_baseline(candidate_values, other_values)))
+        )
+        assert stored == recomputed
+
+
+def test_every_test_carries_its_holm_adjustment_over_the_other_rules_of_its_kind(run_files):
+    for comparison_name, comparison in _all_comparisons(run_files["summary"]).items():
+        other_rules_by_test_family = {}
+        for (key, candidate_name, family, field_name), tests_of_field in _holm_families(comparison).items():
+            tests = list(tests_of_field.values())
+            expected = holm_adjusted_p_values(
+                [test["signed_rank_test"]["one_sided_p_candidate_lower"] for test in tests]
+            )
+            assert [test["holm_adjusted_one_sided_p_candidate_lower"] for test in tests] == pytest.approx(expected)
+            assert all(test["holm_family_size"] == len(tests) for test in tests)
+            other_rules = other_rules_by_test_family.setdefault((candidate_name, family, field_name), [])
+            other_rules += list(tests_of_field)
+        # the tests and those reported separately together hold every other rule once
+        for (candidate_name, family, field_name), other_rules in other_rules_by_test_family.items():
+            assert sorted(other_rules) == sorted(ALL_RULE_NAMES - {candidate_name}), (
+                comparison_name,
+                family,
+                field_name,
+            )
+
+
+def test_at_the_long_horizon_the_rules_that_failed_the_check_in_a_family_are_tested_apart_there(run_files):
+    summary = run_files["summary"]
+    separately_reported_test_count = 0
+    for comparison_name, comparison in _all_comparisons(summary).items():
+        if comparison["steps"] != LONG_HORIZON_STEPS:
+            # at the training horizon rules are only marked
+            assert comparison["tests_reported_separately"] == {} and comparison["claims_not_made"] == {}
+            continue
+        for candidate_name, family, field_name, other_name, test in _all_tests(comparison):
+            rule_rows = comparison["rules"]
+            failed_here = [
+                rule_rows[name]["by_family"][family]["valid_before_held_out_scoring"] is False
+                for name in (candidate_name, other_name)
+            ]
+            in_tests = other_name in comparison["tests"][candidate_name].get(family, {}).get(field_name, {})
+            assert in_tests is not any(failed_here), (comparison_name, candidate_name, family, other_name)
+            separately_reported_test_count += not in_tests
+        for candidate_name, claims in comparison["claims_over_families"].items():
+            for field_name, claims_of_field in claims.items():
+                for other_name in claims_of_field:
+                    for family in comparison["claim_families"]:
+                        assert comparison["rules"][other_name]["by_family"][family]["valid_before_held_out_scoring"]
+            for field_name, claim in comparison["every_tuned_seed"][candidate_name].items():
+                assert set(claim["tuned_seeds"]) <= set(claims[field_name])
+        for candidate_name, reason in comparison["claims_not_made"].items():
+            assert comparison["claims_over_families"][candidate_name] == {}
+            assert any(family in reason for family in comparison["claim_families"])
+    # the small run has rules that fail the check at the long horizon, so the test above is not empty
+    assert separately_reported_test_count > 0
+
+
+def test_the_as_selected_rules_are_checked_at_the_long_horizon_in_the_held_out_families_too(run_files):
+    selection, summary = run_files["selection"], run_files["summary"]
+    check = selection["long_horizon_check_on_retuning_problems"]
+    assert check["steps"] == LONG_HORIZON_STEPS and check["problem_set"] == "retuning"
+    assert check["families"] == HELD_OUT_FAMILIES and set(check["rules"]) == ALL_RULE_NAMES
+    long_comparison = summary["comparison"][f"held_out_{LONG_HORIZON_STEPS}_steps"]
+    assert long_comparison["families_not_checked_before_held_out_scoring"] == []
+    rules_not_valid_by_family = {
+        **selection["long_horizon_check"]["rules_not_valid_by_family"],
+        **check["rules_not_valid_by_family"],
+    }
+    for name, rule_row in long_comparison["rules"].items():
+        for family, family_row in rule_row["by_family"].items():
+            assert family_row["valid_before_held_out_scoring"] is (name not in rules_not_valid_by_family[family])
+    short_comparison = summary["comparison"][f"held_out_{STEPS}_steps"]
+    assert short_comparison["families_not_checked_before_held_out_scoring"] == HELD_OUT_FAMILIES
+    for rule_row in short_comparison["rules"].values():
+        for family in HELD_OUT_FAMILIES:
+            assert rule_row["by_family"][family]["valid_before_held_out_scoring"] is None
+
+
+def test_the_printed_comparison_names_the_hodges_lehmann_flag_with_the_smallest_share_of_problems_lower(
+    run_files, capsys
+):
+    comparison = run_files["summary"]["comparison"][f"held_out_{STEPS}_steps"]
+    field_name = "final_validation_log_ratio"
+    claim = comparison["every_tuned_seed"]["evolved"][field_name]
+    smallest_share_lower = min(
+        comparison["tests"]["evolved"][family][field_name][name]["share_of_problems_candidate_lower"]
+        for name in claim["tuned_seeds"]
+        for family in claim["families"]
+    )
+    evolve_update_rules._print_comparison("Held-out problems", comparison, "final_validation", ["evolved"])
+    printed = capsys.readouterr().out
+    flag = claim["hodges_lehmann_estimate_below_zero_against_every_tuned_seed_in_every_family"]
+    assert (
+        "evolved: Hodges-Lehmann estimate (pseudo-median of the differences) below zero against every tuned seed"
+        f" rule ({len(claim['tuned_seeds'])} rules) in every family of {', '.join(TRAINING_FAMILIES)}:"
+        f" {'yes' if flag else 'no'}; smallest share of problems on which it is lower {smallest_share_lower:.2f};"
+    ) in printed
+    assert "typical problem" not in printed
+
+
+def test_the_retuned_comparison_scores_every_rule_at_its_retuned_update_scale(run_files):
+    summary = run_files["summary"]
+    factors = []
+    for family, family_comparison in summary["comparison_update_scale_retuned"].items():
+        retuning_by_rule = summary["update_scale_retuning"][family]["rules"]
+        assert set(retuning_by_rule) == ALL_RULE_NAMES
+        for comparison in family_comparison.values():
+            for name, rule_row in comparison["rules"].items():
+                assert rule_row["update_scale"] == retuning_by_rule[name]["best_update_scale_factor"], (family, name)
+                factors.append(rule_row["update_scale"])
+    # the selected rules have scale 1, so the check means something only where a factor differs from 1
+    assert any(factor != 1.0 for factor in factors)
+    assert all(update_scale_of(rule) == 1.0 for rule in run_files["rules"].values())
+
+
+def test_the_retuned_rules_are_checked_at_the_long_horizon_on_the_retuning_problems(run_files):
+    summary = run_files["summary"]
+    for family, retuning in summary["update_scale_retuning"].items():
+        check = retuning["long_horizon_check"]
+        assert check["steps"] == LONG_HORIZON_STEPS and check["problem_set"] == "retuning"
+        long_comparison = summary["comparison_update_scale_retuned"][family][f"held_out_{LONG_HORIZON_STEPS}_steps"]
+        assert long_comparison["rules_not_valid_before_held_out_scoring"] == check["rules_not_valid"]
+
+
+def test_failures_are_counted_per_rule_and_family_and_discordant_pairs_per_test(run_files):
+    comparison_name = f"held_out_{STEPS}_steps"
+    summary_comparison = run_files["summary"]["comparison"][comparison_name]
+    per_problem = run_files["per_problem"]["comparison"][comparison_name]
+    problem_families = per_problem["problem_families"]
+    for name, rule_row in summary_comparison["rules"].items():
+        final_values = per_problem["per_problem_log_ratios"][name]["final_validation_log_ratio"]
+        for family, family_row in rule_row["by_family"].items():
+            indices = [index for index, problem_family in enumerate(problem_families) if problem_family == family]
+            assert family_row["problem_count"] == len(indices)
+            assert family_row["diverged_problem_count"] == sum(
+                per_problem["per_problem_diverged"][name][i] for i in indices
+            )
+            assert family_row["problem_count_ending_above_initial_validation_loss"] == sum(
+                final_values[index] > 0.0 for index in indices
+            )
+    for candidate_name, family, field_name, other_name, test in _all_tests(summary_comparison):
+        indices = [index for index, problem_family in enumerate(problem_families) if problem_family == family]
+        candidate_above = [
+            per_problem["per_problem_log_ratios"][candidate_name]["final_validation_log_ratio"][index] > 0.0
+            for index in indices
+        ]
+        other_above = [
+            per_problem["per_problem_log_ratios"][other_name]["final_validation_log_ratio"][index] > 0.0
+            for index in indices
+        ]
+        assert test["discordant_count_candidate_ends_above_initial"] == sum(
+            first and not second for first, second in zip(candidate_above, other_above)
+        )
+        assert test["discordant_count_other_ends_above_initial"] == sum(
+            second and not first for first, second in zip(candidate_above, other_above)
+        )
+
+
+# --------------------------------------------------------------------------------------------------
+# Primary analysis
+# --------------------------------------------------------------------------------------------------
+def test_the_protocol_fixes_the_primary_analysis_from_the_arguments(run_files):
+    assert run_files["protocol"]["primary_analysis"] == primary_analysis_specification(
+        TRAINING_FAMILIES, STEPS, "final_validation", ["structure_and_constants", "constants_only"]
+    )
+
+
+def test_the_primary_analysis_combines_the_families_by_the_largest_p_and_adjusts_the_two_claims(run_files):
+    summary, selection = run_files["summary"], run_files["selection"]
+    primary = summary["primary_analysis"]
+    assert primary["available"] is True and primary["comparison"] == f"held_out_{STEPS}_steps"
+    tests = summary["comparison"][primary["comparison"]]["tests"]["evolved"]
+    comparators = {
+        "lower_than_the_best_tuned_seed": selection["best_tuned_seed"]["rule"],
+        "lower_than_constants_only": "constants_only",
+    }
+    assert list(primary["claims"]) == list(comparators)
+    for claim_name, comparator in comparators.items():
+        claim = primary["claims"][claim_name]
+        assert claim["comparator"] == comparator and claim["available"] is True
+        per_family_p = [
+            tests[family]["final_validation_log_ratio"][comparator]["signed_rank_test"]["one_sided_p_candidate_lower"]
+            for family in TRAINING_FAMILIES
+        ]
+        assert [claim["by_family"][family]["one_sided_p_candidate_lower"] for family in TRAINING_FAMILIES] == (
+            per_family_p
+        )
+        assert claim["intersection_union_p_value"] == max(per_family_p)
+    adjusted = holm_adjusted_p_values([claim["intersection_union_p_value"] for claim in primary["claims"].values()])
+    assert [claim["holm_adjusted_p_value"] for claim in primary["claims"].values()] == pytest.approx(adjusted)
+    for claim in primary["claims"].values():
+        assert claim["holds_at_level"] == (claim["holm_adjusted_p_value"] <= 0.05)
+
+
+# --------------------------------------------------------------------------------------------------
+# Process state
+# --------------------------------------------------------------------------------------------------
+def test_a_run_inside_the_test_process_leaves_logging_threads_and_random_states_as_they_were(small_update_rule_run):
+    assert small_update_rule_run.root_logger_handlers_added == []
+    threads_before, threads_after = small_update_rule_run.torch_threads_before_and_after
+    assert threads_before == threads_after
+    assert small_update_rule_run.random_states_unchanged
+
+
+# --------------------------------------------------------------------------------------------------
+# A run without the structure search
+# --------------------------------------------------------------------------------------------------
+def test_a_run_without_the_structure_search_says_in_both_files_that_it_has_no_primary_analysis(tmp_path):
+    output_directory = tmp_path / "constants_only_run"
+    arguments = ["--search-modes", "constants_only", "--population-size", "10", "--generations", "1"]
+    arguments += ["--steps", "3", "--long-horizon-steps", "3", "--meta-training-problems", "1"]
+    arguments += ["--selection-problems", "0", "--held-out-problems", "1", "--retuning-problems", "0"]
+    arguments += ["--held-out-families", "--selection-candidates", "1", "--output-dir", str(output_directory)]
+    summary = main(arguments)
+    protocol = _read_json(output_directory / PROTOCOL_FILE_NAME)
+    specification = protocol["primary_analysis"]
+    assert specification["candidate_is_run"] is False
+    assert "structure_and_constants" in specification["reason_without_candidate"]
+    assert summary["primary_analysis"]["available"] is False
+    assert summary["primary_analysis"]["reason"] == specification["reason_without_candidate"]
+    selection = _read_json(output_directory / SELECTION_FILE_NAME)
+    assert selection["primary_candidate"]["available"] is False
+    # without selection problems the meta-training problems take their place, and the long horizon equals the
+    # training horizon, so there is no long-horizon check; without held-out families there is no retuning
+    assert selection["selection_problem_set"] == "meta_training" and selection["long_horizon_check"] is None
+    assert summary["comparison_update_scale_retuned"] == {} and set(summary["comparison"]) == {"held_out_3_steps"}
+    assert set(summary["evolutions"]) == {"constants_only"}
+
+
+# --------------------------------------------------------------------------------------------------
+# Problem sets
+# --------------------------------------------------------------------------------------------------
+def test_draw_problem_sets_draws_each_set_from_its_seed_base_plus_the_task_seed():
+    problem_sets = draw_problem_sets(TRAINING_FAMILIES, ["mixture_classification_streaming"], 1, 2, 1, 1, task_seed=7)
+    assert {name: problem_set.seed for name, problem_set in problem_sets.items()} == {
+        "meta_training": META_TRAIN_SEED_BASE + 7,
+        "selection": SELECTION_SEED_BASE + 7,
+        "held_out": HELD_OUT_SEED_BASE + 7,
+        "retuning": RETUNING_SEED_BASE + 7,
+    }
+    assert problem_sets["held_out"].families == TRAINING_FAMILIES + ["mixture_classification_streaming"]
+    assert problem_sets["retuning"].families == ["mixture_classification_streaming"]
+    expected = make_problem_suite(TRAINING_FAMILIES, 2, SELECTION_SEED_BASE + 7)
+    assert [problem_digest(problem) for problem in problem_sets["selection"].problems] == [
+        problem_digest(problem) for problem in expected
+    ]
+    record = problem_sets["held_out"].record()
+    assert record["seed_by_family"] == {
+        family: HELD_OUT_SEED_BASE + 7 + FAMILY_SEED_OFFSETS[family] for family in problem_sets["held_out"].families
+    }
+    assert len(record["problem_digests"]) == 3
+    assert problem_sets["held_out"].problems_of_family("least_squares")[0].family == "least_squares"
+    without_selection = draw_problem_sets(TRAINING_FAMILIES, [], 1, 0, 1, 0, task_seed=7)
+    assert without_selection["selection"].problems == [] and without_selection["retuning"].problems == []
+
+
+def test_problem_digest_changes_with_the_validation_data():
+    problem = make_problems(1, random_seed=21, family="least_squares")[0]
+    changed = copy.copy(problem)
+    changed.validation_inputs = problem.validation_inputs.clone()
+    changed.validation_inputs[0, 0] += 1.0
+    assert problem_digest(changed) != problem_digest(problem)
+    assert problem_digest(copy.copy(problem)) == problem_digest(problem)
+
+
+# --------------------------------------------------------------------------------------------------
+# Code version
+# --------------------------------------------------------------------------------------------------
+def _git(repository, *arguments):
+    subprocess.run(
+        ["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid", *arguments],
+        cwd=repository,
+        check=True,
+        capture_output=True,
+    )
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_git_state_lists_changed_tracked_files_and_untracked_files(tmp_path):
+    repository = tmp_path / "repository"
+    repository.mkdir()
+    _git(repository, "init", "-q")
+    (repository / "tracked.py").write_text("value = 1\n")
+    _git(repository, "add", "tracked.py")
+    _git(repository, "commit", "-q", "-m", "first")
+    clean = git_state(str(repository))
+    assert len(clean["git_commit"]) == 40
+    assert clean["git_changed_tracked_files"] == [] and clean["git_untracked_files"] == []
+    (repository / "tracked.py").write_text("value = 2\n")
+    (repository / "new_module.py").write_text("value = 3\n")
+    changed = git_state(str(repository))
+    assert changed["git_changed_tracked_files"] == ["tracked.py"]
+    assert changed["git_untracked_files"] == ["new_module.py"]
+    assert code_differences(clean, changed) == ["git_changed_tracked_files"]
+    outside = tmp_path / "not_a_repository"
+    outside.mkdir()
+    assert git_state(str(outside)) == {"git_commit": None, "git_changed_tracked_files": [], "git_untracked_files": []}
+
+
+def test_code_state_holds_the_sha256_of_the_named_source_files_and_of_the_config(tmp_path):
+    (tmp_path / "module.py").write_text("value = 1\n")
+    config_file = tmp_path / "config"
+    config_file.write_text("[NEAT]\npop_size = 3\n")
+    state = code_state(str(config_file), ["module.py", "missing.py"], repository_directory=str(tmp_path))
+    assert state["source_file_sha256"] == {"module.py": file_sha256(tmp_path / "module.py"), "missing.py": None}
+    assert state["config_file_sha256"] == file_sha256(config_file)
+    assert state["config_text"] == "[NEAT]\npop_size = 3\n"
+    (tmp_path / "module.py").write_text("value = 2\n")
+    later = code_state(str(config_file), ["module.py", "missing.py"], repository_directory=str(tmp_path))
+    assert code_differences(state, later) == ["source_file_sha256: module.py"]
+
+
+def test_new_untracked_files_alone_are_not_a_change_of_the_code():
+    start = {
+        "git_commit": "0" * 40,
+        "git_changed_tracked_files": [],
+        "git_untracked_files": [],
+        "source_file_sha256": {"evolve_update_rules.py": "1" * 64},
+        "config_file_sha256": "2" * 64,
+    }
+    end = dict(start, git_untracked_files=["results/run_1/protocol.json", "results/run_1/rules.pkl"])
+    assert code_differences(start, end) == []
+    assert code_differences(start, dict(end, git_commit="3" * 40)) == ["git_commit"]
+
+
+# The smallest run of the script: one family, no held-out family, no selection or retuning problems.
+SMALLEST_RUN_ARGUMENTS = ["--population-size", "10", "--generations", "1", "--steps", "3", "--long-horizon-steps"]
+SMALLEST_RUN_ARGUMENTS += ["3", "--training-families", "least_squares", "--meta-training-problems", "1"]
+SMALLEST_RUN_ARGUMENTS += ["--selection-problems", "0", "--held-out-problems", "1", "--retuning-problems", "0"]
+SMALLEST_RUN_ARGUMENTS += ["--held-out-families", "--selection-candidates", "1", "--workers", "1"]
+
+
+def test_a_run_whose_checkout_only_gains_untracked_files_reports_that_its_code_did_not_change(tmp_path, monkeypatch):
+    """A run with --output-dir inside the checkout adds its own files to the untracked files of git."""
+    untracked_files_at_start_and_at_end = iter([[], ["results/run_1/protocol.json", "results/run_1/rules.pkl"]])
+
+    def git_state_of_a_checkout_that_gains_the_run_files(repository_directory=None):
+        return {
+            "git_commit": "0" * 40,
+            "git_changed_tracked_files": [],
+            "git_untracked_files": next(untracked_files_at_start_and_at_end),
+        }
+
+    monkeypatch.setattr(evolve_update_rules, "git_state", git_state_of_a_checkout_that_gains_the_run_files)
+    summary = main(SMALLEST_RUN_ARGUMENTS + ["--output-dir", str(tmp_path / "run_1")])
+    assert summary["protocol"]["code"]["git_untracked_files"] == []
+    assert summary["code_at_end"]["git_untracked_files"] == ["results/run_1/protocol.json", "results/run_1/rules.pkl"]
+    assert summary["code_changed_during_run"] is False and summary["code_differences"] == []
+
+
+def test_loaded_source_files_are_the_repository_modules_of_this_process_without_the_tests():
+    source_files = loaded_source_files()
+    assert set(UPDATE_RULE_MODULES) <= set(source_files)
+    assert not [path for path in source_files if path.startswith("tests/")]
+
+
+def test_protocol_arguments_keep_only_the_base_names_of_the_two_paths():
+    parser = build_argument_parser()
+    args = parser.parse_args(["--output-dir", os.path.join(os.sep, "some", "where", "run_3", "")])
+    args.config_file = os.path.join(os.sep, "elsewhere", "neat-config-update-rules")
+    recorded = protocol_arguments(args)
+    assert "output_dir" not in recorded and "config_file" not in recorded
+    assert recorded["output_directory_name"] == "run_3"
+    assert recorded["config_file_name"] == "neat-config-update-rules"
+
+
+# --------------------------------------------------------------------------------------------------
+# Arguments
+# --------------------------------------------------------------------------------------------------
+def _resolved(arguments):
+    parser = build_argument_parser()
+    return resolve_arguments(parser, parser.parse_args(arguments))
+
+
+def test_the_default_arguments_are_those_of_the_protocol():
+    args = _resolved([])
+    assert args.training_families == ["teacher_student_streaming", "least_squares"]
+    assert args.held_out_families == ["mixture_classification_streaming", "noisy_regression_full_batch"]
+    assert args.search_modes == ["structure_and_constants", "constants_only"]
+    assert (args.population_size, args.generations, args.rules_per_search) == (60, 40, 2400)
+    assert (args.steps, args.long_horizon_steps) == (30, 150)
+    assert (args.meta_training_problems, args.selection_problems, args.held_out_problems, args.retuning_problems) == (
+        8,
+        16,
+        40,
+        8,
+    )
+    assert args.selection_candidates == 10 and args.selection_objective == "final_validation"
+    assert (args.task_seed, args.search_seed, args.workers) == (0, 0, 1)
+    assert args.output_dir == os.path.join("artifacts", "update_rules", "task_seed_0_search_seed_0")
+    assert os.path.isabs(args.config_file) and os.path.basename(args.config_file) == "neat-config-update-rules"
+
+
+def _commands_of_the_ci_workflow_that_run_the_script():
+    """The arguments of every ``python evolve_update_rules.py ...`` command in the steps of the CI workflow."""
+    workflow = yaml.safe_load((REPOSITORY_ROOT / ".github" / "workflows" / "ci.yml").read_text())
+    argument_lists = []
+    for job in workflow["jobs"].values():
+        for step in job["steps"]:
+            words = shlex.split(step.get("run", ""))
+            for position in range(1, len(words)):
+                if words[position] == "evolve_update_rules.py" and words[position - 1] == "python":
+                    argument_lists.append(words[position + 1 :])
+    return argument_lists
+
+
+def test_the_small_run_of_the_ci_workflow_passes_only_arguments_that_the_script_accepts(tmp_path):
+    argument_lists = _commands_of_the_ci_workflow_that_run_the_script()
+    assert len(argument_lists) == 1
+    arguments = argument_lists[0]
+    output_position = arguments.index("--output-dir") + 1
+    arguments[output_position] = str(tmp_path / "ci_small_run")
+    args = _resolved(arguments)
+    assert (args.steps, args.long_horizon_steps, args.held_out_problems) == (5, 8, 3)
+
+
+def test_the_old_flag_names_are_kept_as_aliases():
+    args = _resolved(["--task-families", "least_squares", "--meta-train-tasks", "2", "--selection-tasks", "3"])
+    assert args.training_families == ["least_squares"]
+    assert (args.meta_training_problems, args.selection_problems) == (2, 3)
+    args = _resolved(["--held-out-tasks", "4", "--retuning-tasks", "5"])
+    assert (args.held_out_problems, args.retuning_problems) == (4, 5)
+
+
+def test_the_default_output_directory_differs_for_every_pair_of_seeds():
+    assert _resolved(["--task-seed", "1", "--search-seed", "2"]).output_dir == os.path.join(
+        "artifacts", "update_rules", "task_seed_1_search_seed_2"
+    )
+    assert _resolved(["--random-seed", "5"]).output_dir == os.path.join(
+        "artifacts", "update_rules", "task_seed_5_search_seed_5"
+    )
+
+
+@pytest.mark.parametrize(
+    "arguments, message",
+    [
+        (
+            [
+                "--training-families",
+                "teacher_student_streaming",
+                "least_squares",
+                "--held-out-families",
+                "least_squares",
+            ],
+            "both training and held-out",
+        ),
+        (["--training-families", "least_squares", "least_squares"], "more than once"),
+        (["--held-out-families", "noisy_regression_full_batch", "noisy_regression_full_batch"], "more than once"),
+        (["--search-modes", "constants_only", "constants_only"], "more than once"),
+        (["--task-seed", str(TASK_SEED_UPPER_BOUND)], "--task-seed"),
+        (["--task-seed", "-1"], "--task-seed"),
+        (["--search-seed", str(2**32)], "--search-seed"),
+        (["--search-seed", "-1"], "--search-seed"),
+        (["--steps", "0"], "--steps"),
+        (["--long-horizon-steps", "0"], "--long-horizon-steps"),
+        (["--meta-training-problems", "0"], "--meta-training-problems"),
+        (["--selection-problems", "-1"], "--selection-problems"),
+        (["--held-out-problems", "0"], "--held-out-problems"),
+        (["--held-out-problems", "1001"], "--held-out-problems must be at most 1000"),
+        (["--retuning-problems", "-1"], "--retuning-problems"),
+        (["--generations", "0"], "--generations"),
+        (["--selection-candidates", "0"], "--selection-candidates"),
+        (["--workers", "0"], "--workers"),
+        (["--population-size", "9"], "seed rules once"),
+        (["--population-size", "12", "--rules-per-search", "11"], "--rules-per-search"),
+        (["--config-file", "no_such_config_file"], "--config-file"),
+    ],
+)
+def test_resolve_arguments_refuses_an_argument_that_breaks_the_protocol(arguments, message, capsys):
+    with pytest.raises(SystemExit):
+        _resolved(arguments)
+    assert message in capsys.readouterr().err
+
+
+def test_the_largest_number_of_held_out_problems_is_the_largest_sample_of_the_exact_signed_rank_test():
+    assert evolve_update_rules.LARGEST_SAMPLE_SIZE_FOR_EXACT_DISTRIBUTION == 1000
+    assert _resolved(["--held-out-problems", "1000"]).held_out_problems == 1000
+    with pytest.raises(ValueError, match="1001 values"):
+        compare_candidate_with_baseline([0.0] * 1000 + [-1.0], [0.0] * 1001)
+
+
+def test_the_largest_task_seed_keeps_the_meta_training_seeds_below_the_selection_seeds():
+    assert LARGEST_TASK_SEED == TASK_SEED_UPPER_BOUND - 1 == SELECTION_SEED_BASE - META_TRAIN_SEED_BASE - 1
+    assert _resolved(["--task-seed", str(LARGEST_TASK_SEED)]).task_seed == LARGEST_TASK_SEED
+
+
+def test_an_output_directory_with_files_of_a_run_is_refused_unless_overwriting_is_asked_for(tmp_path, capsys):
+    output_directory = tmp_path / "earlier_run"
+    output_directory.mkdir()
+    (output_directory / PROTOCOL_FILE_NAME).write_text("{}")
+    with pytest.raises(SystemExit):
+        _resolved(["--output-dir", str(output_directory)])
+    assert "--overwrite-output-dir" in capsys.readouterr().err
+    assert _resolved(["--output-dir", str(output_directory), "--overwrite-output-dir"]).overwrite_output_dir
+
+
+def test_genome_files_of_an_earlier_version_are_refused_unless_overwriting_is_asked_for_and_then_named(
+    tmp_path, capsys, caplog
+):
+    output_directory = tmp_path / "run_of_an_earlier_version"
+    output_directory.mkdir()
+    for name in ("notes.txt", "best_genome.pkl", "best_genome_constants_only.pkl"):
+        (output_directory / name).write_text("x")
+    with pytest.raises(SystemExit):
+        _resolved(["--output-dir", str(output_directory)])
+    assert "best_genome.pkl, best_genome_constants_only.pkl of an earlier run" in capsys.readouterr().err
+    assert sorted(os.listdir(output_directory)) == ["best_genome.pkl", "best_genome_constants_only.pkl", "notes.txt"]
+    args = _resolved(["--output-dir", str(output_directory), "--overwrite-output-dir"])
+    with caplog.at_level("WARNING", logger="evolve_update_rules"):
+        prepare_output_directory(args.output_dir)
+    assert sorted(os.listdir(output_directory)) == ["notes.txt"]
+    assert "removed best_genome.pkl, best_genome_constants_only.pkl of an earlier run" in caplog.text
+
+
+def test_prepare_output_directory_removes_the_files_of_an_earlier_run_and_keeps_other_files(tmp_path):
+    output_directory = tmp_path / "earlier_run"
+    output_directory.mkdir()
+    for name in list(RUN_FILE_NAMES) + ["best_genome.pkl", "best_genome_constants_only.pkl", "notes.txt"]:
+        (output_directory / name).write_text("x")
+    prepare_output_directory(str(output_directory))
+    assert sorted(os.listdir(output_directory)) == ["notes.txt"]
+    prepare_output_directory(str(tmp_path / "new" / "directory"))
+    assert (tmp_path / "new" / "directory").is_dir()
+
+
+def test_a_horizon_beyond_the_streaming_pool_is_refused_before_any_file_is_written(tmp_path, capsys):
+    output_directory = tmp_path / "run"
+    arguments = ["--long-horizon-steps", str(STREAMING_POOL_STEPS + 1), "--meta-training-problems", "1"]
+    arguments += ["--selection-problems", "1", "--held-out-problems", "1", "--retuning-problems", "1"]
+    with pytest.raises(SystemExit):
+        main(arguments + ["--output-dir", str(output_directory)])
+    assert "--long-horizon-steps" in capsys.readouterr().err
+    assert not output_directory.exists()
+
+
+def test_check_horizons_allows_long_horizons_on_full_batch_problems_only():
+    parser = build_argument_parser()
+    full_batch_problems = make_problems(1, random_seed=22, family="least_squares")
+    streaming_problems = make_problems(1, random_seed=22, family="teacher_student_streaming")
+    long_horizons = argparse.Namespace(steps=STREAMING_POOL_STEPS, long_horizon_steps=10 * STREAMING_POOL_STEPS)
+    check_horizons(parser, long_horizons, full_batch_problems)
+    check_horizons(parser, argparse.Namespace(steps=5, long_horizon_steps=STREAMING_POOL_STEPS), streaming_problems)
+    with pytest.raises(SystemExit):
+        check_horizons(parser, long_horizons, full_batch_problems + streaming_problems)
+
+
+# --------------------------------------------------------------------------------------------------
+# Primary analysis
+# --------------------------------------------------------------------------------------------------
+def test_the_primary_analysis_names_candidate_comparators_test_null_hypothesis_direction_level_and_multiplicity():
+    specification = primary_analysis_specification(TRAINING_FAMILIES, 30, "final_validation", SEARCH_MODES)
+    assert (
+        specification["candidate"] == "evolved" and specification["candidate_search_mode"] == "structure_and_constants"
+    )
+    assert specification["candidate_is_run"] is True and specification["reason_without_candidate"] is None
+    assert specification["comparison"] == "held_out_30_steps" and specification["horizon_steps"] == 30
+    assert specification["families"] == TRAINING_FAMILIES
+    assert specification["score_field"] == "final_validation_log_ratio" and specification["level"] == 0.05
+    assert [claim["comparator"] for claim in specification["claims"]] == ["best_tuned_seed", "constants_only"]
+    assert all(claim["comparator_is_run"] for claim in specification["claims"])
+    for key in ("test", "null_hypothesis", "direction", "estimate", "combination_over_families", "multiplicity"):
+        assert specification[key]
+    assert "symmetric about zero" in specification["null_hypothesis"]
+    assert "pseudo-median" in specification["null_hypothesis"]
+    assert "fewer than half of the problems" in specification["null_hypothesis"]
+    assert "one-sided" in specification["direction"] and "Holm" in specification["multiplicity"]
+    assert "largest per-family p-value" in specification["combination_over_families"]
+    assert (
+        primary_analysis_specification(TRAINING_FAMILIES, 30, "training_area", SEARCH_MODES)["score_field"]
+        == "training_area_log_ratio"
+    )
+
+
+def test_a_one_sided_test_can_reject_while_the_candidate_is_lower_on_fewer_than_half_of_the_problems():
+    """The case that the null hypothesis of the protocol warns of: skewed differences whose pseudo-median is
+    below zero while their median is above zero."""
+    differences = [0.1] * 22 + [-1.0] * 18
+    test = compare_candidate_with_baseline(differences, [0.0] * len(differences))
+    assert test["share_of_problems_candidate_lower"] == pytest.approx(0.45)
+    assert test["hodges_lehmann"]["estimate"] == pytest.approx(-0.45)
+    assert test["signed_rank_test"]["one_sided_p_candidate_lower"] < PRIMARY_LEVEL
+
+
+def test_the_primary_analysis_of_a_run_without_one_of_the_two_evolutions_says_so():
+    without_candidate = primary_analysis_specification(TRAINING_FAMILIES, 30, "final_validation", ["constants_only"])
+    assert without_candidate["candidate_is_run"] is False
+    assert "structure_and_constants" in without_candidate["reason_without_candidate"]
+    without_control = primary_analysis_specification(
+        TRAINING_FAMILIES, 30, "final_validation", ["structure_and_constants"]
+    )
+    assert without_control["candidate_is_run"] is True
+    assert [claim["comparator_is_run"] for claim in without_control["claims"]] == [True, False]
+
+
+def _test_with(one_sided_p_value, estimate):
+    """A stored test with the entries that the primary analysis reads."""
+    return {
+        "problems": 10,
+        "signed_rank_test": {"one_sided_p_candidate_lower": one_sided_p_value},
+        "hodges_lehmann": {"estimate": estimate},
+        "share_of_problems_candidate_lower": 0.7,
+        "candidate_lower_on_problems": 7,
+        "candidate_higher_on_problems": 3,
+        "candidate_equal_on_problems": 0,
+        "discordant_count_candidate_ends_above_initial": 1,
+        "discordant_count_other_ends_above_initial": 2,
+    }
+
+
+def _comparison_with(tests_by_family_and_comparator):
+    return {
+        "tests": {
+            "evolved": {
+                family: {"final_validation_log_ratio": tests_of_family}
+                for family, tests_of_family in tests_by_family_and_comparator.items()
+            }
+        }
+    }
+
+
+def _no_candidate_valid(flag):
+    return {"no_candidate_valid": flag}
+
+
+def test_the_primary_analysis_takes_the_largest_p_over_families_and_adjusts_the_two_claims_by_holm():
+    specification = primary_analysis_specification(TRAINING_FAMILIES, 30, "final_validation", SEARCH_MODES)
+    comparison = _comparison_with(
+        {
+            "teacher_student_streaming": {
+                "adam_random_search": _test_with(0.01, -0.2),
+                "constants_only": _test_with(0.03, -0.1),
+            },
+            "least_squares": {"adam_random_search": _test_with(0.02, -0.3), "constants_only": _test_with(0.2, 0.1)},
+        }
+    )
+    selection_records = {
+        "evolved": _no_candidate_valid(False),
+        "adam_random_search": _no_candidate_valid(False),
+        "constants_only": _no_candidate_valid(True),
+    }
+    result = primary_analysis_result(specification, comparison, "adam_random_search", selection_records)
+    assert result["available"] is True and result["candidate_valid_on_selection_problems"] is True
+    against_tuned_seed = result["claims"]["lower_than_the_best_tuned_seed"]
+    against_control = result["claims"]["lower_than_constants_only"]
+    assert against_tuned_seed["comparator"] == "adam_random_search"
+    assert (
+        against_tuned_seed["intersection_union_p_value"] == 0.02
+        and against_control["intersection_union_p_value"] == 0.2
+    )
+    # Holm over the two claims: 2 x 0.02 and 1 x 0.2
+    assert against_tuned_seed["holm_adjusted_p_value"] == pytest.approx(0.04)
+    assert against_control["holm_adjusted_p_value"] == pytest.approx(0.2)
+    assert against_tuned_seed["holds_at_level"] is True and against_control["holds_at_level"] is False
+    assert against_tuned_seed["hodges_lehmann_estimate_below_zero_in_every_family"] is True
+    assert against_control["hodges_lehmann_estimate_below_zero_in_every_family"] is False
+    assert against_control["comparator_valid_on_selection_problems"] is False
+    assert against_tuned_seed["by_family"]["least_squares"]["discordant_count_comparator_ends_above_initial"] == 2
+
+
+def _primary_analysis_without_constants_only(candidate_failed_selection):
+    specification = primary_analysis_specification(
+        TRAINING_FAMILIES, 30, "final_validation", ["structure_and_constants"]
+    )
+    comparison = _comparison_with({family: {"sgd": _test_with(0.02, -0.3)} for family in TRAINING_FAMILIES})
+    selection_records = {"evolved": _no_candidate_valid(candidate_failed_selection), "sgd": _no_candidate_valid(False)}
+    return primary_analysis_result(specification, comparison, "sgd", selection_records)
+
+
+def test_a_primary_claim_that_cannot_be_made_counts_with_p_value_1():
+    result = _primary_analysis_without_constants_only(candidate_failed_selection=False)
+    assert result["candidate_valid_on_selection_problems"] is True
+    assert result["claims"]["lower_than_constants_only"]["available"] is False
+    assert [claim["holm_adjusted_p_value"] for claim in result["claims"].values()] == pytest.approx([0.04, 1.0])
+    assert result["claims"]["lower_than_the_best_tuned_seed"]["holds_at_level"] is True
+    assert result["claims"]["lower_than_the_best_tuned_seed"]["reason_it_does_not_hold"] is None
+    assert result["claims"]["lower_than_constants_only"]["holds_at_level"] is False
+    assert result["claims"]["lower_than_constants_only"]["reason_it_does_not_hold"].startswith("not available")
+
+
+def test_no_primary_claim_holds_in_a_run_whose_structure_search_failed_selection(capsys):
+    result = _primary_analysis_without_constants_only(candidate_failed_selection=True)
+    assert result["candidate_valid_on_selection_problems"] is False
+    against_tuned_seed = result["claims"]["lower_than_the_best_tuned_seed"]
+    # the tests are still made and reported, with the p-values of the run that did not fail selection
+    assert against_tuned_seed["available"] is True
+    assert against_tuned_seed["holm_adjusted_p_value"] == pytest.approx(0.04)
+    assert against_tuned_seed["holds_at_level"] is False
+    assert against_tuned_seed["reason_it_does_not_hold"] == FAILED_SELECTION_REASON
+    assert "failed selection" in FAILED_SELECTION_REASON
+    evolve_update_rules._print_primary_analysis(result)
+    printed = capsys.readouterr().out
+    assert "holds: yes" not in printed
+    assert f"holds: no ({FAILED_SELECTION_REASON})" in printed
+
+
+def test_the_primary_analysis_is_not_available_without_the_candidate():
+    specification = primary_analysis_specification(TRAINING_FAMILIES, 30, "final_validation", ["constants_only"])
+    result = primary_analysis_result(specification, _comparison_with({}), "sgd", {"sgd": _no_candidate_valid(False)})
+    assert result["available"] is False and result["claims"] == {}
+    assert result["reason"] == specification["reason_without_candidate"]
+    run_specification = primary_analysis_specification(TRAINING_FAMILIES, 30, "final_validation", SEARCH_MODES)
+    no_valid_rule = primary_analysis_result(
+        run_specification, _comparison_with({}), "sgd", {"sgd": _no_candidate_valid(False)}
+    )
+    assert no_valid_rule["available"] is False and "no valid evolved rule" in no_valid_rule["reason"]
