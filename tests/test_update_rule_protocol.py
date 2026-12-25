@@ -880,6 +880,24 @@ def test_an_output_directory_with_files_of_a_run_is_refused_unless_overwriting_i
     assert _resolved(["--output-dir", str(output_directory), "--overwrite-output-dir"]).overwrite_output_dir
 
 
+def test_genome_files_of_an_earlier_version_are_refused_unless_overwriting_is_asked_for_and_then_named(
+    tmp_path, capsys, caplog
+):
+    output_directory = tmp_path / "run_of_an_earlier_version"
+    output_directory.mkdir()
+    for name in ("notes.txt", "best_genome.pkl", "best_genome_constants_only.pkl"):
+        (output_directory / name).write_text("x")
+    with pytest.raises(SystemExit):
+        _resolved(["--output-dir", str(output_directory)])
+    assert "best_genome.pkl, best_genome_constants_only.pkl of an earlier run" in capsys.readouterr().err
+    assert sorted(os.listdir(output_directory)) == ["best_genome.pkl", "best_genome_constants_only.pkl", "notes.txt"]
+    args = _resolved(["--output-dir", str(output_directory), "--overwrite-output-dir"])
+    with caplog.at_level("WARNING", logger="evolve_update_rules"):
+        prepare_output_directory(args.output_dir)
+    assert sorted(os.listdir(output_directory)) == ["notes.txt"]
+    assert "removed best_genome.pkl, best_genome_constants_only.pkl of an earlier run" in caplog.text
+
+
 def test_prepare_output_directory_removes_the_files_of_an_earlier_run_and_keeps_other_files(tmp_path):
     output_directory = tmp_path / "earlier_run"
     output_directory.mkdir()

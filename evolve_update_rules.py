@@ -104,8 +104,9 @@ constants reproduces the rule's updates on probe inputs) would be more robust.
 Files written to ``--output-dir``
 ---------------------------------
 
-A run refuses a directory that holds one of these files unless ``--overwrite-output-dir`` is given, which
-removes them first. All JSON files write a missing number (NaN, infinity) as null.
+A run refuses a directory that holds one of these files, or a ``best_genome.pkl`` or ``best_genome_<rule>.pkl``
+of an earlier version of this script, unless ``--overwrite-output-dir`` is given, which removes them first and
+logs their names (``files_of_an_earlier_run``). All JSON files write a missing number (NaN, infinity) as null.
 
 ``protocol.json``, written after the problems are drawn and before any rule is scored:
     ``arguments``: every command-line argument after defaults are resolved, under its name in the namespace of
@@ -2350,10 +2351,10 @@ def resolve_arguments(parser: argparse.ArgumentParser, args: argparse.Namespace)
         args.output_dir = os.path.join(
             "artifacts", "update_rules", f"task_seed_{args.task_seed}_search_seed_{args.search_seed}"
         )
-    files_of_an_earlier_run = [name for name in RUN_FILE_NAMES if os.path.exists(os.path.join(args.output_dir, name))]
-    if files_of_an_earlier_run and not args.overwrite_output_dir:
+    earlier_run_files = files_of_an_earlier_run(args.output_dir)
+    if earlier_run_files and not args.overwrite_output_dir:
         parser.error(
-            f"{args.output_dir} holds {', '.join(files_of_an_earlier_run)} of an earlier run; choose another"
+            f"{args.output_dir} holds {', '.join(earlier_run_files)} of an earlier run; choose another"
             " --output-dir or pass --overwrite-output-dir"
         )
     return args
@@ -2372,13 +2373,30 @@ def check_horizons(parser: argparse.ArgumentParser, args: argparse.Namespace, pr
             )
 
 
+def files_of_an_earlier_run(output_dir: str) -> List[str]:
+    """The files in ``output_dir`` that a run of this script writes (``RUN_FILE_NAMES``) or that earlier versions
+    of it wrote (``best_genome.pkl`` and ``best_genome_<rule>.pkl``), sorted; empty when the directory does not
+    exist."""
+    if not os.path.isdir(output_dir):
+        return []
+    return sorted(
+        name
+        for name in os.listdir(output_dir)
+        if name in RUN_FILE_NAMES or (name.startswith("best_genome") and name.endswith(".pkl"))
+    )
+
+
 def prepare_output_directory(output_dir: str) -> None:
-    """Create the directory and remove the files of an earlier run (``RUN_FILE_NAMES``) and the per-rule genome
-    files that earlier versions of this script wrote."""
+    """Create the directory and remove the files of an earlier run (``files_of_an_earlier_run``), saying which.
+
+    ``resolve_arguments`` has refused a directory that holds such files unless ``--overwrite-output-dir`` was
+    given."""
     os.makedirs(output_dir, exist_ok=True)
-    for name in os.listdir(output_dir):
-        if name in RUN_FILE_NAMES or (name.startswith("best_genome") and name.endswith(".pkl")):
-            os.remove(os.path.join(output_dir, name))
+    earlier_run_files = files_of_an_earlier_run(output_dir)
+    for name in earlier_run_files:
+        os.remove(os.path.join(output_dir, name))
+    if earlier_run_files:
+        logger.warning("removed %s of an earlier run from %s", ", ".join(earlier_run_files), output_dir)
 
 
 def _comparisons_at_both_horizons(args, rules, problems, candidate_names, tuned_seed_names, claim_families) -> Dict:
