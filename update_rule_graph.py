@@ -27,6 +27,7 @@ import copy
 import inspect
 import itertools
 import math
+import random
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 import neat
@@ -160,30 +161,67 @@ class LogScaleConnectionGene(DefaultConnectionGene):
     weight by exp(N(0, LOG_SCALE_STDEV)); a decay-like weight in (0.5, 1) is instead moved in the
     log-odds of (1 - weight), so 0.9 and 0.999 are both reachable; with probability
     SIGN_FLIP_PROBABILITY the sign flips.
+
+    Mutation changes the weight only. Whether a connection is enabled changes when a node is added on it
+    (it is disabled) and when a new connection with the same ends is made (it is enabled again).
     """
 
     LOG_SCALE_STDEV = 0.35
     SIGN_FLIP_PROBABILITY = 0.02
 
     def mutate(self, config):
-        from random import gauss, random
-
-        if random() < config.weight_mutate_rate:
+        if random.random() < config.weight_mutate_rate:
             weight = float(self.weight)
             if 0.5 < weight < 1.0:
-                complement = (1.0 - weight) * math.exp(gauss(0.0, self.LOG_SCALE_STDEV))
+                complement = (1.0 - weight) * math.exp(random.gauss(0.0, self.LOG_SCALE_STDEV))
                 weight = 1.0 - min(0.5, max(1e-6, complement))
             else:
-                weight = weight * math.exp(gauss(0.0, self.LOG_SCALE_STDEV))
-            if random() < self.SIGN_FLIP_PROBABILITY:
+                weight = weight * math.exp(random.gauss(0.0, self.LOG_SCALE_STDEV))
+            if random.random() < self.SIGN_FLIP_PROBABILITY:
                 weight = -weight
             self.weight = max(config.weight_min_value, min(config.weight_max_value, weight))
-        if random() < config.enabled_mutate_rate:
-            self.enabled = random() < 0.5
+
+
+# Attributes that describe how a seed rule was built (build_seed_genomes and the tuning in
+# evolve_update_rules.py set them). A genome that a mutation changed is no longer that seed, so the
+# mutation removes them.
+SEED_RECORD_ATTRIBUTES: Tuple[str, ...] = ("seed_name", "hyperparameters", "learning_rate_factor")
 
 
 class UpdateRuleGenome(neat.DefaultGenome):
-    """``neat.DefaultGenome`` with log-scale weight mutation and the tensor function sets."""
+    """``neat.DefaultGenome`` with the tensor function sets and with at most one change per child besides
+    weight changes.
+
+    ``neat.DefaultGenome.mutate`` draws every structural operator, and every attribute of every gene,
+    separately, so the number of changes grows with the size of a genome: 80 to 82% of the one-mutation
+    children of the tuned Adam, AdamW and AdaBelief seeds carried a change other than a weight change. Here
+    a mutation has two parts:
+
+    1. every connection mutates its weight with probability ``weight_mutate_rate`` (LogScaleConnectionGene);
+    2. then, with a probability equal to the sum of the settings named in ``SINGLE_CHANGE_SETTINGS``,
+       exactly one other change is made. Its kind is drawn with probabilities proportional to those settings
+       among the kinds that the genome allows (a new aggregation needs a node with two or more inputs, a
+       deletion of a node needs a hidden node, and so on).
+
+    Every such change is made in the live part of the rule (``live_node_keys``), where it can change what
+    the rule computes. A new connection gets a small weight, a random sign times 10 ** u with u uniform on
+    ``NEW_CONNECTION_LOG10_MAGNITUDE_RANGE``, so that the child stays close to its parent. A node is added
+    on an enabled connection only and passes on what the connection carried, so the rule computes what it
+    computed before until a later change alters the node. With every setting but ``bias_mutate_rate`` at
+    zero only weights and biases change: a search over constants.
+    """
+
+    # (setting that holds the probability, per child, of a change of this kind; name of the change)
+    SINGLE_CHANGE_SETTINGS: Tuple[Tuple[str, str], ...] = (
+        ("conn_add_prob", "add_connection"),
+        ("node_add_prob", "add_node"),
+        ("activation_mutate_rate", "change_activation"),
+        ("aggregation_mutate_rate", "change_aggregation"),
+        ("bias_mutate_rate", "change_bias"),
+        ("conn_delete_prob", "delete_connection"),
+        ("node_delete_prob", "delete_node"),
+    )
+    NEW_CONNECTION_LOG10_MAGNITUDE_RANGE: Tuple[float, float] = (-4.0, -2.0)
 
     @classmethod
     def parse_config(cls, param_dict):
@@ -191,7 +229,199 @@ class UpdateRuleGenome(neat.DefaultGenome):
         param_dict["connection_gene_type"] = LogScaleConnectionGene
         genome_config = neat.genome.DefaultGenomeConfig(param_dict)
         register_tensor_functions(genome_config)
+        probability_of_a_change = sum(
+            float(getattr(genome_config, setting_name)) for setting_name, _ in cls.SINGLE_CHANGE_SETTINGS
+        )
+        if probability_of_a_change > 1.0:
+            setting_names = ", ".join(setting_name for setting_name, _ in cls.SINGLE_CHANGE_SETTINGS)
+            raise ValueError(
+                f"{setting_names} are probabilities per child of changes that exclude each other; their sum"
+                f" is {probability_of_a_change:g}, above 1"
+            )
         return genome_config
+
+    def mutate(self, config) -> Optional[str]:
+        """Mutate the weights, then make at most one other change; return the name of that change or None."""
+        weights_before = [connection.weight for connection in self.connections.values()]
+        for connection in self.connections.values():
+            connection.mutate(config)
+        change_name = self._make_one_change(config)
+        weights_changed = change_name is None and any(
+            connection.weight != weight for connection, weight in zip(self.connections.values(), weights_before)
+        )
+        if change_name is not None or weights_changed:
+            for attribute_name in SEED_RECORD_ATTRIBUTES:
+                if hasattr(self, attribute_name):
+                    delattr(self, attribute_name)
+        return change_name
+
+    def _make_one_change(self, config) -> Optional[str]:
+        """With probability equal to the sum of the settings, make one change; return its name or None."""
+        probability_by_change = {
+            change_name: float(getattr(config, setting_name))
+            for setting_name, change_name in self.SINGLE_CHANGE_SETTINGS
+        }
+        if random.random() >= sum(probability_by_change.values()):
+            return None
+        possible_changes = {name: probability for name, probability in probability_by_change.items() if probability > 0}
+        while possible_changes:
+            change_names = list(possible_changes)
+            change_name = random.choices(change_names, weights=[possible_changes[name] for name in change_names])[0]
+            if self._make_change(change_name, config):
+                return change_name
+            del possible_changes[change_name]  # the genome does not allow this kind of change
+        return None
+
+    def _make_change(self, change_name: str, config) -> bool:
+        change_functions = {
+            "add_connection": self.mutate_add_connection,
+            "add_node": self.mutate_add_node,
+            "change_activation": self.mutate_activation,
+            "change_aggregation": self.mutate_aggregation,
+            "change_bias": self.mutate_bias,
+            "delete_connection": self.mutate_delete_connection,
+            "delete_node": self.mutate_delete_node,
+        }
+        return change_functions[change_name](config)
+
+    def _live_connection_keys(self) -> List[Tuple[int, int]]:
+        """Enabled connections into live nodes, sorted."""
+        incoming = live_incoming_connections(self)
+        return sorted((source_key, target_key) for target_key in incoming for source_key, _ in incoming[target_key])
+
+    def _descendant_keys(self, node_key: int) -> set:
+        """Nodes that a path of connections, enabled or not, leads to from ``node_key``."""
+        target_keys_by_source: Dict[int, List[int]] = {}
+        for source_key, target_key in self.connections:
+            target_keys_by_source.setdefault(source_key, []).append(target_key)
+        descendants: set = set()
+        frontier = [node_key]
+        while frontier:
+            for target_key in target_keys_by_source.get(frontier.pop(), []):
+                if target_key not in descendants:
+                    descendants.add(target_key)
+                    frontier.append(target_key)
+        return descendants
+
+    def mutate_add_connection(self, config) -> bool:
+        """Connect an input pin or a node to a live node with a small weight; False when no pair allows it.
+
+        A pair qualifies when it has no enabled connection, when its two ends are not both outputs and when
+        the connection closes no cycle among all connections, enabled or not. A disabled connection of the
+        pair is enabled again with the new weight.
+        """
+        target_keys = sorted(live_node_keys(self))
+        random.shuffle(target_keys)
+        output_keys = set(config.output_keys)
+        for target_key in target_keys:
+            excluded_keys = self._descendant_keys(target_key) | {target_key}
+            source_keys = [
+                source_key
+                for source_key in sorted(config.input_keys) + sorted(self.nodes)
+                if source_key not in excluded_keys
+                and not (source_key in output_keys and target_key in output_keys)
+                and not (
+                    (source_key, target_key) in self.connections and self.connections[(source_key, target_key)].enabled
+                )
+            ]
+            if not source_keys:
+                continue
+            source_key = random.choice(source_keys)
+            low, high = self.NEW_CONNECTION_LOG10_MAGNITUDE_RANGE
+            weight = random.choice((-1.0, 1.0)) * 10.0 ** random.uniform(low, high)
+            if (source_key, target_key) in self.connections:
+                connection = self.connections[(source_key, target_key)]
+                connection.weight, connection.enabled = weight, True
+            else:
+                connection = _new_connection_gene(config, (source_key, target_key))
+                connection.weight, connection.enabled = weight, True
+                self.connections[(source_key, target_key)] = connection
+            return True
+        return False
+
+    def mutate_add_node(self, config) -> bool:
+        """Put a new node on an enabled connection into a live node; False when there is no such connection.
+
+        The connection is disabled and replaced by a connection of weight 1 into the new node and one with
+        the old weight out of it. The new node is the identity of a sum with bias 0 and response 1, so the
+        rule computes what it computed before. A disabled connection is never split: that would add a second
+        path next to the one that replaced it.
+        """
+        live_connection_keys = self._live_connection_keys()
+        if not live_connection_keys:
+            return False
+        source_key, target_key = random.choice(live_connection_keys)
+        split_connection = self.connections[(source_key, target_key)]
+        new_node_key = unused_node_key(self, config)
+        new_node = DefaultNodeGene(new_node_key)
+        new_node.bias, new_node.response, new_node.activation, new_node.aggregation = 0.0, 1.0, "identity", "sum"
+        self.nodes[new_node_key] = new_node
+        split_connection.enabled = False
+        for connection_key, weight in (
+            ((source_key, new_node_key), 1.0),
+            ((new_node_key, target_key), split_connection.weight),
+        ):
+            connection = _new_connection_gene(config, connection_key)
+            connection.weight, connection.enabled = float(weight), True
+            self.connections[connection_key] = connection
+        return True
+
+    def mutate_activation(self, config) -> bool:
+        """Give one live node another activation function."""
+        live_keys = sorted(live_node_keys(self))
+        if not live_keys:
+            return False
+        node = self.nodes[random.choice(live_keys)]
+        other_activations = [name for name in config.activation_options if name != node.activation]
+        if not other_activations:
+            return False
+        node.activation = random.choice(other_activations)
+        return True
+
+    def mutate_aggregation(self, config) -> bool:
+        """Give one live node with two or more inputs another aggregation; False when there is no such node."""
+        incoming = live_incoming_connections(self)
+        node_keys = sorted(node_key for node_key, node_inputs in incoming.items() if len(node_inputs) >= 2)
+        if not node_keys:
+            return False
+        node = self.nodes[random.choice(node_keys)]
+        other_aggregations = [name for name in config.aggregation_options if name != node.aggregation]
+        if not other_aggregations:
+            return False
+        node.aggregation = random.choice(other_aggregations)
+        return True
+
+    def mutate_bias(self, config) -> bool:
+        """Add a normal step of standard deviation ``bias_mutate_power`` to the bias of one live node, within
+        the bias bounds of the config; False when the bias does not change."""
+        live_keys = sorted(live_node_keys(self))
+        if not live_keys:
+            return False
+        node = self.nodes[random.choice(live_keys)]
+        new_bias = float(node.bias) + random.gauss(0.0, config.bias_mutate_power)
+        new_bias = max(config.bias_min_value, min(config.bias_max_value, new_bias))
+        bias_changed = new_bias != node.bias
+        node.bias = new_bias
+        return bias_changed
+
+    def mutate_delete_connection(self, config=None) -> bool:
+        """Remove one enabled connection into a live node; False when there is none."""
+        live_connection_keys = self._live_connection_keys()
+        if not live_connection_keys:
+            return False
+        del self.connections[random.choice(live_connection_keys)]
+        return True
+
+    def mutate_delete_node(self, config) -> bool:
+        """Remove one live hidden node and all its connections; False when there is none."""
+        hidden_keys = sorted(node_key for node_key in live_node_keys(self) if node_key not in PIN_NAME_BY_KEY)
+        if not hidden_keys:
+            return False
+        deleted_key = random.choice(hidden_keys)
+        for connection_key in [key for key in self.connections if deleted_key in key]:
+            del self.connections[connection_key]
+        del self.nodes[deleted_key]
+        return True
 
 
 def register_tensor_functions(genome_config) -> None:
