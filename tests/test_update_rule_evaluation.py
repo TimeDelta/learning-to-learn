@@ -911,6 +911,30 @@ def test_random_search_divides_its_budget_over_the_seed_rules_and_starts_from_th
         assert record["draw_count"] >= quota[name] - 1
 
 
+@pytest.mark.parametrize("log10_of_best_factor, grid_tuned_rule_is_best", [(1.0, True), (1.3, False)])
+def test_random_search_records_whether_its_best_trial_is_the_grid_tuned_rule(
+    neat_config, log10_of_best_factor, grid_tuned_rule_is_best
+):
+    # At an optimum of factor 10, a grid factor, no drawn learning rate can beat the grid-tuned rule. At
+    # 10 ** 1.3 the grid-tuned factor is 30, and among 40 draws per seed rule some lie closer to the optimum.
+    evaluator = _evaluator_with_optimum_at({"only": log10_of_best_factor}, CachingScoreEvaluator)
+    seed_tuning = tune_seeds(neat_config.genome_config, evaluator, extend_grid=False)
+    expected_grid_factor = 10.0 if grid_tuned_rule_is_best else 30.0
+    assert {record["best_factor"] for record in seed_tuning.tuning_record_by_seed_rule.values()} == {
+        expected_grid_factor
+    }
+    result = random_search_over_seed_hyperparameters(
+        neat_config.genome_config, evaluator, seed_tuning, "final_validation", 400, random_seed=7
+    )
+    for name in SEED_RULES:
+        record = result.record_by_seed_rule[name]
+        assert record["best_trial_is_the_grid_tuned_seed_rule"] is grid_tuned_rule_is_best, name
+        beats_the_grid_tuned_rule = (
+            record["best_selection_value_on_meta_training"] < record["grid_tuned_selection_value"]
+        )
+        assert beats_the_grid_tuned_rule is not grid_tuned_rule_is_best, name
+
+
 def test_random_search_draws_learning_rates_within_one_decade_of_the_grid_tuned_value(
     neat_config, seed_tuning_with_best_factor_10
 ):
@@ -1528,11 +1552,15 @@ def test_retune_update_scales_extends_the_grid_while_the_best_factor_is_at_an_en
     # an optimum beyond the extended grid leaves the best factor at its end, and the record says so
     assert record_by_rule["lion"]["best_update_scale_factor"] == pytest.approx(LARGER_UPDATE_SCALE_FACTORS[-1])
     assert record_by_rule["lion"]["best_factor_is_at_grid_edge"]
+    assert not record_by_rule["adam"]["best_factor_is_at_grid_edge"] and record_by_rule["adam"]["grid_was_extended"]
     _, without_extension = retune_update_scales(
         rules, PreparedScoreEvaluator([types.SimpleNamespace(family="a")], score_of_genome), extend_grid=False
     )
     assert without_extension["sgd"]["best_update_scale_factor"] == pytest.approx(max(UPDATE_SCALE_FACTORS))
     assert without_extension["sgd"]["best_factor_is_at_grid_edge"]
+    # the lower end of the grid is an edge too
+    assert without_extension["adam"]["best_update_scale_factor"] == pytest.approx(min(UPDATE_SCALE_FACTORS))
+    assert without_extension["adam"]["best_factor_is_at_grid_edge"]
 
 
 def test_retune_update_scales_uses_the_field_of_the_selection_objective(seeds):
