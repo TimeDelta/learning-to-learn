@@ -108,6 +108,14 @@ def run_rule(
     return parameters_after_each_step
 
 
+def tensors_are_identical(first: torch.Tensor, second: torch.Tensor) -> bool:
+    """Equal shapes and equal elements, where a NaN equals a NaN in the same place."""
+    if first.shape != second.shape:
+        return False
+    both_are_nan = torch.isnan(first) & torch.isnan(second)
+    return bool(((first == second) | both_are_nan).all())
+
+
 def with_new_keys_and_order(genome, random_generator):
     """The same rule with other hidden-node keys and with its nodes and connections stored in another order."""
     hidden_keys = [node_key for node_key in genome.nodes if node_key not in OUTPUT_KEY_BY_NAME.values()]

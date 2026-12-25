@@ -243,7 +243,13 @@ required_node_keys = live_node_keys
 
 
 def live_incoming_connections(genome) -> Dict[int, List[Tuple[int, float]]]:
-    """For every live node, its enabled connections as (source key, weight)."""
+    """For every live node, its enabled connections as (source key, weight), sorted by source key.
+
+    The interpreter combines the inputs of a node in this order. Floating-point addition and multiplication
+    depend on the order of their operands, so without a fixed order two genomes with the same nodes,
+    connections and weights could compute different updates, depending on the order in which their
+    connections were added.
+    """
     live = live_node_keys(genome)
     incoming: Dict[int, List[Tuple[int, float]]] = {node_key: [] for node_key in live}
     for (source_key, target_key), connection in genome.connections.items():
@@ -251,6 +257,8 @@ def live_incoming_connections(genome) -> Dict[int, List[Tuple[int, float]]]:
         # from a node that the genome does not hold is ignored.
         if connection.enabled and target_key in live and (source_key in live or source_key in INPUT_NAME_BY_KEY):
             incoming[target_key].append((source_key, float(connection.weight)))
+    for node_inputs in incoming.values():
+        node_inputs.sort()
     return incoming
 
 

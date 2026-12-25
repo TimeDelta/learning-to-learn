@@ -317,20 +317,19 @@ def rule_content_key(genome) -> Hashable:
 
     The key covers the live part alone (``update_rule_graph.live_node_keys``), so genomes that differ only
     in nodes and connections that cannot influence the parameter update share one key and are run once.
+    The converse does not hold: two genomes with different keys can compute the same updates, for example
+    when their hidden nodes have other keys.
     """
     incoming = live_incoming_connections(genome)
-    nodes = tuple(
-        sorted(
-            (
-                node_key,
-                genome.nodes[node_key].activation,
-                genome.nodes[node_key].aggregation,
-                float(genome.nodes[node_key].bias),
-                float(genome.nodes[node_key].response),
-            )
-            for node_key in incoming
-        )
-    )
+    nodes = []
+    for node_key in sorted(incoming):
+        node = genome.nodes[node_key]
+        input_count = len(incoming[node_key])
+        # A node without input is the constant activation(bias), and one value is its own sum, product,
+        # maximum and minimum: what cannot change an update is left out of the key.
+        aggregation = node.aggregation if input_count > 1 else ""
+        response = float(node.response) if input_count > 0 else 1.0
+        nodes.append((node_key, node.activation, aggregation, float(node.bias), response))
     connections = tuple(
         sorted(
             (source_key, target_key, weight)
@@ -338,7 +337,7 @@ def rule_content_key(genome) -> Hashable:
             for source_key, weight in node_inputs
         )
     )
-    return nodes, connections, update_scale_of(genome)
+    return tuple(nodes), connections, update_scale_of(genome)
 
 
 # State of one worker process, set by _initialize_worker.
