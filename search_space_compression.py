@@ -12,7 +12,7 @@ from collections import Counter, deque
 from collections.abc import MutableSet
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 from warnings import warn
 
 import numpy as np
@@ -303,6 +303,133 @@ class AsyncDAGLayer(nn.Module):
             else:
                 h[n] = F.relu(x[n])
         return h
+
+
+def node_depths(edge_index: torch.Tensor, node_count: int) -> torch.Tensor:
+    """Number of edges on the longest path that ends in each node (0 for a node without predecessors).
+
+    Raises ValueError when the graph has a cycle; a self-loop is a cycle.
+    """
+    depths = torch.zeros(node_count, dtype=torch.long, device=edge_index.device)
+    if edge_index.numel() == 0:
+        return depths
+    source, target = edge_index[0], edge_index[1]
+    # Every pass moves each node behind all its predecessors as placed so far; a DAG is done after as many
+    # passes as its longest path has edges.
+    for _ in range(node_count):
+        deeper = depths.scatter_reduce(0, target, depths[source] + 1, reduce="amax", include_self=True)
+        if torch.equal(deeper, depths):
+            return depths
+        depths = deeper
+    raise ValueError("node_depths needs a graph without cycles")
+
+
+def _edges_in_two_rows(edge_index: torch.Tensor) -> torch.Tensor:
+    """``edge_index`` with shape (2, number of edges); an empty tensor of any shape means no edges.
+
+    Raises ValueError for a non-empty tensor of any other shape, such as one row per edge. Two edges given one
+    row per edge also have shape (2, 2): that layout cannot be told apart, and its columns are read as edges.
+    """
+    if edge_index.numel() == 0:
+        return edge_index.reshape(2, 0).long()
+    if edge_index.dim() != 2 or edge_index.size(0) != 2:
+        raise ValueError(f"edge_index must have shape (2, number of edges), got {tuple(edge_index.shape)}")
+    return edge_index
+
+
+class AsynchronousDAGEncoding(nn.Module):
+    """States of the nodes of a DAG, and of the DAG, by asynchronous message passing as in D-VAE.
+
+    Zhang, Jiang, Cui, Garnett and Chen, "D-VAE: A Variational Autoencoder for Directed Acyclic Graphs"
+    (NeurIPS 2019, arXiv:1904.11088), section 3.1, Eqs. (2) to (5): the state of a node is computed once the
+    states of all its predecessors are known, ``h_v = GRU(x_v, sum over u -> v of sigmoid(gate(h_u)) *
+    message(h_u))``. The state of the graph is the state of a virtual ending node that the nodes without
+    successors feed in the same way.
+
+    Where this differs from section 3.1:
+
+    - The ending node is always added, also to a graph with a single node without successors, and its input
+      features (``ending_node_features``) are learned.
+    - No virtual starting node is added: a node without predecessors starts from a zero vector, which is what
+      D-VAE's aggregation function outputs for an empty set.
+    - ``x_v`` is what GraphEncoder makes of a node (the embedding of its type, its encoded attributes and its
+      pin role), not a one-hot encoding of its type.
+
+    Of the paper's other settings:
+
+    - Only the forward direction is encoded, as in section 3.1. The bidirectional encoding of section 3.4,
+      which the paper's experiments use for neural architectures (its appendix K), is not used.
+    - scripts/evaluate_latent_guidance.py uses 32 hidden units and a latent size of 16 by default; the paper's
+      experiments use 501 and 56 (its appendix K).
+
+    At initialisation, the change in the graph state that a change in the features of one node causes shrinks
+    by a factor of about 0.16 with every hop between that node and the ending node (13-node chain, median over
+    8 encoders, computed in float64). In the graph format of update_rule_vae_bridge every connection of a rule
+    is two hops.
+
+    Nodes at the same depth are updated together, so a batch costs as many GRU steps as its deepest graph has
+    levels, and one more for the ending nodes. A graph with a cycle or a self-loop raises ValueError.
+    """
+
+    def __init__(self, input_dim: int, hidden_dim: int):
+        super().__init__()
+        self.hidden_dim = hidden_dim
+        self.update = nn.GRUCell(input_dim, hidden_dim)
+        self.gate = nn.Linear(hidden_dim, hidden_dim)
+        self.message = nn.Linear(hidden_dim, hidden_dim, bias=False)
+        self.ending_node_features = nn.Parameter(torch.zeros(input_dim))
+
+    def _messages(self, states: torch.Tensor) -> torch.Tensor:
+        return torch.sigmoid(self.gate(states)) * self.message(states)
+
+    def node_states(self, node_features: torch.Tensor, edge_index: torch.Tensor) -> torch.Tensor:
+        """State of every node, one row per node."""
+        node_count = node_features.size(0)
+        states = node_features.new_zeros((node_count, self.hidden_dim))
+        if node_count == 0:
+            return states
+        edge_index = _edges_in_two_rows(edge_index)
+        try:
+            depths = node_depths(edge_index, node_count)
+        except ValueError as error:
+            raise ValueError(
+                "the asynchronous message passing scheme needs an acyclic graph; this graph has a cycle or a self-loop"
+            ) from error
+        source, target = edge_index[0], edge_index[1]
+        target_depths = depths[target] if edge_index.numel() else depths.new_zeros(0)
+        for depth in range(int(depths.max().item()) + 1):
+            nodes_at_depth = (depths == depth).nonzero(as_tuple=True)[0]
+            incoming = node_features.new_zeros((node_count, self.hidden_dim))
+            edges_into_depth = target_depths == depth
+            if bool(edges_into_depth.any()):
+                incoming = incoming.index_add(
+                    0, target[edges_into_depth], self._messages(states[source[edges_into_depth]])
+                )
+            states = states.index_copy(
+                0, nodes_at_depth, self.update(node_features[nodes_at_depth], incoming[nodes_at_depth])
+            )
+        return states
+
+    def forward(
+        self, node_features: torch.Tensor, edge_index: torch.Tensor, batch: torch.Tensor, graph_count: int
+    ) -> torch.Tensor:
+        """State of each of ``graph_count`` graphs; a graph without nodes gets the ending node's own state.
+
+        ``batch`` holds the index of the graph of each node.
+        """
+        edge_index = _edges_in_two_rows(edge_index)
+        node_count = node_features.size(0)
+        states = self.node_states(node_features, edge_index)
+        into_ending_node = node_features.new_zeros((graph_count, self.hidden_dim))
+        if node_count > 0:
+            feeds_ending_node = torch.ones(node_count, dtype=torch.bool, device=node_features.device)
+            if edge_index.numel():
+                feeds_ending_node[edge_index[0]] = False  # only the nodes without successors
+            feeding_nodes = feeds_ending_node.nonzero(as_tuple=True)[0]
+            into_ending_node = into_ending_node.index_add(
+                0, batch[feeding_nodes], self._messages(states[feeding_nodes])
+            )
+        return self.update(self.ending_node_features.expand(graph_count, -1), into_ending_node)
 
 
 class TasksEncoder(nn.Module):
@@ -890,10 +1017,19 @@ class NodeAttributeDeepSetEncoder(nn.Module):
         return self.aggregator(torch.stack(phis, dim=0).sum(dim=0))
 
 
+MESSAGE_PASSING_SCHEMES = ("attention", "asynchronous")
+
+
 class GraphEncoder(nn.Module):
     """
-    Graph encoder with learnable node type embeddings, deep set encoder for node attributes and DAG attention layers.
+    Graph encoder with learnable node type embeddings and a deep set encoder for node attributes.
     Outputs per-graph mu and logvar for VAE.
+
+    message_passing:
+        "attention": one DAGAttention layer per entry of ``hidden_dims``, then the mean over the nodes of a
+            graph. Two graphs that share most of their nodes get almost the same mean.
+        "asynchronous": one pass of AsynchronousDAGEncoding with ``hidden_dims[-1]`` units; the state of
+            the graph is the state of its ending node. The graphs must be acyclic.
     """
 
     def __init__(
@@ -904,8 +1040,12 @@ class GraphEncoder(nn.Module):
         hidden_dims: List[int],
         pin_role_vocab: int = 3,
         pin_role_dim: int = 2,
+        message_passing: str = "attention",
     ):
         super().__init__()
+        if message_passing not in MESSAGE_PASSING_SCHEMES:
+            raise ValueError(f"message_passing must be one of {MESSAGE_PASSING_SCHEMES}, got {message_passing!r}")
+        self.message_passing = message_passing
         self.latent_dim = latent_dim
         self.attr_encoder = attr_encoder
         attr_emb_dim = attr_encoder.out_dim
@@ -916,9 +1056,13 @@ class GraphEncoder(nn.Module):
         self.convs = nn.ModuleList()
         role_dim = self.pin_role_embedding.embedding_dim
         prev_dim = attr_emb_dim * 2 + role_dim
-        for h in hidden_dims:
-            self.convs.append(DAGAttention(prev_dim, h))
-            prev_dim = h
+        if message_passing == "asynchronous":
+            self.asynchronous_encoding = AsynchronousDAGEncoding(prev_dim, hidden_dims[-1])
+            prev_dim = hidden_dims[-1]
+        else:
+            for h in hidden_dims:
+                self.convs.append(DAGAttention(prev_dim, h))
+                prev_dim = h
         # map to latent parameters
         self.lin_mu = nn.Linear(prev_dim, latent_dim)
         self.lin_logvar = nn.Linear(prev_dim, latent_dim)
@@ -981,13 +1125,21 @@ class GraphEncoder(nn.Module):
                 )
         role_embedding = self.pin_role_embedding(role_ids)
         x = torch.cat([type_embedding, attr_embedding, role_embedding], dim=-1)
-        for conv in self.convs:
-            x = conv(x, edge_index)
-
-        if num_nodes == 0:
-            pooled = x.new_zeros((0, x.size(-1)))
+        if self.message_passing == "asynchronous":
+            if batch is None:
+                batch = torch.zeros(num_nodes, dtype=torch.long, device=device)  # all nodes in one graph
+            graphs_in_batch = int(batch.max().item()) + 1 if num_nodes else 0
+            if num_graphs is not None and int(num_graphs) < graphs_in_batch:
+                raise ValueError(f"num_graphs is {int(num_graphs)}, but batch holds nodes of {graphs_in_batch} graphs")
+            graph_count = graphs_in_batch if num_graphs is None else int(num_graphs)
+            pooled = self.asynchronous_encoding(x, edge_index, batch, graph_count)
         else:
-            pooled = global_mean_pool(x, batch)
+            for conv in self.convs:
+                x = conv(x, edge_index)
+            if num_nodes == 0:
+                pooled = x.new_zeros((0, x.size(-1)))
+            else:
+                pooled = global_mean_pool(x, batch)
 
         if num_graphs is not None:
             expected = int(num_graphs)
@@ -1672,7 +1824,16 @@ class GraphDecoder(nn.Module):
                 "attribute_name_correct": 0,
                 "attr_value_abs_error": 0.0,
                 "attr_value_close": 0,
+                # The same value counts by attribute name, and the target values of the nodes whose attributes
+                # were not decoded because the decoded node type differed from the target type.
+                "attr_values_by_name": {},
             }
+
+            def attribute_value_tally(name: str) -> Dict[str, float]:
+                return teacher_forced_counts["attr_values_by_name"].setdefault(
+                    name, {"scored": 0, "close": 0, "abs_error": 0.0, "not_scored_for_type_mismatch": 0}
+                )
+
             required_input_slots = self._resolved_required_input_slots()
             if teacher_attr_targets is not None:
                 # ensure caps accommodate teacher supervision
@@ -2169,6 +2330,17 @@ class GraphDecoder(nn.Module):
                             and node_teacher_targets
                             and (node_type_idx is None or teacher_type_idx != node_type_idx)
                         ):
+                            # The name targets end in EOS; the value targets hold one tensor per name before it.
+                            target_names = [
+                                self.shared_attr_vocab.index_to_name.get(target_index)
+                                for target_index in node_teacher_targets
+                                if target_index != self.attr_eos_index
+                            ]
+                            for target_name, target_value in zip(target_names, node_value_targets or []):
+                                if target_name is not None:
+                                    attribute_value_tally(target_name)["not_scored_for_type_mismatch"] += min(
+                                        max(1, int(target_value.numel())), self.max_attr_value_dim
+                                    )
                             node_teacher_targets = None
                             node_value_targets = None
                             attr_type_mismatch_skips += 1
@@ -2219,10 +2391,13 @@ class GraphDecoder(nn.Module):
                                     )
                                     attr_value_teacher_tokens += 1
                                     value_error = float((v.detach() - target_scalar.to(device)).abs().reshape(-1)[0])
+                                    value_is_close = int(value_error < self.attr_value_tolerance)
                                     teacher_forced_counts["attr_value_abs_error"] += value_error
-                                    teacher_forced_counts["attr_value_close"] += int(
-                                        value_error < self.attr_value_tolerance
-                                    )
+                                    teacher_forced_counts["attr_value_close"] += value_is_close
+                                    values_of_this_name = attribute_value_tally(name)
+                                    values_of_this_name["scored"] += 1
+                                    values_of_this_name["close"] += value_is_close
+                                    values_of_this_name["abs_error"] += value_error
                                     next_input = target_scalar.view(1, 1, 1).to(device)
                                 else:
                                     next_input = v.unsqueeze(0).unsqueeze(-1)
@@ -2908,6 +3083,11 @@ class OnlineTrainer:
         self.last_prune_epoch = 0
         self.kl_scheduler: Optional[StagedBetaSchedule] = None
         self._kl_global_epoch = 0
+        # Epochs that train() has run over all its calls; configure_kl_scheduler does not reset this count.
+        self.epochs_trained = 0
+        # Learning rate of an epoch, given ``epochs_trained`` at its start; train() sets it for every parameter
+        # group once per epoch. None leaves the optimizer's learning rate alone.
+        self.learning_rate_schedule: Optional[Callable[[int], float]] = None
         self.dataset_max_samples: int | None = None
         self.dataset_valid_ratio: float | None = None
         self.seed_lock_generations: int = 0
@@ -3614,6 +3794,15 @@ class OnlineTrainer:
             active_label = "+".join(active_modules)
             self._apply_module_freeze(active_modules, reason=f"epoch_{self._kl_global_epoch}")
             current_kl_weight = self._resolve_kl_weight(kl_weight)
+            if self.learning_rate_schedule is not None:
+                learning_rate_of_this_epoch = float(self.learning_rate_schedule(self.epochs_trained))
+                if not math.isfinite(learning_rate_of_this_epoch) or learning_rate_of_this_epoch < 0.0:
+                    raise ValueError(
+                        f"the learning-rate schedule gave {learning_rate_of_this_epoch} for the epoch after "
+                        f"{self.epochs_trained} epochs; a learning rate must be finite and not negative"
+                    )
+                for parameter_group in self.optimizer.param_groups:
+                    parameter_group["lr"] = learning_rate_of_this_epoch
             for batch_idx, batch in enumerate(loader, start=1):
                 batch_timer = time.perf_counter() if DEBUG_TRAINER else None
                 batch = batch.to(self.device)
@@ -3878,6 +4067,7 @@ class OnlineTrainer:
                     self._reset_initial_loss(seed_value=smoothed_loss)
 
             self._kl_global_epoch += 1
+            self.epochs_trained += 1
             epoch += 1
         if DEBUG_TRAINER:
             logger.info(

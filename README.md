@@ -178,7 +178,10 @@ Another part of the project is a variational autoencoder (VAE) meant to allow st
 Traditional neuroevolution methods like NEAT use crossover within the same "species" of networks and rely on aligning genes (nodes and connections) based on historical markers to recombine two parents.
 Those methods struggle to recombine vastly different topologies because the correspondence between parts of two very different networks is ambiguous.
 The approach addresses this by **learning a continuous encoding of network graphs** with a variational autoencoder for directed acyclic graphs.
-It follows D-VAE ([59](#references)) in decoding a graph node by node; like DAGNN's aggregator ([60](#references)), its encoder attends over each node's predecessors, but it also attends over the node itself and updates all nodes at once from the previous layer, as a graph attention layer does, rather than in topological order as DAGNN does; and it is in the line of GraphVAE ([54](#references)), which encodes and generates small molecular graphs.
+It follows D-VAE ([59](#references)) in decoding a graph node by node and is in the line of GraphVAE ([54](#references)), which encodes and generates small molecular graphs.
+It has two encoders.
+The one that `population.GuidedPopulation` uses (`GraphEncoder`'s default, `message_passing="attention"`) attends, like DAGNN's aggregator ([60](#references)), over each node's predecessors, but it also attends over the node itself and updates all nodes at once from the previous layer, as a graph attention layer does, rather than in topological order as DAGNN does; it then takes the mean of the node states.
+The other (`"asynchronous"`, the default of `scripts/evaluate_latent_guidance.py`) follows the encoder of D-VAE (section 3.1 of [59](#references)): once the states of all predecessors of a node are known, a GRU cell computes the node's state from its features and the gated sum of their states, and the state of an added ending node, which the nodes without successors feed, is the state of the graph.
 Networks of entirely different designs then share one latent space, in which they could **mate** by recombining their latent codes.
 This is not implemented yet: each guided offspring is decoded, after a gradient step on the guidance objective, from one latent (that of one of the fittest members of its species, that of a replayed graph plus Gaussian noise, or a standard-normal sample).
 
@@ -285,6 +288,8 @@ Geometric mean over the 40 held-out problems of (mean training loss / initial tr
 ### Graph VAE on update-rule graphs
 `update_rule_vae_bridge.py` converts a genome to the VAE's graph format and back. The VAE has no edge attributes, so each connection becomes a node that carries the weight's sign and log10 magnitude; the round trip is exact for all ten seeds and preserves the updates of mutated rules (tested).
 `scripts/evaluate_latent_guidance.py` trains `SelfCompressingFitnessRegularizedDAGVAE` on scored rules and measures prediction, reconstruction and proposals against mutation. It trains without the Weisfeiler–Lehman alignment loss (weight 0).
+It uses the asynchronous encoder by default; `--message-passing attention` selects the encoder of the search.
+`--random-seed` sets the problems and the rules, and `--training-seed` (by default the same value) the initial weights, the batch order, the noise of training and the draws after it, so two encoders can be trained on the same rules from the same initial decoder and compared rule by rule.
 The table was measured at commit `57d8c65`, on the first benchmark; the decoder, the graph format and the script have changed since, and the table does not describe the current code:
 
 | measurement | 240 training rules, 30 epochs | 10 training rules, 200 epochs |

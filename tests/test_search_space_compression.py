@@ -9,13 +9,17 @@ import genes
 import search_space_compression
 from metrics import AreaUnderTaskMetrics
 from search_space_compression import (
+    AsynchronousDAGEncoding,
     GraphDecoder,
+    GraphEncoder,
+    NodeAttributeDeepSetEncoder,
     OnlineTrainer,
     SharedAttributeVocab,
     StagedBetaSchedule,
     _weisfeiler_lehman_histograms,
     build_teacher_attr_targets,
     build_teacher_attr_value_targets,
+    node_depths,
     teacher_forced_decision_rates,
 )
 
@@ -1013,6 +1017,35 @@ def test_attribute_values_of_one_node_can_differ_by_attribute_name():
         assert float(attributes[name].reshape(-1)[0]) == pytest.approx(target_value, abs=0.1)
 
 
+def test_teacher_forcing_counts_the_attribute_values_of_each_name_apart():
+    with _AttrRegistryGuard():
+        decoder, vocab = _decoder_with_one_attribute_type(["alpha", "beta"])
+        decoder.train()
+        alpha_index, beta_index = vocab.name_to_index["alpha"], vocab.name_to_index["beta"]
+        # Node 0 has type 0, which the decoder predicts; node 1 has type 1, so its two values are not scored.
+        teacher_attr_targets = [[[alpha_index, beta_index, vocab.eos_index], [alpha_index, vocab.eos_index]]]
+        teacher_attr_value_targets = [[[torch.tensor([0.0]), torch.tensor([100.0])], [torch.tensor([1.0, 2.0])]]]
+        with torch.no_grad():
+            _, decoder_aux = decoder(
+                torch.zeros(1, decoder.latent_dim),
+                teacher_attr_targets=teacher_attr_targets,
+                teacher_attr_value_targets=teacher_attr_value_targets,
+                teacher_node_types=[torch.tensor([0, 1])],
+            )
+    by_name = decoder_aux["attr_values_by_name"]
+    assert set(by_name) == {"alpha", "beta"}
+    assert by_name["alpha"]["scored"] == 1 and by_name["beta"]["scored"] == 1
+    assert by_name["alpha"]["not_scored_for_type_mismatch"] == 2
+    assert by_name["beta"]["not_scored_for_type_mismatch"] == 0
+    assert decoder_aux["attr_type_mismatch_skips"] == 1
+    assert sum(counts["scored"] for counts in by_name.values()) == decoder_aux["attr_value_tokens"] == 2
+    assert sum(counts["close"] for counts in by_name.values()) == decoder_aux["attr_value_close"]
+    total_error = sum(counts["abs_error"] for counts in by_name.values())
+    assert total_error == pytest.approx(decoder_aux["attr_value_abs_error"])
+    # An untrained value head gives values of a few units at most, so each error belongs to its own target.
+    assert by_name["alpha"]["abs_error"] < 10.0 < 90.0 < by_name["beta"]["abs_error"]
+
+
 def test_graph_deconvolution_keeps_each_node_own_embedding():
     from search_space_compression import GraphDeconvNet
 
@@ -1588,3 +1621,312 @@ def test_type_feedback_trains_the_type_embedding():
     assert gradient[3].abs().sum().item() > 0
     assert gradient[0].abs().sum().item() > 0
     assert gradient[1].abs().sum().item() > 0
+
+
+def _chain_edges(node_count):
+    return torch.tensor([list(range(node_count - 1)), list(range(1, node_count))], dtype=torch.long)
+
+
+def test_node_depths_are_the_longest_paths_into_the_nodes():
+    edge_index = torch.tensor([[0, 1, 2, 0, 3], [2, 2, 3, 3, 4]])
+    assert node_depths(edge_index, 6).tolist() == [0, 0, 1, 2, 3, 0]
+    assert node_depths(torch.empty((2, 0), dtype=torch.long), 3).tolist() == [0, 0, 0]
+    assert node_depths(_chain_edges(5), 5).tolist() == [0, 1, 2, 3, 4]  # the longest path visits every node
+    with pytest.raises(ValueError, match="without cycles"):
+        node_depths(torch.tensor([[0, 1], [1, 0]]), 2)
+    with pytest.raises(ValueError, match="without cycles"):
+        node_depths(torch.tensor([[1], [1]]), 2)  # a self-loop
+
+
+# Node 0 feeds a diamond (0 -> 1 -> 3, 0 -> 2 -> 3); node 4 waits for node 3 (depth 2) and node 0 (depth 0);
+# node 5 has no edge. Nodes 4 and 5 have no successors and feed the ending node.
+DIAMOND_EDGES = [(0, 1), (0, 2), (1, 3), (2, 3), (3, 4), (0, 4)]
+NODES_UPSTREAM_OF = {0: {0}, 1: {0, 1}, 2: {0, 2}, 3: {0, 1, 2, 3}, 4: {0, 1, 2, 3, 4}, 5: {5}}
+
+
+def _gru_cell_written_out(cell, input_vector, hidden_vector):
+    """torch.nn.GRUCell from its weight tensors; its gates are stored in the order reset, update, new."""
+    size = cell.hidden_size
+    from_input = cell.weight_ih @ input_vector + cell.bias_ih
+    from_hidden = cell.weight_hh @ hidden_vector + cell.bias_hh
+    reset = torch.sigmoid(from_input[:size] + from_hidden[:size])
+    update = torch.sigmoid(from_input[size : 2 * size] + from_hidden[size : 2 * size])
+    new = torch.tanh(from_input[2 * size :] + reset * from_hidden[2 * size :])
+    return (1 - update) * new + update * hidden_vector
+
+
+def _gated_message_written_out(encoding, state):
+    """g(h_u) * m(h_u) of D-VAE Eq. (4): g a linear layer and a sigmoid, m a linear map."""
+    return torch.sigmoid(encoding.gate.weight @ state + encoding.gate.bias) * (encoding.message.weight @ state)
+
+
+def _d_vae_one_node_at_a_time(encoding, node_features, edges):
+    """D-VAE Eqs. (2) to (5) node by node in Kahn's order, then the ending node fed by the nodes without
+    successors; returns the node states and the graph state."""
+    node_count = node_features.size(0)
+    predecessors = {node: [source for source, target in edges if target == node] for node in range(node_count)}
+    successors = {node: [target for source, target in edges if source == node] for node in range(node_count)}
+    predecessors_to_wait_for = {node: len(predecessors[node]) for node in range(node_count)}
+    queue = [node for node in range(node_count) if not predecessors[node]]
+    states = {}
+    while queue:
+        node = queue.pop(0)
+        incoming = torch.zeros(encoding.hidden_dim, dtype=node_features.dtype)  # A of an empty set is zero
+        for source in predecessors[node]:
+            incoming = incoming + _gated_message_written_out(encoding, states[source])
+        states[node] = _gru_cell_written_out(encoding.update, node_features[node], incoming)
+        for target in successors[node]:
+            predecessors_to_wait_for[target] -= 1
+            if predecessors_to_wait_for[target] == 0:
+                queue.append(target)
+    assert len(states) == node_count
+    into_ending_node = torch.zeros(encoding.hidden_dim, dtype=node_features.dtype)
+    for node in range(node_count):
+        if not successors[node]:
+            into_ending_node = into_ending_node + _gated_message_written_out(encoding, states[node])
+    graph_state = _gru_cell_written_out(encoding.update, encoding.ending_node_features, into_ending_node)
+    return torch.stack([states[node] for node in range(node_count)]), graph_state
+
+
+# A chain has a single node without successors, to which section 3.1 of D-VAE adds no ending node; this
+# encoding adds one all the same.
+SINGLE_SINK_CHAIN_EDGES = [(0, 1), (1, 2), (2, 3)]
+
+
+@pytest.mark.parametrize(
+    "edges, node_count", [(DIAMOND_EDGES, 6), (SINGLE_SINK_CHAIN_EDGES, 4)], ids=["diamond", "chain_with_one_sink"]
+)
+def test_asynchronous_encoding_equals_d_vae_computed_one_node_at_a_time(edges, node_count):
+    torch.manual_seed(5)
+    encoding = AsynchronousDAGEncoding(input_dim=3, hidden_dim=6).double()
+    # a parameter, so that the optimizer trains it and .double() and .to() convert it with the other weights
+    assert isinstance(encoding.ending_node_features, torch.nn.Parameter)
+    assert any(parameter is encoding.ending_node_features for parameter in encoding.parameters())
+    edge_index = torch.tensor(edges).t()
+    with torch.no_grad():
+        encoding.ending_node_features.normal_()  # not zero, so that a wrong use of it shows
+        node_features = torch.randn(node_count, 3, dtype=torch.float64)
+        expected_node_states, expected_graph_state = _d_vae_one_node_at_a_time(encoding, node_features, edges)
+        node_states = encoding.node_states(node_features, edge_index)
+        graph_state = encoding(node_features, edge_index, torch.zeros(node_count, dtype=torch.long), 1)
+    assert torch.allclose(node_states, expected_node_states, atol=1e-12)
+    assert graph_state.shape == (1, 6)
+    assert torch.allclose(graph_state[0], expected_graph_state, atol=1e-12)
+
+
+def test_a_node_state_reads_only_its_own_node_and_the_nodes_upstream_of_it():
+    torch.manual_seed(0)
+    encoding = AsynchronousDAGEncoding(input_dim=4, hidden_dim=8).double()
+    edge_index = torch.tensor(DIAMOND_EDGES).t()
+    node_features = torch.randn(6, 4, dtype=torch.float64)
+    with torch.no_grad():
+        node_states = encoding.node_states(node_features, edge_index)
+        for changed_node in range(6):
+            changed_features = node_features.clone()
+            changed_features[changed_node] += 1.0
+            changed_states = encoding.node_states(changed_features, edge_index)
+            for node in range(6):
+                state_moved = not torch.allclose(node_states[node], changed_states[node], rtol=0.0, atol=1e-12)
+                assert state_moved == (changed_node in NODES_UPSTREAM_OF[node]), (changed_node, node)
+
+
+def test_a_change_one_or_two_hops_from_the_ending_node_reaches_the_graph_state_and_shrinks_with_distance():
+    node_count = 6
+    batch = torch.zeros(node_count, dtype=torch.long)
+    change_by_seed_and_hops = []
+    for seed in range(20):
+        torch.manual_seed(seed)
+        encoding = AsynchronousDAGEncoding(input_dim=4, hidden_dim=8).double()
+        node_features = torch.randn(node_count, 4, dtype=torch.float64)
+        with torch.no_grad():
+            graph_state = encoding(node_features, _chain_edges(node_count), batch, 1)
+            change_by_hops = []
+            for hops in range(1, node_count + 1):  # the last node of the chain is one hop from the ending node
+                changed_features = node_features.clone()
+                changed_features[node_count - hops] += 1.0
+                changed_state = encoding(changed_features, _chain_edges(node_count), batch, 1)
+                change_by_hops.append(float((changed_state - graph_state).norm()))
+        change_by_seed_and_hops.append(change_by_hops)
+    change_by_seed_and_hops = np.array(change_by_seed_and_hops)
+    # measured over these 20 seeds: at least 3.2e-2 at one hop and 3.9e-3 at two hops
+    assert (change_by_seed_and_hops[:, 0] > 1e-2).all() and (change_by_seed_and_hops[:, 1] > 1e-3).all()
+    # One encoder can have a hop where the change grows (4 of the seeds 0 to 199 have one); the median over
+    # these 20 encoders shrinks at every hop, by a factor between 0.12 and 0.21.
+    median_change_by_hops = np.median(change_by_seed_and_hops, axis=0)
+    assert all(
+        nearer > farther for nearer, farther in zip(median_change_by_hops, median_change_by_hops[1:])
+    ), median_change_by_hops
+
+
+def test_asynchronous_encoding_does_not_depend_on_how_the_nodes_are_numbered():
+    torch.manual_seed(1)
+    encoding = AsynchronousDAGEncoding(input_dim=3, hidden_dim=6)
+    edge_index = torch.tensor([[0, 1, 2, 0, 3], [2, 2, 3, 3, 4]])
+    node_features = torch.randn(5, 3)
+    batch = torch.zeros(5, dtype=torch.long)
+    new_position = torch.tensor([3, 0, 4, 1, 2])  # node i moves to position new_position[i]
+    renumbered_features = torch.empty_like(node_features)
+    renumbered_features[new_position] = node_features
+    graph_state = encoding(node_features, edge_index, batch, 1)
+    renumbered_state = encoding(renumbered_features, new_position[edge_index], batch, 1)
+    assert torch.allclose(graph_state, renumbered_state, atol=1e-6)
+
+
+def test_asynchronous_encoding_of_a_batch_equals_the_graphs_one_by_one():
+    torch.manual_seed(2)
+    encoding = AsynchronousDAGEncoding(input_dim=3, hidden_dim=6)
+    first_edges = torch.tensor([[0, 1], [2, 2]])  # two nodes feed a third
+    second_edges = torch.tensor([[0, 0], [1, 2]])  # one node feeds two nodes without successors
+    first_features, second_features = torch.randn(3, 3), torch.randn(4, 3)  # the second graph has a lone node
+    one_by_one = torch.cat(
+        [
+            encoding(first_features, first_edges, torch.zeros(3, dtype=torch.long), 1),
+            encoding(second_features, second_edges, torch.zeros(4, dtype=torch.long), 1),
+        ]
+    )
+    together = encoding(
+        torch.cat([first_features, second_features]),
+        torch.cat([first_edges, second_edges + 3], dim=1),
+        torch.tensor([0, 0, 0, 1, 1, 1, 1]),
+        3,
+    )
+    assert torch.allclose(together[:2], one_by_one, atol=1e-6)
+    # the third graph has no node: its state is the ending node's state without any message
+    without_nodes = encoding(
+        torch.empty(0, 3), torch.empty((2, 0), dtype=torch.long), torch.empty(0, dtype=torch.long), 1
+    )
+    assert torch.allclose(together[2:], without_nodes, atol=1e-6)
+
+
+def _graph_encoder(message_passing):
+    vocab = SharedAttributeVocab([], embedding_dim=4)
+    attribute_encoder = NodeAttributeDeepSetEncoder(vocab, encoder_hdim=6, aggregator_hdim=6, out_dim=5)
+    return GraphEncoder(3, attribute_encoder, latent_dim=4, hidden_dims=[7, 7], message_passing=message_passing)
+
+
+def _two_chains_that_differ_in_the_types_of_some_nodes(node_count, differing_nodes):
+    """Two chains of ``node_count`` nodes as one batch; the types of the nodes ``differing_nodes`` of the
+    second chain differ."""
+    node_types = torch.zeros(2 * node_count, dtype=torch.long)
+    for node in differing_nodes:
+        node_types[node_count + node] = 1
+    edges = _chain_edges(node_count)
+    edge_index = torch.cat([edges, edges + node_count], dim=1)
+    batch = torch.arange(2).repeat_interleave(node_count)
+    node_attributes = [{} for _ in range(2 * node_count)]
+    return node_types, edge_index, node_attributes, batch
+
+
+@pytest.mark.parametrize("message_passing", search_space_compression.MESSAGE_PASSING_SCHEMES)
+def test_graph_encoder_gives_one_latent_per_graph(message_passing):
+    torch.manual_seed(3)
+    encoder = _graph_encoder(message_passing)
+    # The chains differ in their first node and in their last node, which is next to the ending node of the
+    # asynchronous scheme. With the last node alone, the attention scheme gave the two chains equal latents
+    # at 2 of the seeds 0 to 199.
+    graphs = _two_chains_that_differ_in_the_types_of_some_nodes(6, differing_nodes=(0, 5))
+    latent_mean, latent_log_variance = encoder(*graphs, num_graphs=2)
+    assert latent_mean.shape == (2, 4) and latent_log_variance.shape == (2, 4)
+    # over the seeds 0 to 19 the largest difference was at least 6e-3 for either scheme (3.2e-2 with
+    # attention, 6.6e-3 asynchronous), and over the seeds 0 to 199 at least 1.4e-3
+    assert float((latent_mean[0] - latent_mean[1]).detach().abs().max()) > 1e-3
+    latent_mean.sum().backward()
+    layers_of_the_scheme = encoder.asynchronous_encoding if message_passing == "asynchronous" else encoder.convs
+    parameters = list(layers_of_the_scheme.parameters())
+    assert parameters
+    assert all(parameter.grad is not None and float(parameter.grad.abs().sum()) > 0 for parameter in parameters)
+
+
+def test_graph_encoder_refuses_an_unknown_message_passing_scheme():
+    with pytest.raises(ValueError, match="message_passing"):
+        _graph_encoder("synchronous")
+
+
+def test_asynchronous_graph_encoder_takes_the_inputs_that_the_attention_encoder_takes():
+    torch.manual_seed(6)
+    encoder = _graph_encoder("asynchronous")
+    node_types = torch.tensor([0, 1, 2, 1])
+    node_attributes = [{} for _ in range(4)]
+    with torch.no_grad():
+        with_batch, _ = encoder(node_types, _chain_edges(4), node_attributes, torch.zeros(4, dtype=torch.long))
+        without_batch, _ = encoder(node_types, _chain_edges(4), node_attributes, None)  # one graph
+        assert torch.allclose(with_batch, without_batch)
+        no_edges, _ = encoder(node_types, torch.empty((2, 0), dtype=torch.long), node_attributes, None)
+        no_edges_in_one_dimension, _ = encoder(node_types, torch.empty(0, dtype=torch.long), node_attributes, None)
+        assert torch.allclose(no_edges, no_edges_in_one_dimension)
+        assert not torch.allclose(no_edges, with_batch)
+
+
+def test_asynchronous_graph_encoder_refuses_cycles_and_fewer_graphs_than_the_batch_holds():
+    encoder = _graph_encoder("asynchronous")
+    node_types = torch.zeros(3, dtype=torch.long)
+    node_attributes = [{} for _ in range(3)]
+    one_graph = torch.zeros(3, dtype=torch.long)
+    for cyclic_edges in ([[1], [1]], [[1, 2], [2, 1]]):  # a self-loop, and a cycle through two nodes
+        with pytest.raises(ValueError, match="acyclic"):
+            encoder(node_types, torch.tensor(cyclic_edges), node_attributes, one_graph)
+    with pytest.raises(ValueError, match="num_graphs"):
+        encoder(node_types, torch.empty((2, 0), dtype=torch.long), node_attributes, torch.tensor([0, 1, 1]), 1)
+
+
+@pytest.mark.parametrize(
+    "edges",
+    [
+        torch.tensor([[0, 1], [1, 2], [2, 3]]),  # one row per edge
+        torch.tensor([[0, 1, 2], [1, 2, 3], [0, 0, 0]]),  # a third row
+        torch.tensor([0, 1, 1, 2, 2, 3]),  # one dimension
+    ],
+    ids=["one_row_per_edge", "three_rows", "flat"],
+)
+def test_asynchronous_graph_encoder_refuses_an_edge_index_that_is_not_two_rows(edges):
+    # the attention layers raise on these layouts too; the asynchronous scheme would otherwise read edges
+    # that the graph does not have
+    encoder = _graph_encoder("asynchronous")
+    with pytest.raises(ValueError, match="shape"):
+        encoder(torch.tensor([0, 1, 2, 1]), edges, [{} for _ in range(4)], None)
+
+
+def test_asynchronous_graph_encoder_has_as_many_units_as_the_last_entry_of_hidden_dims():
+    vocab = SharedAttributeVocab([], embedding_dim=4)
+    attribute_encoder = NodeAttributeDeepSetEncoder(vocab, encoder_hdim=6, aggregator_hdim=6, out_dim=5)
+    encoder = GraphEncoder(3, attribute_encoder, latent_dim=4, hidden_dims=[9, 7], message_passing="asynchronous")
+    assert encoder.asynchronous_encoding.hidden_dim == 7
+    assert encoder.lin_mu.in_features == 7 and encoder.lin_logvar.in_features == 7
+
+
+def test_asynchronous_graph_encoder_gives_a_graph_without_nodes_the_state_of_the_ending_node_alone():
+    torch.manual_seed(0)
+    encoder = _graph_encoder("asynchronous")
+    with torch.no_grad():
+        encoder.asynchronous_encoding.ending_node_features.normal_()
+        # num_graphs counts one graph more than the batch holds nodes of
+        latent_mean, _ = encoder(
+            torch.tensor([0, 1, 2]), _chain_edges(3), [{} for _ in range(3)], torch.zeros(3, dtype=torch.long), 2
+        )
+        encoding = encoder.asynchronous_encoding
+        state_of_the_ending_node_alone = encoding.update(
+            encoding.ending_node_features.unsqueeze(0), torch.zeros(1, encoding.hidden_dim)
+        )
+        assert torch.allclose(latent_mean[1:], encoder.lin_mu(state_of_the_ending_node_alone), atol=1e-6)
+        assert not torch.allclose(latent_mean[1:], encoder.lin_mu(torch.zeros(1, encoding.hidden_dim)), atol=1e-3)
+
+
+def test_graph_encoder_reads_graphs_with_attention_unless_told_otherwise():
+    vocab = SharedAttributeVocab([], embedding_dim=4)
+    attribute_encoder = NodeAttributeDeepSetEncoder(vocab, encoder_hdim=6, aggregator_hdim=6, out_dim=5)
+    encoder = GraphEncoder(3, attribute_encoder, latent_dim=4, hidden_dims=[7])
+    assert encoder.message_passing == "attention" and len(encoder.convs) == 1
+
+
+def test_the_mean_over_nodes_shrinks_a_difference_in_one_node_as_the_graphs_grow():
+    """With attention layers and a mean over nodes, two graphs that differ in one node move together as
+    the graphs grow: the node and the few nodes that read it are averaged with ever more equal nodes."""
+    torch.manual_seed(4)
+    attention_encoder = _graph_encoder("attention")
+    with torch.no_grad():
+        distances = []
+        for node_count in (4, 40):
+            graphs = _two_chains_that_differ_in_the_types_of_some_nodes(node_count, differing_nodes=(0,))
+            latent_mean, _ = attention_encoder(*graphs, num_graphs=2)
+            distances.append(float((latent_mean[0] - latent_mean[1]).norm()))
+    assert distances[1] < 0.2 * distances[0]

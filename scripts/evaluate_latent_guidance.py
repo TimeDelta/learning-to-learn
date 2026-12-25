@@ -28,20 +28,37 @@ Run from the repository root:
 decoding returns them.
 
     python scripts/evaluate_latent_guidance.py --memorize 3 --epochs 400 --output-dir artifacts/memorization
+
+The encoder is ``--message-passing asynchronous`` by default; population.GuidedPopulation uses "attention", so
+pass ``--message-passing attention`` for the encoder that the search uses.
+
+``--random-seed`` sets the problems and the rules, ``--training-seed`` (default: the random seed) the VAE's
+initial weights, batch order and noise, and the draws after training: the noise of the proposals and the
+one-mutation children of the mutation baseline, which thus changes with the training seed. The decoder starts
+from the same weights whatever the encoder. Runs that share the random seed train on the same rules and can be
+compared rule by rule (the ``..._by_rule`` lists of the summary).
+
+Before any work the script writes run_start.json to the output directory: the arguments, the start time, the
+git commit and a SHA-256 of ``git diff HEAD`` (tracked files only; see git_state). After each stage it writes
+partial_summary.json or partial_memorization.json. Every summary repeats the start time and the git state,
+so that the files of an earlier run into the same directory can be told apart.
 """
 
 from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
 import json
 import logging
 import math
 import os
 import random
+import subprocess
 import sys
 import time
 import warnings
+from datetime import datetime, timezone
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import neat
@@ -67,6 +84,8 @@ from evolve_update_rules import (  # noqa: E402
 )
 from search_space_compression import (  # noqa: E402
     EDGE_DECODERS,
+    MESSAGE_PASSING_SCHEMES,
+    PIN_ROLE_ORDER,
     FitnessPredictor,
     GraphDecoder,
     GraphEncoder,
@@ -90,7 +109,7 @@ from update_rule_graph import (  # noqa: E402
     required_node_keys,
     rule_complexity,
 )
-from update_rule_problems import PROBLEM_FAMILIES  # noqa: E402
+from update_rule_problems import FAMILY_SEED_OFFSETS, PROBLEM_FAMILIES  # noqa: E402
 from update_rule_vae_bridge import (  # noqa: E402
     COMPUTING_ATTRIBUTE_NAMES,
     SMALLEST_NODE_COUNT,
@@ -112,6 +131,145 @@ METRIC_BY_OBJECTIVE = {"final_validation": FinalValidationLoss, "training_area":
 LARGEST_RECONSTRUCTION_SAMPLE = 100
 RIDGE_SPLIT_COUNT = 20
 BOOTSTRAP_RESAMPLES = 2000
+# Uses of --training-seed, each with a seed of its own derived from it (see derived_seed): the decoder's
+# initial weights, and the batch order and noise of the training.
+DECODER_SEED_PURPOSE = 1
+TRAINING_SEED_PURPOSE = 2
+LARGEST_SEED = 2**32 - 1  # numpy's generator takes seeds from 0 to this
+
+
+def seed_every_generator(seed: int) -> None:
+    """Seed the generators of random, numpy and torch with ``seed``."""
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+
+
+def derived_seed(training_seed: int, purpose: int) -> int:
+    """The seed of one use (``purpose``) of ``training_seed``."""
+    return int(np.random.SeedSequence([training_seed, purpose]).generate_state(1)[0])
+
+
+def largest_random_seed(task_families: Sequence[str]) -> int:
+    """The largest --random-seed whose problem seeds numpy's generator takes (at most LARGEST_SEED).
+
+    A problem suite adds META_TRAIN_SEED_BASE or SELECTION_SEED_BASE to the random seed, and each family its
+    entry of FAMILY_SEED_OFFSETS.
+    """
+    largest_family_offset = max(FAMILY_SEED_OFFSETS[family] for family in task_families)
+    return LARGEST_SEED - max(META_TRAIN_SEED_BASE, SELECTION_SEED_BASE) - largest_family_offset
+
+
+def run_seeds(args) -> Dict[str, int]:
+    """--random-seed (problems and rules), --training-seed and the seeds derived from it."""
+    return {
+        "random_seed": args.random_seed,
+        "training_seed": args.training_seed,
+        "decoder_seed": derived_seed(args.training_seed, DECODER_SEED_PURPOSE),
+        "seed_of_the_training_run": derived_seed(args.training_seed, TRAINING_SEED_PURPOSE),
+    }
+
+
+# ``git diff HEAD`` with the options fixed that these git settings of the user would otherwise set (path
+# prefixes, colour, external diff tools, text conversion, abbreviated object names, diff algorithm and heuristic,
+# context lines, renames, file order, relative paths, quoting of file names, blank context lines), so that these
+# settings do not change the SHA-256. Other settings can, a clean filter in the user's git attributes for one.
+# diff.autoRefreshIndex=false keeps git diff from rewriting the index of the checkout. A changed binary file
+# shows as one line with the full object names of its two versions, which identify its content; a binary patch
+# (--binary) is not taken, as its bytes depend on core.compression.
+GIT_DIFF_ARGUMENTS = tuple(
+    (
+        "-c diff.autoRefreshIndex=false -c diff.suppressBlankEmpty=false -c core.quotePath=true diff --no-ext-diff"
+        " --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ --full-index --diff-algorithm=myers"
+        " --no-renames --unified=3 --inter-hunk-context=0 --indent-heuristic --no-relative -O/dev/null HEAD"
+    ).split()
+)
+# Environment variables that change the output of git diff whatever its options.
+GIT_DIFF_ENVIRONMENT_VARIABLES = ("GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF")
+
+
+def git_state(repository_directory: Optional[str] = None) -> Dict[str, Optional[str]]:
+    """Commit of the repository and SHA-256 of ``git diff HEAD``; None where git cannot tell or the tree is clean.
+
+    The diff holds the staged and unstaged changes of the tracked files; untracked files are not covered. It
+    is taken with GIT_DIFF_ARGUMENTS, so that the git settings it lists do not change the hash. Both values are
+    None unless ``repository_directory`` (default: the repository of this script) is the top level of a git
+    checkout; an untracked copy inside another repository would otherwise record that repository's commit.
+    """
+    if repository_directory is None:
+        repository_directory = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    environment = {name: value for name, value in os.environ.items() if name not in GIT_DIFF_ENVIRONMENT_VARIABLES}
+
+    def git_output(*arguments: str) -> Optional[bytes]:
+        try:
+            completed = subprocess.run(
+                ["git", *arguments],
+                cwd=repository_directory,
+                env=environment,
+                capture_output=True,
+                timeout=60,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return completed.stdout if completed.returncode == 0 else None
+
+    top_level = git_output("rev-parse", "--show-toplevel")
+    if top_level is None or os.path.realpath(os.fsdecode(top_level.strip())) != os.path.realpath(repository_directory):
+        return {"git_commit": None, "git_diff_sha256": None}
+    commit = git_output("rev-parse", "HEAD")
+    difference = git_output(*GIT_DIFF_ARGUMENTS)
+    return {
+        "git_commit": commit.decode().strip() if commit else None,
+        "git_diff_sha256": hashlib.sha256(difference).hexdigest() if difference else None,
+    }
+
+
+def write_json(path: str, content: Dict) -> None:
+    """Write ``content`` to ``path`` as JSON through a temporary file that then replaces ``path``, so that a
+    write that is interrupted leaves the file as it was."""
+    temporary_path = path + ".tmp"
+    try:
+        with open(temporary_path, "w") as json_file:
+            json.dump(content, json_file, indent=2, default=str)
+            json_file.flush()
+            os.fsync(json_file.fileno())
+        os.replace(temporary_path, path)
+    finally:
+        if os.path.exists(temporary_path):
+            os.remove(temporary_path)
+
+
+def write_partial_summary(args, summary_file_name: str, summary: Dict) -> None:
+    """Write what a run has measured so far, next to where its summary will be."""
+    write_json(os.path.join(args.output_dir, "partial_" + summary_file_name), summary)
+
+
+def run_start_record() -> Dict[str, Optional[str]]:
+    """The start time of a run (UTC) and the git state of its code (see git_state)."""
+    return {"start_time": datetime.now(timezone.utc).isoformat(), **git_state()}
+
+
+@torch.no_grad()
+def register_the_value_literals_of_training(model, graphs: Sequence) -> None:
+    """Register, as value literals of the attribute vocabulary, every string that training can meet.
+
+    The trainer's reconstruction loss reads string values through the attribute encoder: those of the
+    training graphs and the pin roles that the decoder writes into decoded graphs. The vocabulary registers a
+    string on first use and draws its embedding row from torch's generator, so during training these draws
+    would come when a model first predicts a node type right, and two models would then see different batch
+    orders and noise after the same seed. Registered here, before training is seeded, they draw nothing then.
+    """
+    strings = set(PIN_ROLE_ORDER)
+    for graph in graphs:
+        for attributes in graph.node_attributes:
+            strings.update(value for value in (attributes or {}).values() if isinstance(value, str))
+    for string in sorted(strings):
+        model.attr_encoder.get_value_tensor(string)
+
+
+def encoder_description(model, args) -> Dict:
+    return {"message_passing": model.graph_encoder.message_passing, "hidden_dimension": args.encoder_hidden_dimension}
 
 
 def standardized_objective(score: RuleScore, selection_objective: str, standardization: FamilyStandardization) -> float:
@@ -172,8 +330,15 @@ def build_vae(
     gdn_layers: int = 2,
     edge_decoder: str = "pairwise",
     feed_node_types: bool = True,
+    message_passing: str = "asynchronous",
+    encoder_hidden_dimension: int = 32,
+    decoder_seed: Optional[int] = None,
 ):
-    """Build the VAE with the layer sizes population.GuidedPopulation uses."""
+    """Build the VAE; apart from the options, with the layer sizes population.GuidedPopulation uses.
+
+    With ``decoder_seed``, torch's generator is seeded with it right before the decoder is built, so that
+    VAEs with different encoders start from the same decoder.
+    """
     register_update_rule_vocabulary()
     attribute_names = sorted(set(WEIGHT_ATTRIBUTE_NAMES) | set(COMPUTING_ATTRIBUTE_NAMES))
     shared_attribute_vocabulary = SharedAttributeVocab([], 50)
@@ -184,7 +349,15 @@ def build_vae(
         shared_attribute_vocabulary, encoder_hdim=10, aggregator_hdim=20, out_dim=20, max_value_dim=4
     )
     node_type_count = len(genes.NODE_TYPE_OPTIONS)
-    graph_encoder = GraphEncoder(node_type_count, attribute_encoder, latent_dim=latent_dimension, hidden_dims=[32, 32])
+    graph_encoder = GraphEncoder(
+        node_type_count,
+        attribute_encoder,
+        latent_dim=latent_dimension,
+        hidden_dims=[encoder_hidden_dimension, encoder_hidden_dimension],
+        message_passing=message_passing,
+    )
+    if decoder_seed is not None:
+        torch.manual_seed(decoder_seed)
     # Output pins are nodes of their own type (see update_rule_vae_bridge), so the decoder is told about the
     # input pins only; its own output-pin rule would put the outputs before the hidden nodes.
     decoder = GraphDecoder(
@@ -207,6 +380,22 @@ def build_vae(
     optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
     trainer = OnlineTrainer(model, optimizer, metric_keys=list(OBJECTIVES))
     return model, trainer
+
+
+def geometric_learning_rate_decay(first_learning_rate: float, last_fraction: float, epochs: int):
+    """Learning rate by epoch: from ``first_learning_rate`` down to ``last_fraction`` of it in the last epoch.
+
+    With ``epochs`` 1 the single epoch runs at the first rate.
+    """
+    if not 0.0 < last_fraction <= 1.0:
+        raise ValueError("the last learning rate must be a fraction of the first in (0, 1]")
+    last_epoch_index = max(1, int(epochs) - 1)
+
+    def learning_rate_of_epoch(epochs_trained_so_far: int) -> float:
+        progress = min(1.0, max(0.0, epochs_trained_so_far / last_epoch_index))
+        return first_learning_rate * last_fraction**progress
+
+    return learning_rate_of_epoch
 
 
 def train_vae(trainer, rule_count: int, epochs: int, batch_size: int, kl_weight: float, prune: bool) -> int:
@@ -245,10 +434,14 @@ def teacher_forced_summary(model, rules: Sequence) -> Dict:
 
     ``rules_with_every_structure_decision_right`` counts the rules whose stop, node type and edge decisions
     are all right; thresholded decoding returns the nodes and edges of exactly those rules.
+    ``every_structure_decision_right_by_rule`` holds that outcome for each rule, in the order of ``rules``,
+    whose genome keys ``rule_keys`` lists, so that two models can be compared rule by rule.
+    ``attribute_values_by_name`` splits the attribute values by attribute name (see attribute_value_summary).
     """
     latents = encode_rules(model, rules)
     total_counts: Dict[str, float] = {}
-    rules_with_every_structure_decision_right = 0
+    value_counts_by_name: Dict[str, Dict[str, float]] = {}
+    every_structure_decision_right_by_rule: List[bool] = []
     model.decoder.train()  # the decoder reads its targets in training mode only
     try:
         for genome, latent in zip(rules, latents):
@@ -271,7 +464,11 @@ def teacher_forced_summary(model, rules: Sequence) -> Dict:
             for key, value in counts.items():
                 if isinstance(value, (int, float)):
                     total_counts[key] = total_counts.get(key, 0.0) + float(value)
-            rules_with_every_structure_decision_right += int(
+            for attribute_name, counts_of_name in counts.get("attr_values_by_name", {}).items():
+                totals_of_name = value_counts_by_name.setdefault(attribute_name, {})
+                for count_name, count in counts_of_name.items():
+                    totals_of_name[count_name] = totals_of_name.get(count_name, 0) + count
+            every_structure_decision_right_by_rule.append(
                 counts.get("stop_correct", 0) == counts.get("node_tokens", -1)
                 and counts.get("node_type_correct", 0) == counts.get("node_type_tokens", -1)
                 and counts.get("edge_correct", 0) == counts.get("edge_tokens", -1)
@@ -280,10 +477,33 @@ def teacher_forced_summary(model, rules: Sequence) -> Dict:
         model.decoder.eval()
     summary: Dict = {
         "rules": len(rules),
-        "rules_with_every_structure_decision_right": rules_with_every_structure_decision_right,
+        "rules_with_every_structure_decision_right": sum(every_structure_decision_right_by_rule),
     }
     for name, rate in teacher_forced_decision_rates(total_counts).items():
         summary[name] = None if math.isnan(rate) else rate
+    summary["rule_keys"] = [genome.key for genome in rules]
+    summary["every_structure_decision_right_by_rule"] = every_structure_decision_right_by_rule
+    summary["attribute_values_by_name"] = attribute_value_summary(
+        value_counts_by_name, model.decoder.attr_value_tolerance
+    )
+    return summary
+
+
+def attribute_value_summary(value_counts_by_name: Dict[str, Dict[str, float]], tolerance: float) -> Dict:
+    """For each attribute name: the teacher-forced values scored, the share of them within ``tolerance`` of
+    their targets, their mean absolute error, and the target values not scored because the decoded node type
+    differed from the target type (the decoder then decodes no attribute of that node)."""
+    summary = {}
+    for attribute_name in sorted(value_counts_by_name):
+        counts = value_counts_by_name[attribute_name]
+        values_scored = int(counts.get("scored", 0))
+        summary[attribute_name] = {
+            "values_scored": values_scored,
+            "share_within_tolerance": counts.get("close", 0) / values_scored if values_scored else None,
+            "mean_absolute_error": counts.get("abs_error", 0.0) / values_scored if values_scored else None,
+            "values_not_scored_for_type_mismatch": int(counts.get("not_scored_for_type_mismatch", 0)),
+            "tolerance": tolerance,
+        }
     return summary
 
 
@@ -340,20 +560,27 @@ def reconstruction_summary(
     selection_objective: str,
     standardization: FamilyStandardization,
 ) -> Dict:
-    """Compare rules with what was decoded from their own latent means."""
+    """Compare rules with what was decoded from their own latent means.
+
+    ``same_structure_by_rule`` tells for each rule, in the order of ``originals`` (genome keys in
+    ``rule_keys``), whether it was decoded with the same structure; an unreadable graph counts as not.
+    """
     original_scores = evaluator.score_many(list(originals))
     decoded_scores = _score_readable(decoded, evaluator)
     readable = same_structure = same_structure_without_repairs = same_constants = 0
     decoded_valid = original_valid = 0
     value_differences = []
+    same_structure_by_rule = []
     for original, genome, repairs, original_score, decoded_score in zip(
         originals, decoded, repair_counts, original_scores, decoded_scores
     ):
         original_valid += int(original_score.valid)
         if genome is None:
+            same_structure_by_rule.append(False)
             continue
         readable += 1
         has_same_structure = structure_form(genome) == structure_form(original)
+        same_structure_by_rule.append(has_same_structure)
         same_structure += int(has_same_structure)
         same_structure_without_repairs += int(has_same_structure and repairs == 0)
         same_constants += int(canonical_form(genome, 1) == canonical_form(original, 1))
@@ -378,6 +605,8 @@ def reconstruction_summary(
         "median_absolute_difference_of_the_objective": (
             float(np.median(value_differences)) if value_differences else None
         ),
+        "rule_keys": [genome.key for genome in originals],
+        "same_structure_by_rule": same_structure_by_rule,
     }
 
 
@@ -564,24 +793,55 @@ def node_budget(rules: Sequence) -> int:
     return 2 * max(int(genome_to_graph_data(genome).node_types.numel()) for genome in rules)
 
 
-def run_memorization_check(args, config) -> Dict:
-    """Train on the first ``args.memorize`` seed rules alone and report whether decoding returns them."""
+MEMORIZATION_FILE_NAME = "memorization.json"
+SUMMARY_FILE_NAME = "summary.json"
+RUN_START_FILE_NAME = "run_start.json"
+
+
+def run_memorization_check(args, config, run_start: Dict) -> Dict:
+    """Train on the first ``args.memorize`` seed rules alone and report whether decoding returns them.
+
+    ``run_start`` (see run_start_record) is repeated in the summary.
+    """
     seed_genomes = build_seed_genomes(config.genome_config)
     names = list(SEED_RULES)[: args.memorize]
     rules = [seed_genomes[name] for name in names]
     problems = make_problem_suite(args.task_families, args.meta_train_tasks, META_TRAIN_SEED_BASE + args.random_seed)
+    seeds = run_seeds(args)
     with RuleEvaluator(problems, args.steps, args.workers) as evaluator:
         standardization = tune_seeds(config.genome_config, evaluator, args.selection_objective).standardization
         scores = evaluator.score_many(rules)
+        seed_every_generator(args.training_seed)
         model, trainer = build_vae(
-            args.latent_dimension, args.learning_rate, args.gdn_layers, args.edge_decoder, args.feed_node_types
+            args.latent_dimension,
+            args.learning_rate,
+            args.gdn_layers,
+            args.edge_decoder,
+            args.feed_node_types,
+            args.message_passing,
+            args.encoder_hidden_dimension,
+            decoder_seed=seeds["decoder_seed"],
         )
+        trainer.learning_rate_schedule = geometric_learning_rate_decay(
+            args.learning_rate, args.last_learning_rate_fraction, args.epochs
+        )
+        training_graphs = [genome_to_graph_data(genome) for genome in rules]
         trainer.add_data(
-            [genome_to_graph_data(genome) for genome in rules],
+            training_graphs,
             [fitness_dictionary(genome, score, standardization) for genome, score in zip(rules, scores)],
             invalid_flags=[not score.valid for score in scores],
         )
+        register_the_value_literals_of_training(model, training_graphs)
         history, epochs_done, optimizer_steps = [], 0, 0
+        summary: Dict = {
+            "arguments": vars(args),
+            "run_start": run_start,
+            "seeds": seeds,
+            "encoder": encoder_description(model, args),
+            "rules": names,
+            "history": history,
+        }
+        seed_every_generator(seeds["seed_of_the_training_run"])
         training_start = time.perf_counter()
         while epochs_done < args.epochs:
             epochs_now = min(args.check_every, args.epochs - epochs_done)
@@ -597,6 +857,7 @@ def run_memorization_check(args, config) -> Dict:
             }
             history.append(entry)
             logger.info("memorization: %s", entry)
+            write_partial_summary(args, MEMORIZATION_FILE_NAME, summary)
             values_are_close = (entry["attribute_value_close"] or 0.0) >= 1.0
             if entry["rules_with_every_structure_decision_right"] == len(rules) and values_are_close:
                 break
@@ -611,29 +872,31 @@ def run_memorization_check(args, config) -> Dict:
         reconstruction = reconstruction_summary(
             rules, decoded, repair_counts, evaluator, args.selection_objective, standardization
         )
-    summary = {
-        "arguments": vars(args),
-        "rules": names,
-        "optimizer_steps": optimizer_steps,
-        "seconds_training_the_vae": time.perf_counter() - training_start,
-        "history": history,
-        "reconstruction": reconstruction,
-        "rules_with_the_same_structure_after_decoding": [
-            name
-            for name, original, genome in zip(names, rules, decoded)
-            if genome is not None and structure_form(genome) == structure_form(original)
-        ],
-        "latent_separation": latent_separation(latents, names),
-        "decoded_rules": {
-            name: None if genome is None else describe_update_rule(genome) for name, genome in zip(names, decoded)
-        },
-        "every_rule_came_back_without_repairs": reconstruction["same_structure_without_repairs"] == len(rules),
-    }
+    summary.update(
+        {
+            "optimizer_steps": optimizer_steps,
+            "seconds_training_the_vae": time.perf_counter() - training_start,
+            "reconstruction": reconstruction,
+            "rules_with_the_same_structure_after_decoding": [
+                name
+                for name, original, genome in zip(names, rules, decoded)
+                if genome is not None and structure_form(genome) == structure_form(original)
+            ],
+            "latent_separation": latent_separation(latents, names),
+            "decoded_rules": {
+                name: None if genome is None else describe_update_rule(genome) for name, genome in zip(names, decoded)
+            },
+            "every_rule_came_back_without_repairs": reconstruction["same_structure_without_repairs"] == len(rules),
+        }
+    )
     return summary
 
 
-def run_evaluation(args, config) -> Dict:
-    """Score rules, train the VAE on 80% of them and measure training, reconstruction, prediction and proposals."""
+def run_evaluation(args, config, run_start: Dict) -> Dict:
+    """Score rules, train the VAE on 80% of them and measure training, reconstruction, prediction and proposals.
+
+    ``run_start`` (see run_start_record) is repeated in the summary.
+    """
     objective = args.selection_objective
     scoring_problems = make_problem_suite(
         args.task_families, args.meta_train_tasks, META_TRAIN_SEED_BASE + args.random_seed
@@ -665,15 +928,38 @@ def run_evaluation(args, config) -> Dict:
         test_scores = [scores[index] for index in test_indices]
         train_values = [values[index] for index in train_indices]
         test_values = [values[index] for index in test_indices]
+        seeds = run_seeds(args)
+        summary: Dict = {
+            "arguments": vars(args),
+            "run_start": run_start,
+            "seeds": seeds,
+            "rules": {"total": len(rules), "valid": valid_count, "train": len(train_rules), "test": len(test_rules)},
+            "seconds": {"scoring_all_rules": scoring_seconds},
+        }
+        write_partial_summary(args, SUMMARY_FILE_NAME, summary)
 
+        seed_every_generator(args.training_seed)
         model, trainer = build_vae(
-            args.latent_dimension, args.learning_rate, args.gdn_layers, args.edge_decoder, args.feed_node_types
+            args.latent_dimension,
+            args.learning_rate,
+            args.gdn_layers,
+            args.edge_decoder,
+            args.feed_node_types,
+            args.message_passing,
+            args.encoder_hidden_dimension,
+            decoder_seed=seeds["decoder_seed"],
         )
+        trainer.learning_rate_schedule = geometric_learning_rate_decay(
+            args.learning_rate, args.last_learning_rate_fraction, args.epochs
+        )
+        training_graphs = [genome_to_graph_data(genome) for genome in train_rules]
         trainer.add_data(
-            [genome_to_graph_data(genome) for genome in train_rules],
+            training_graphs,
             [fitness_dictionary(genome, score, standardization) for genome, score in zip(train_rules, train_scores)],
             invalid_flags=[not score.valid for score in train_scores],
         )
+        register_the_value_literals_of_training(model, training_graphs)
+        seed_every_generator(seeds["seed_of_the_training_run"])
         training_start = time.perf_counter()
         optimizer_steps = train_vae(
             trainer, len(train_rules), args.epochs, args.batch_size, args.kl_weight, args.prune_latent_dimensions
@@ -687,6 +973,12 @@ def run_evaluation(args, config) -> Dict:
             training_seconds,
             final_loss_terms,
         )
+        summary["encoder"] = encoder_description(model, args)
+        summary["optimizer_steps"] = optimizer_steps
+        summary["seconds"]["training_the_vae"] = training_seconds
+        summary["active_latent_dimensions"] = int(model.graph_latent_mask.sum().item())
+        summary["final_loss_terms"] = final_loss_terms
+        write_partial_summary(args, SUMMARY_FILE_NAME, summary)
 
         # 1. Training
         reconstruction_train_rules = train_rules[:LARGEST_RECONSTRUCTION_SAMPLE]
@@ -695,6 +987,8 @@ def run_evaluation(args, config) -> Dict:
             "test": teacher_forced_summary(model, test_rules),
         }
         logger.info("teacher-forced decisions: %s", teacher_forced)
+        summary["teacher_forced_decisions"] = teacher_forced
+        write_partial_summary(args, SUMMARY_FILE_NAME, summary)
 
         # 2. Reconstruction
         train_latents = encode_rules(model, train_rules)
@@ -712,6 +1006,15 @@ def run_evaluation(args, config) -> Dict:
                 split_rules, decoded, repair_counts, evaluator, objective, standardization
             )
         logger.info("reconstruction: %s", reconstruction)
+        summary["reconstruction"] = reconstruction
+        summary["latent_separation_of_training_rules"] = {
+            name: value
+            for name, value in latent_separation(
+                train_latents, [f"training rule {rule_index}" for rule_index in range(len(train_rules))]
+            ).items()
+            if name != "nearest_rule"
+        }
+        write_partial_summary(args, SUMMARY_FILE_NAME, summary)
 
         # 3. Prediction
         metric_index = trainer.sorted_metrics.index(METRIC_BY_OBJECTIVE[objective])
@@ -741,6 +1044,8 @@ def run_evaluation(args, config) -> Dict:
             },
         }
         logger.info("prediction: %s", prediction)
+        summary["prediction"] = prediction
+        write_partial_summary(args, SUMMARY_FILE_NAME, summary)
 
         # 4. Proposal
         known_structures = {structure_form(genome) for genome in rules}
@@ -824,25 +1129,8 @@ def run_evaluation(args, config) -> Dict:
                 mutation_parents, mutation_children, comparison_evaluator.score_many(mutation_children)
             )
 
-    return {
-        "arguments": vars(args),
-        "rules": {"total": len(rules), "valid": valid_count, "train": len(train_rules), "test": len(test_rules)},
-        "optimizer_steps": optimizer_steps,
-        "seconds": {"scoring_all_rules": scoring_seconds, "training_the_vae": training_seconds},
-        "active_latent_dimensions": int(model.graph_latent_mask.sum().item()),
-        "final_loss_terms": final_loss_terms,
-        "teacher_forced_decisions": teacher_forced,
-        "reconstruction": reconstruction,
-        "latent_separation_of_training_rules": {
-            name: value
-            for name, value in latent_separation(
-                train_latents, [f"training rule {rule_index}" for rule_index in range(len(train_rules))]
-            ).items()
-            if name != "nearest_rule"
-        },
-        "prediction": prediction,
-        "proposal": proposal,
-    }
+    summary["proposal"] = proposal
+    return summary
 
 
 def main(argv: Optional[Sequence[str]] = None) -> Dict:
@@ -880,6 +1168,19 @@ def main(argv: Optional[Sequence[str]] = None) -> Dict:
         default=True,
         help="Give the decoder's node GRU the type of the node before and the latent (see GraphDecoder).",
     )
+    parser.add_argument(
+        "--message-passing",
+        choices=MESSAGE_PASSING_SCHEMES,
+        default="asynchronous",
+        help='How the encoder reads a graph (see GraphEncoder). population.GuidedPopulation uses "attention".',
+    )
+    parser.add_argument("--encoder-hidden-dimension", type=int, default=32, help="Units of the encoder's layers.")
+    parser.add_argument(
+        "--last-learning-rate-fraction",
+        type=float,
+        default=1.0,
+        help="The learning rate falls geometrically over the epochs to this fraction of --learning-rate.",
+    )
     parser.add_argument("--prune-latent-dimensions", action="store_true", help="Let the trainer remove dimensions.")
     parser.add_argument("--proposals", type=int, default=100)
     parser.add_argument("--parents", type=int, default=20)
@@ -902,21 +1203,45 @@ def main(argv: Optional[Sequence[str]] = None) -> Dict:
     )
     parser.add_argument("--check-every", type=int, default=50, help="With --memorize: epochs between two checks.")
     parser.add_argument("--workers", type=int, default=1, help="Worker processes that score rules.")
-    parser.add_argument("--random-seed", type=int, default=0)
+    parser.add_argument("--random-seed", type=int, default=0, help="Seed of the problems and the rules.")
+    parser.add_argument(
+        "--training-seed",
+        type=int,
+        default=None,
+        help="Seed of the VAE's initial weights, of its training (batch order and noise) and of the draws after"
+        " it (the noise of the proposals and the one-mutation children of the baseline); default: --random-seed."
+        " Runs with the same --random-seed and different training seeds train on the same rules.",
+    )
     parser.add_argument("--output-dir", default="artifacts/latent_guidance")
     args = parser.parse_args(argv)
     if not 0 <= args.memorize <= len(SEED_RULES):
         parser.error(f"--memorize takes a number of seed rules between 0 and {len(SEED_RULES)}")
     if args.batch_size < 1 or args.epochs < 1 or args.check_every < 1:
         parser.error("--batch-size, --epochs and --check-every must be at least 1")
+    if not (math.isfinite(args.learning_rate) and args.learning_rate > 0.0):
+        parser.error("--learning-rate must be a finite number larger than 0")
+    if not 0.0 < args.last_learning_rate_fraction <= 1.0:
+        parser.error("--last-learning-rate-fraction must be larger than 0 and at most 1")
+    if args.encoder_hidden_dimension < 1:
+        parser.error("--encoder-hidden-dimension must be at least 1")
+    if args.training_seed is None:
+        args.training_seed = args.random_seed
+    random_seed_limit = largest_random_seed(args.task_families)
+    if not 0 <= args.random_seed <= random_seed_limit:
+        parser.error(
+            f"--random-seed must be between 0 and {random_seed_limit} with these --task-families, so that the"
+            f" seeds of their problems stay at most {LARGEST_SEED}"
+        )
+    if not 0 <= args.training_seed <= LARGEST_SEED:
+        parser.error(f"--training-seed must be between 0 and {LARGEST_SEED}")
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     warnings.filterwarnings("ignore")
     torch.set_num_threads(1)
-    random.seed(args.random_seed)
-    np.random.seed(args.random_seed)
-    torch.manual_seed(args.random_seed)
+    seed_every_generator(args.random_seed)
     os.makedirs(args.output_dir, exist_ok=True)
+    run_start = run_start_record()
+    write_json(os.path.join(args.output_dir, RUN_START_FILE_NAME), {"arguments": vars(args), **run_start})
 
     config = neat.Config(
         UpdateRuleGenome,
@@ -926,11 +1251,10 @@ def main(argv: Optional[Sequence[str]] = None) -> Dict:
         repository_file(args.config_file),
     )
     if args.memorize:
-        summary, file_name = run_memorization_check(args, config), "memorization.json"
+        summary, file_name = run_memorization_check(args, config, run_start), MEMORIZATION_FILE_NAME
     else:
-        summary, file_name = run_evaluation(args, config), "summary.json"
-    with open(os.path.join(args.output_dir, file_name), "w") as summary_file:
-        json.dump(summary, summary_file, indent=2, default=str)
+        summary, file_name = run_evaluation(args, config, run_start), SUMMARY_FILE_NAME
+    write_json(os.path.join(args.output_dir, file_name), summary)
     print(json.dumps(summary, indent=2, default=str))
     return summary
 
