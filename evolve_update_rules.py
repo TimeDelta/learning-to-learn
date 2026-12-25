@@ -306,7 +306,12 @@ from update_rule_problems import (
     problem_indices_by_family,
     steps_without_sample_reuse,
 )
-from update_rule_statistics import compare_candidate_with_baseline, holm_adjusted_p_values, intersection_union_p_value
+from update_rule_statistics import (
+    LARGEST_SAMPLE_SIZE_FOR_EXACT_DISTRIBUTION,
+    compare_candidate_with_baseline,
+    holm_adjusted_p_values,
+    intersection_union_p_value,
+)
 from utility import repository_file
 
 logger = logging.getLogger(__name__)
@@ -2247,7 +2252,10 @@ def build_argument_parser() -> argparse.ArgumentParser:
         dest="held_out_problems",
         type=int,
         default=40,
-        help="Held-out problems per family.",
+        help=f"Held-out problems per family, at most {LARGEST_SAMPLE_SIZE_FOR_EXACT_DISTRIBUTION}. Every comparison"
+        " on them is an exact signed-rank test, whose time grows about with the cube of this number (about a"
+        " millisecond at 40 and half a minute at 1000, see update_rule_statistics.exact_signed_rank_test), and a"
+        " run makes thousands of them.",
     )
     parser.add_argument(
         "--retuning-problems",
@@ -2321,6 +2329,11 @@ def resolve_arguments(parser: argparse.ArgumentParser, args: argparse.Namespace)
     ):
         if value < smallest:
             parser.error(f"{option_name} must be at least {smallest}, not {value}")
+    if args.held_out_problems > LARGEST_SAMPLE_SIZE_FOR_EXACT_DISTRIBUTION:
+        parser.error(
+            f"--held-out-problems must be at most {LARGEST_SAMPLE_SIZE_FOR_EXACT_DISTRIBUTION}, the largest number of"
+            f" differences for which the exact signed-rank test is computed, not {args.held_out_problems}"
+        )
     args.task_seed = args.random_seed if args.task_seed is None else args.task_seed
     args.search_seed = args.random_seed if args.search_seed is None else args.search_seed
     if not 0 <= args.task_seed <= LARGEST_TASK_SEED:

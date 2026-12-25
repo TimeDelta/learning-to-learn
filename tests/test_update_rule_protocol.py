@@ -850,6 +850,7 @@ def test_the_default_output_directory_differs_for_every_pair_of_seeds():
         (["--meta-training-problems", "0"], "--meta-training-problems"),
         (["--selection-problems", "-1"], "--selection-problems"),
         (["--held-out-problems", "0"], "--held-out-problems"),
+        (["--held-out-problems", "1001"], "--held-out-problems must be at most 1000"),
         (["--retuning-problems", "-1"], "--retuning-problems"),
         (["--generations", "0"], "--generations"),
         (["--selection-candidates", "0"], "--selection-candidates"),
@@ -863,6 +864,13 @@ def test_resolve_arguments_refuses_an_argument_that_breaks_the_protocol(argument
     with pytest.raises(SystemExit):
         _resolved(arguments)
     assert message in capsys.readouterr().err
+
+
+def test_the_largest_number_of_held_out_problems_is_the_largest_sample_of_the_exact_signed_rank_test():
+    assert evolve_update_rules.LARGEST_SAMPLE_SIZE_FOR_EXACT_DISTRIBUTION == 1000
+    assert _resolved(["--held-out-problems", "1000"]).held_out_problems == 1000
+    with pytest.raises(ValueError, match="1001 values"):
+        compare_candidate_with_baseline([0.0] * 1000 + [-1.0], [0.0] * 1001)
 
 
 def test_the_largest_task_seed_keeps_the_meta_training_seeds_below_the_selection_seeds():
