@@ -5,16 +5,25 @@
 - [Existing Literature](#existing-literature)
   - [Neural Architecture Search](#neural-architecture-search)
 - [Proposed Solution](#proposed-solution)
-  - [Multi-Objective Fitness (Pareto Optimization)](#multi-objective-fitness--pareto-optimization-)
+  - [Initial Population](#initial-population)
+  - [Multi-Objective Fitness (Pareto Optimization)](#multi-objective-fitness-pareto-optimization)
   - [Canonicalized Metrics for Surrogate Guidance](#canonicalized-metrics-for-surrogate-guidance)
   - [Handling Invalid Guided Offspring](#handling-invalid-guided-offspring)
-  - [Stabilizing Graph Attribute Decoding](#stabilizing-graph-attribute-decoding)
-  - [Generative Cross-Species Crossover (Graph-VAE)](#generative-cross-species-crossover--graph-vae-)
+  - [Stabilizing Graph Decoding](#stabilizing-graph-decoding)
+  - [Module Freeze Scheduling](#module-freeze-scheduling)
+  - [Latent Decoder Relaxation](#latent-decoder-relaxation)
+  - [Generative Cross-Species Crossover (Graph-VAE)](#generative-cross-species-crossover-graph-vae)
+  - [Other explanations to incorporate](#other-explanations-to-incorporate-todo)
 - [Update-Rule Search](#update-rule-search-added-25-december-2026)
+  - [Why it exists](#why-it-exists)
+  - [What it is](#what-it-is)
+  - [Results on the first benchmark (commit 57d8c65)](#results-on-the-first-benchmark-commit-57d8c65)
+  - [Graph VAE on update-rule graphs](#graph-vae-on-update-rule-graphs)
 - [Experiment Tracking and CLI options](#experiment-tracking-and-cli-options)
+- [Visualizing Final Population Snapshots](#visualizing-final-population-snapshots)
 - [Other Papers that Might be Useful](#other-papers-that-might-be-useful)
-- [Future Ideas](#future-ideas)
-- [Maybe Ideas](#maybe-ideas)
+- [Abbreviations](#abbreviations)
+- [References](#references)
 - [References](#references)
 
 ## Setup and Tests
@@ -170,7 +179,7 @@ Traditional neuroevolution methods like NEAT use crossover within the same "spec
 Those methods struggle to recombine vastly different topologies because the correspondence between parts of two very different networks is ambiguous.
 The approach addresses this by **learning a continuous encoding of network graphs**, allowing any two networks-even of entirely different designs-to **mate** in a meaningful way ([54](#references)).
 
-The implemented module (called *SelfCompressingFitnessRegularizedDAGVAE*, in [`search_space_compression.py`](fsearch_space_compression.py)) acts as a **generative recombination mechanism** or a "cross-species mating system" for networks:
+The implemented module (called *SelfCompressingFitnessRegularizedDAGVAE*, in [`search_space_compression.py`](search_space_compression.py)) acts as a **generative recombination mechanism** or a "cross-species mating system" for networks:
 
 * **Graph Encoding and Decoding:**
 The VAE is trained to take arbitrary computation graphs and encode them into a continuous latent vector space. It can then decode a latent vector back into a network graph.
@@ -203,7 +212,7 @@ Importantly, the evolutionary algorithm **combines** this Graph-VAE crossover wi
 In practice, this means there are two crossover pathways: (1) standard crossover between similar individuals (preserving fine-tuned structures within a species), and (2) occasional **graph-VAE generated offspring** that mix across species.
 This balance ensures both **exploitation and exploration**: the population can refine known good solutions while still injecting radically new variations.
 
-### Other explanations to incoporate (!!TODO)
+### Other explanations to incorporate (!!TODO)
 
 Immediately after the seed generation is evaluated, the self-compressing autoencoder (SCAE) undergoes a dedicated 100-epoch warm-up.
 
@@ -243,14 +252,18 @@ Ten seed rules (SGD, sign-SGD, momentum, Nesterov, Adagrad, RMSProp, Adam, AdamW
 python evolve_update_rules.py --generations 40 --random-seed 0 --output-dir artifacts/update_rules/area_seed0
 ```
 
-`--selection-objective` (`training_area`, the default, or `final_validation`) sets what the learning-rate tuning, the Pareto tie-break and the choice of the returned rule minimize.
+`--selection-objective` (`final_validation`, the default, `training_area` or `validation_area`) sets what the learning-rate tuning, the Pareto tie-break and the choice of the returned rule minimize.
+Since commit `8f18dad` a run also searches with the same budget in two control arms (random search over each seed's own hyperparameters and an evolution that changes constants only), chooses the rule of every method on separate selection problems and scores on four problem families; `python evolve_update_rules.py --help` describes the protocol.
 
-### Results so far (25 December 2026, this commit, 3 random seeds, 40 generations, 60 genomes, 8 meta-training and 40 held-out `RegressionTask` problems)
+### Results on the first benchmark (commit 57d8c65)
+These runs used the code of commit `57d8c65` (25 December 2026): 3 random seeds, 40 generations, 60 genomes, 8 meta-training and 40 held-out `RegressionTask` problems, seeds tuned in their learning rate only and no control arms.
+The current code uses other problems and baselines (see [What it is](#what-it-is)); its results are not in this README yet.
+
 Geometric mean over the 40 held-out problems of (mean training loss / initial training loss), lower is faster, and of (final validation loss / initial validation loss):
 
 | run | horizon | evolved: training area | best tuned seed: training area | evolved: validation | best tuned seed: validation |
 |---|---|---|---|---|---|
-| 0 | 30 steps | 0.595 | 0.651 (AdaBelief) | 0.895 | 0.697 (SGD) |
+| 0 | 30 steps | 0.595 | 0.651 (AdaBelief) | 0.895 | 0.697 (Nesterov) |
 | 0 | 150 steps | 0.233 | 0.326 (AdaBelief) | 1.302 | 0.720 (SGD) |
 | 1 | 30 steps | 0.715 | 0.695 (AdaBelief) | 0.749 | 0.743 (Nesterov) |
 | 1 | 150 steps | 0.602 | 0.356 (AdaBelief) | 0.848 | 0.756 (SGD) |
@@ -264,7 +277,8 @@ Geometric mean over the 40 held-out problems of (mean training loss / initial tr
 
 ### Graph VAE on update-rule graphs
 `update_rule_vae_bridge.py` converts a genome to the VAE's graph format and back. The VAE has no edge attributes, so each connection becomes a node that carries the weight's sign and log10 magnitude; the round trip is exact for all ten seeds and preserves the updates of mutated rules (tested).
-`scripts/evaluate_latent_guidance.py` trains `SelfCompressingFitnessRegularizedDAGVAE` on scored rules and measures prediction, reconstruction and proposals against mutation:
+`scripts/evaluate_latent_guidance.py` trains `SelfCompressingFitnessRegularizedDAGVAE` on scored rules and measures prediction, reconstruction and proposals against mutation.
+The table was measured at commit `57d8c65`, on the first benchmark; the decoder, the graph format and the script have changed since, and the table does not describe the current code:
 
 | measurement | 240 training rules, 30 epochs | 10 training rules, 200 epochs |
 |---|---|---|
@@ -333,7 +347,7 @@ Key behaviors:
   These methods embed the stored patterns as attractors through training, and retrieval is performed by iterating over the auto-encoding loop."
 - [Multifactorial Evolutionary Algorithm with Online Transfer Parameter Estimation: MFEA-II](https://www.researchgate.net/profile/Abhishek-Gupta-17/publication/331729696_Multifactorial_Evolutionary_Algorithm_With_Online_Transfer_Parameter_Estimation_MFEA-II/links/5c98495892851cf0ae95ec75/Multifactorial-Evolutionary-Algorithm-With-Online-Transfer-Parameter-Estimation-MFEA-II.pdf)
 - [STCA: Spatio-Temporal Credit Assignment with Delayed Feedback in Deep Spiking Neural Networks](https://www.ijcai.org/proceedings/2019/0189.pdf)
-- [Sparse Distributed Memory using N-of-M Codes](apt.cs.manchester.ac.uk/ftp/pub/apt/papers/NofMnnV3.pdf)
+- [Sparse Distributed Memory using N-of-M Codes](https://doi.org/10.1016/j.neunet.2004.07.003)
 - [A discrete time neural network model with spiking neurons: II: Dynamics with noise](https://arxiv.org/abs/1709.06206)
 - [The Information Bottleneck Problem and Its Applications in Machine Learning](https://arxiv.org/pdf/2004.14941.pdf)
   - “The information bottleneck (IB) theory recently emerged as a bold information-theoretic paradigm for analyzing DL systems.
@@ -434,7 +448,7 @@ Key behaviors:
 15. [The synchronized dynamics of time-varying networks](https://arxiv.org/pdf/2109.07618.pdf)
 16. [Multimodality in Meta-Learning: A Comprehensive Survey](https://arxiv.org/pdf/2109.13576)
 17. [Meta-Learning in Neural Networks: A Survey](https://ieeexplore.ieee.org/stamp/stamp.jsp?arnumber=9428530)
-18. [Model-Agnostic Meta-Learning for Fast Adaptation of Deep Neural networks](https://arxiv.org/pdf/1703.03400.pdfhttps://ieeexplore.ieee.org/stamp/stamp.jsp?arnumber=9428530)
+18. [Model-Agnostic Meta-Learning for Fast Adaptation of Deep Networks](https://arxiv.org/abs/1703.03400)
 19. [Perceiver: General Perception with Iterative Attention](https://arxiv.org/abs/2103.03206)
 20. [A Generalist Agent](https://openreview.net/pdf?id=1ikK0kHjvj)
 21. [PaLM-E: An Embodied Multimodal Language Model](https://arxiv.org/abs/2303.03378)
@@ -451,14 +465,14 @@ Key behaviors:
 32. [On the approximation by single hidden layer feedforward neural networks with fixed weights](https://arxiv.org/pdf/1708.06219.pdf)
 33. [Compressive Transformers For Long-Range Sequence Modelling](https://arxiv.org/pdf/1911.05507.pdf)
 34. [Compressed Learning: A Deep Neural Network Approach](https://arxiv.org/pdf/1610.09615.pdf)
-35. [Rethinking Lossy Compression: The Rate-Distortion-Perception Tradeoff](proceedings.mlr.press/v97/blau19a/blau19a.pdf)
+35. [Rethinking Lossy Compression: The Rate-Distortion-Perception Tradeoff](https://proceedings.mlr.press/v97/blau19a/blau19a.pdf)
 36. [Lecture from Stanford by Jack Rae - Compression for AGI](https://www.youtube.com/live/dO4TPJkeaaU?feature=share)
 37. [How learning unfolds in the brain: toward an optimization view](https://www.sciencedirect.com/science/article/pii/S0896627321006772)
 38. [Orbitofrontal Cortex as a Cognitive Map of Task Space](https://www.sciencedirect.com/science/article/pii/S0896627313010398)
 39. [Population coding in the cerebellum: a machine learning perspective](https://pubmed.ncbi.nlm.nih.gov/33112717/)
 40. [A bio-inspired bistable recurrent cell allows for long-lasting memory](https://arxiv.org/abs/2006.05252)
 41. [Scale-Invariant Memory Representations Emerge from Moiré Interference between Grid Fields That Produce Theta Oscillations: A Computational Model](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC6672484/)
-42. [Scale-Invariance and Self-Similar 'Wavelet' Transforms: an Analysis of Natural Scenes and Mammalian Visual Systems](redwood.psych.cornell.edu/papers/field-1993.pdf)
+42. [Scale-Invariance and Self-Similar 'Wavelet' Transforms: an Analysis of Natural Scenes and Mammalian Visual Systems](https://redwood.psych.cornell.edu/papers/field-1993.pdf)
 43. [A Comprehensive Survey of Continual Learning: Theory, Method and Application](https://arxiv.org/pdf/2302.00487.pdf)
 44. [Riemannian walk for incremental learning: Understanding forgetting and intransigence](https://arxiv.org/abs/1801.10112)
 45. [Gradient Episodic Memory for Continual Learning](https://arxiv.org/abs/1706.08840)
