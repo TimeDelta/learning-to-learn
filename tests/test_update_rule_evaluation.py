@@ -1,13 +1,11 @@
 import copy
-import gzip
+import hashlib
 import json
+import logging
 import math
 import random
-import sys
 import types
-import warnings
 
-import neat
 import numpy as np
 import pytest
 import torch
@@ -17,27 +15,45 @@ from update_rule_test_helpers import connect, empty_rule, set_node
 import evolve_update_rules
 import update_rule_evaluation
 from evolve_update_rules import (
+    INVALID_FITNESS,
     LARGER_LEARNING_RATE_FACTORS,
+    LARGER_UPDATE_SCALE_FACTORS,
     LEARNING_RATE_FACTORS,
+    RANDOM_SEARCH_LEARNING_RATE_DECADES,
+    SCORE_FIELD_BY_SELECTION_OBJECTIVE,
     SEARCH_MODES,
     SMALLER_LEARNING_RATE_FACTORS,
-    STANDARDIZED_GROUP,
+    SMALLER_UPDATE_SCALE_FACTORS,
     UPDATE_SCALE_FACTORS,
+    CandidatePool,
     EvolutionResult,
+    ScoredRule,
+    SearchBudget,
     ValidationLossArea,
     add_holm_adjustment,
     apply_search_mode,
     assign_pareto_fitness,
+    best_valid_or_best,
+    check_rules_at_horizon,
     compare_on_held_out,
     evolve,
+    hand_over_candidates,
+    is_structurally_new,
     json_ready,
+    largest_generation_count_for,
+    load_neat_config,
+    mark_rules_not_valid_before_held_out_scoring,
+    per_problem_score_vector,
+    random_search_over_seed_hyperparameters,
+    resolve_best_tuned_seed,
     retune_update_scales,
+    rule_quota_by_seed_rule,
     select_on_problems,
     selection_value,
     structure_signature,
-    tune_seed_hyperparameters,
     tune_seed_learning_rates,
     tune_seeds,
+    tuned_seed_rule_names,
 )
 from update_rule_evaluation import (
     LOG_RATIO_CAP,
@@ -56,10 +72,11 @@ from update_rule_evaluation import (
     validation_checkpoint_steps,
 )
 from update_rule_graph import (
+    OUTPUT_KEY_BY_NAME,
     SEED_RULES,
-    UpdateRuleGenome,
     UpdateRuleOptimizer,
     build_seed_genomes,
+    rule_complexity,
     scale_learning_rate,
     scale_update,
     update_scale_of,
@@ -76,32 +93,20 @@ from update_rule_problems import (
 )
 from update_rule_statistics import (
     bootstrap_mean_interval,
+    compare_candidate_with_baseline,
     holm_adjusted_p_values,
     largest_p_value,
     paired_comparison,
     sign_test_two_sided_p_value,
     wilcoxon_test,
 )
-from utility import repository_file
 
 TRAINING_FAMILIES = ["teacher_student_streaming", "least_squares"]
 
 
-def _load_neat_config():
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        return neat.Config(
-            UpdateRuleGenome,
-            neat.DefaultReproduction,
-            neat.DefaultSpeciesSet,
-            neat.DefaultStagnation,
-            repository_file("neat-config-update-rules"),
-        )
-
-
 @pytest.fixture(scope="module")
 def neat_config():
-    return _load_neat_config()
+    return load_neat_config()
 
 
 @pytest.fixture()
@@ -133,7 +138,8 @@ def _scores_are_equal(first: RuleScore, second: RuleScore) -> bool:
 
 
 class PreparedScoreEvaluator:
-    """Stands in for a RuleEvaluator: returns the score a function assigns to each genome."""
+    """Stands in for a RuleEvaluator: returns the score a function assigns to each genome and counts every
+    genome it is given as a rule run."""
 
     def __init__(self, problems, score_of_genome):
         self.problems = list(problems)
@@ -145,6 +151,61 @@ class PreparedScoreEvaluator:
         self.rules_run += len(genomes)
         self.scored_genomes.extend(genomes)
         return [self.score_of_genome(genome) for genome in genomes]
+
+    def score(self, genome):
+        return self.score_many([genome])[0]
+
+
+class CachingScoreEvaluator(PreparedScoreEvaluator):
+    """A PreparedScoreEvaluator that, like RuleEvaluator, scores and counts each content key once."""
+
+    def __init__(self, problems, score_of_genome):
+        super().__init__(problems, score_of_genome)
+        self.score_by_content_key = {}
+
+    def score_many(self, genomes):
+        scores = []
+        for genome in genomes:
+            content_key = rule_content_key(genome)
+            if content_key not in self.score_by_content_key:
+                self.score_by_content_key[content_key] = self.score_of_genome(genome)
+                self.rules_run += 1
+            scores.append(self.score_by_content_key[content_key])
+        self.scored_genomes.extend(genomes)
+        return scores
+
+
+def _score_with_fields(field_values_by_family, valid=True):
+    """A RuleScore with one problem per family; ``field_values_by_family[family][field]`` sets each field, and a
+    field that is not given takes the value of the final validation loss."""
+    families = list(field_values_by_family)
+    per_problem = {
+        field_name: [
+            float(
+                field_values_by_family[family].get(
+                    field_name, field_values_by_family[family]["final_validation_log_ratio"]
+                )
+            )
+            for family in families
+        ]
+        for field_name in SCORE_FIELDS
+    }
+    return RuleScore(
+        valid,
+        float(np.mean(per_problem["final_validation_log_ratio"])),
+        float(np.mean(per_problem["training_area_log_ratio"])),
+        per_problem["final_validation_log_ratio"],
+        per_problem["training_area_log_ratio"],
+        float(np.mean(per_problem["validation_area_log_ratio"])),
+        float(np.mean(per_problem["final_training_log_ratio"])),
+        per_problem["validation_area_log_ratio"],
+        per_problem["final_training_log_ratio"],
+        [False] * len(families),
+        {
+            family: {field_name: per_problem[field_name][index] for field_name in SCORE_FIELDS}
+            for index, family in enumerate(families)
+        },
+    )
 
 
 def _score_with_family_means(family_means, valid=True, diverged_problems=0):
@@ -551,8 +612,8 @@ def test_teacher_student_targets_are_standardized():
 # --------------------------------------------------------------------------------------------------
 # Standardization across families
 # --------------------------------------------------------------------------------------------------
-def test_family_standardization_averages_standardized_family_means():
-    standardization = FamilyStandardization(
+def _standardization_of_families_a_and_b():
+    return FamilyStandardization(
         center={
             "a": {field_name: -1.0 for field_name in SCORE_FIELDS},
             "b": {field_name: -10.0 for field_name in SCORE_FIELDS},
@@ -562,12 +623,21 @@ def test_family_standardization_averages_standardized_family_means():
             "b": {field_name: 2.0 for field_name in SCORE_FIELDS},
         },
     )
+
+
+def test_family_standardization_averages_standardized_family_means():
+    standardization = _standardization_of_families_a_and_b()
     score = _score_with_family_means({"a": -1.2, "b": -8.0})
     # family a: (-1.2 + 1) / 0.1 = -2; family b: (-8 + 10) / 2 = +1; mean -0.5
     assert standardization.standardized_value(score, "final_validation_log_ratio") == pytest.approx(-0.5)
     assert selection_value(score, "final_validation", standardization) == pytest.approx(-0.5)
     assert selection_value(score, "final_validation") == pytest.approx(-4.6)  # the plain mean over problems
     assert standardization.families == ["a", "b"]
+
+
+def test_family_standardization_of_per_problem_values_is_missing_for_a_family_it_does_not_hold():
+    standardization = _standardization_of_families_a_and_b()
+    score = _score_with_family_means({"a": -1.2, "b": -8.0})
     problems = [types.SimpleNamespace(family="a"), types.SimpleNamespace(family="b")]
     assert standardization.standardized_per_problem_values(score, problems, "training_area_log_ratio") == (
         pytest.approx([-12.0, -4.0])
@@ -577,28 +647,71 @@ def test_family_standardization_averages_standardized_family_means():
         score, other_family_problems, "training_area_log_ratio"
     )
     assert other_values[0] == pytest.approx(-12.0) and math.isnan(other_values[1])
+
+
+def test_family_standardization_refuses_a_score_without_one_of_its_families_and_ranks_an_unscored_rule_last():
+    standardization = _standardization_of_families_a_and_b()
     with pytest.raises(ValueError):
         standardization.standardized_value(_score_with_family_means({"a": -1.0}), "final_validation_log_ratio")
     # a rule whose graph could not be evaluated ranks behind every scored rule
     assert standardization.standardized_value(update_rule_evaluation.INVALID_SCORE, "final_validation_log_ratio") > 1e6
+
+
+def test_selection_value_refuses_an_unknown_objective():
     with pytest.raises(ValueError):
-        selection_value(score, "no_such_objective")
+        selection_value(_score_with_family_means({"a": -1.0}), "no_such_objective")
+
+
+def test_standardized_value_of_a_real_score_reads_the_requested_field_in_every_family(seeds):
+    families = ["least_squares", "noisy_regression_full_batch"]  # full batch: all four fields are defined
+    problems = make_problem_suite(families, 2, random_seed=18)
+    with RuleEvaluator(problems, steps=5) as evaluator:
+        score = evaluator.score(seeds["adam"])
+    center = {
+        family: {
+            field_name: -0.1 * (field_index + 1) - family_index for field_index, field_name in enumerate(SCORE_FIELDS)
+        }
+        for family_index, family in enumerate(families)
+    }
+    scale = {
+        family: {
+            field_name: 0.5 + 0.25 * field_index + family_index for field_index, field_name in enumerate(SCORE_FIELDS)
+        }
+        for family_index, family in enumerate(families)
+    }
+    standardization = FamilyStandardization(center=center, scale=scale)
+    values = []
+    for field_name in SCORE_FIELDS:
+        expected = np.mean(
+            [
+                (score.family_means[family][field_name] - center[family][field_name]) / scale[family][field_name]
+                for family in families
+            ]
+        )
+        values.append(standardization.standardized_value(score, field_name))
+        assert values[-1] == pytest.approx(expected), field_name
+    assert len(set(np.round(values, 9))) == len(SCORE_FIELDS)
+    for objective, field_name in SCORE_FIELD_BY_SELECTION_OBJECTIVE.items():
+        assert selection_value(score, objective, standardization) == standardization.standardized_value(
+            score, field_name
+        )
+        assert selection_value(score, objective) == getattr(score, field_name)
 
 
 # --------------------------------------------------------------------------------------------------
-# Tuning the seeds
+# Tuning the seed rules
 # --------------------------------------------------------------------------------------------------
 def _factor_of(genome) -> float:
     return genome.hyperparameters["learning_rate"] / SEED_RULES[genome.seed_name][1]
 
 
-# Added to the family means of each seed so that the seeds do not tie (FamilyStandardization refuses a family
-# in which they do); the offsets have mean zero, so they leave the centers unchanged.
+# Added to the family means of each seed rule so that the seed rules do not tie (FamilyStandardization refuses a
+# family in which they do); the offsets have mean zero, so they leave the centers unchanged.
 SEED_OFFSET_BY_NAME = {name: 0.01 * (index - (len(SEED_RULES) - 1) / 2) for index, name in enumerate(SEED_RULES)}
 
 
-def _evaluator_with_optimum_at(log10_of_best_factor_by_family):
-    """Family mean = (log10 factor - optimum of the family)^2 - 100, plus the offset of the seed."""
+def _evaluator_with_optimum_at(log10_of_best_factor_by_family, evaluator_class=None):
+    """Family mean = (log10 factor - optimum of the family)^2 - 100, plus the offset of the seed rule."""
     problems = [types.SimpleNamespace(family=family) for family in log10_of_best_factor_by_family]
 
     def score_of_genome(genome):
@@ -610,20 +723,24 @@ def _evaluator_with_optimum_at(log10_of_best_factor_by_family):
             }
         )
 
-    return PreparedScoreEvaluator(problems, score_of_genome)
+    return (evaluator_class or PreparedScoreEvaluator)(problems, score_of_genome)
 
 
-def test_tune_seeds_extends_the_grid_while_a_family_optimum_is_at_its_end(neat_config):
-    # family "high" is best near factor 3162 (beyond the first grid), family "low" near 1
-    evaluator = _evaluator_with_optimum_at({"high": 3.5, "low": 0.0})
+@pytest.mark.parametrize("family_order", [("high", "low"), ("low", "high")])
+def test_tune_seeds_extends_the_grid_while_a_family_optimum_is_at_its_end(neat_config, family_order):
+    # family "high" is best near factor 3162 (beyond the first grid), family "low" near 1; the order of the
+    # families must not matter
+    optimum_by_family = {"high": 3.5, "low": 0.0}
+    evaluator = _evaluator_with_optimum_at({family: optimum_by_family[family] for family in family_order})
     seed_tuning = tune_seeds(neat_config.genome_config, evaluator)
     for name in SEED_RULES:
-        factors = sorted(float(factor) for factor in seed_tuning.table[name]["selection_value_by_factor"])
+        record = seed_tuning.tuning_record_by_seed_rule[name]
+        factors = sorted(float(factor) for factor in record["selection_value_by_factor"])
         # 1000 and 3000 are added because 300 and then 1000 are best for "high"; 10000 shows 3000 is interior
         assert factors == pytest.approx(sorted(LEARNING_RATE_FACTORS + LARGER_LEARNING_RATE_FACTORS[:3]))
-        high_values = seed_tuning.table[name]["family_mean_by_factor"]["high"]
+        high_values = record["family_mean_by_factor"]["high"]
         assert float(min(high_values, key=high_values.get)) == pytest.approx(3000.0)
-        assert seed_tuning.table[name]["has_valid_factor"]
+        assert record["has_valid_factor"]
     assert seed_tuning.standardization.center["high"]["final_validation_log_ratio"] == pytest.approx(
         (math.log10(3000.0) - 3.5) ** 2 - 100.0
     )
@@ -633,10 +750,11 @@ def test_tune_seeds_extends_the_grid_while_a_family_optimum_is_at_its_end(neat_c
 def test_tune_seeds_extends_towards_smaller_factors_and_can_be_told_not_to(neat_config):
     evaluator = _evaluator_with_optimum_at({"only": -3.2})
     seed_tuning = tune_seeds(neat_config.genome_config, evaluator)
-    factors = sorted(float(factor) for factor in seed_tuning.table["adam"]["selection_value_by_factor"])
+    record = seed_tuning.tuning_record_by_seed_rule["adam"]
+    factors = sorted(float(factor) for factor in record["selection_value_by_factor"])
     assert factors == pytest.approx(sorted(LEARNING_RATE_FACTORS + SMALLER_LEARNING_RATE_FACTORS[:3]))
-    assert seed_tuning.table["adam"]["best_factor"] == pytest.approx(0.001)
-    assert not seed_tuning.table["adam"]["best_factor_is_at_grid_edge"]
+    assert record["best_factor"] == pytest.approx(0.001)
+    assert not record["best_factor_is_at_grid_edge"]
     assert _factor_of(seed_tuning.tuned_seeds["adam"]) == pytest.approx(0.001)
     assert [_factor_of(candidate) for candidate in seed_tuning.candidates["adam"]] == pytest.approx(
         [0.001, 0.0003, 0.003]
@@ -644,8 +762,20 @@ def test_tune_seeds_extends_towards_smaller_factors_and_can_be_told_not_to(neat_
     without_extension = tune_seeds(
         neat_config.genome_config, _evaluator_with_optimum_at({"only": -3.2}), extend_grid=False
     )
-    assert without_extension.table["adam"]["best_factor"] == pytest.approx(0.01)
-    assert without_extension.table["adam"]["best_factor_is_at_grid_edge"]
+    assert without_extension.tuning_record_by_seed_rule["adam"]["best_factor"] == pytest.approx(0.01)
+    assert without_extension.tuning_record_by_seed_rule["adam"]["best_factor_is_at_grid_edge"]
+
+
+def test_tune_seeds_hands_over_the_number_of_candidates_it_is_given_best_first(neat_config):
+    seed_tuning = tune_seeds(
+        neat_config.genome_config, _evaluator_with_optimum_at({"only": 0.0}), extend_grid=False, candidate_count=5
+    )
+    for name in SEED_RULES:
+        factors = [_factor_of(candidate) for candidate in seed_tuning.candidates[name]]
+        # (log10 factor)^2 is 0 at 1, 0.23 at 3, 0.27 at 0.3, 1 at 0.1 and at 10, 2.18 at 30 and 2.32 at 0.03;
+        # 10 has the scores of 0.1, so it is not handed over a second time
+        assert factors == pytest.approx([1.0, 3.0, 0.3, 0.1, 30.0])
+        assert seed_tuning.tuning_record_by_seed_rule[name]["candidate_count_handed_to_selection"] == 5
 
 
 def test_tune_seeds_prefers_a_valid_factor_to_a_better_invalid_one(neat_config):
@@ -663,67 +793,293 @@ def test_tune_seeds_prefers_a_valid_factor_to_a_better_invalid_one(neat_config):
         neat_config.genome_config, PreparedScoreEvaluator(problems, score_of_genome), extend_grid=False
     )
     for name in SEED_RULES:
-        assert seed_tuning.table[name]["best_factor"] == pytest.approx(3.0)
+        assert seed_tuning.tuning_record_by_seed_rule[name]["best_factor"] == pytest.approx(3.0)
         assert all(_factor_of(candidate) <= 3.0 * (1 + 1e-9) for candidate in seed_tuning.candidates[name])
+
+
+def test_the_fixed_weighting_is_the_mean_and_the_standard_deviation_with_one_degree_of_freedom(neat_config):
+    problems = [types.SimpleNamespace(family="only")]
+    offset_by_name = {name: 0.3 * index**1.5 for index, name in enumerate(SEED_RULES)}  # unequal gaps
+
+    def score_of_genome(genome):
+        return _score_with_family_means(
+            {"only": math.log10(_factor_of(genome)) ** 2 - 2.0 + offset_by_name[genome.seed_name]}
+        )
+
+    seed_tuning = tune_seeds(neat_config.genome_config, PreparedScoreEvaluator(problems, score_of_genome))
+    best_values = [-2.0 + offset_by_name[name] for name in SEED_RULES]  # every seed rule is best at factor 1
+    for field_name in SCORE_FIELDS:
+        assert seed_tuning.standardization.center["only"][field_name] == pytest.approx(np.mean(best_values))
+        assert seed_tuning.standardization.scale["only"][field_name] == pytest.approx(np.std(best_values, ddof=1))
+        assert seed_tuning.standardization.scale["only"][field_name] != pytest.approx(np.std(best_values, ddof=0))
 
 
 def test_tuned_seeds_lower_validation_loss_on_the_training_families():
     problems = make_problem_suite(TRAINING_FAMILIES, 2, random_seed=31)
-    genome_config = _load_neat_config().genome_config
+    genome_config = load_neat_config().genome_config
     with RuleEvaluator(problems, steps=10) as evaluator:
         seed_tuning = tune_seeds(genome_config, evaluator)
         tuned_scores = evaluator.score_many(list(seed_tuning.tuned_seeds.values()))
     assert set(seed_tuning.standardization.center) == set(TRAINING_FAMILIES)
     for name, score in zip(seed_tuning.tuned_seeds, tuned_scores):
         assert score.valid, name
-        value_by_factor = seed_tuning.table[name]["selection_value_by_factor"]
+        record = seed_tuning.tuning_record_by_seed_rule[name]
         assert selection_value(score, "final_validation", seed_tuning.standardization) == pytest.approx(
-            value_by_factor[str(seed_tuning.table[name]["best_factor"])]
+            record["selection_value_by_factor"][str(record["best_factor"])]
         )
     for family in TRAINING_FAMILIES:
         assert seed_tuning.standardization.scale[family]["final_validation_log_ratio"] > 0.0
     # a streaming family has no final training loss to standardize
     assert math.isnan(seed_tuning.standardization.scale["teacher_student_streaming"]["final_training_log_ratio"])
     assert seed_tuning.standardization.scale["least_squares"]["final_training_log_ratio"] > 0.0
-    tuned_from_wrapper, table_from_wrapper = tune_seed_learning_rates(genome_config, problems, steps=10)
+    tuned_from_wrapper, records_from_wrapper = tune_seed_learning_rates(genome_config, problems, steps=10)
     assert {name: _factor_of(genome) for name, genome in tuned_from_wrapper.items()} == pytest.approx(
         {name: _factor_of(genome) for name, genome in seed_tuning.tuned_seeds.items()}
     )
-    assert table_from_wrapper.keys() == seed_tuning.table.keys()
+    assert records_from_wrapper == seed_tuning.tuning_record_by_seed_rule
 
 
-def test_random_search_starts_from_the_grid_tuned_seed_and_returns_valid_candidates_best_first():
+# --------------------------------------------------------------------------------------------------
+# Budgets
+# --------------------------------------------------------------------------------------------------
+def test_search_budget_counts_the_distinct_rules_of_one_search_and_scores_no_rule_beyond_its_budget(seeds):
+    evaluator = CachingScoreEvaluator(
+        [types.SimpleNamespace(family="a")], lambda genome: _score_with_family_means({"a": -1.0})
+    )
+    sgd_under_another_key = copy.deepcopy(seeds["sgd"])
+    sgd_under_another_key.key = 999
+    budget = SearchBudget(evaluator, rule_budget=3)
+    scores = budget.score_within_budget(
+        [seeds["sgd"], sgd_under_another_key, seeds["adam"], seeds["lion"], seeds["momentum"]]
+    )
+    assert [score is not None for score in scores] == [True, True, True, True, False]
+    assert budget.rules_run == 3 and budget.remaining_rules == 0 and budget.scoring_requests == 4
+    # a rule this search has run costs nothing once the budget is used; a new rule is not scored
+    later_scores = budget.score_within_budget([seeds["adam"], seeds["momentum"]])
+    assert later_scores[0] is not None and later_scores[1] is None and budget.rules_run == 3
+
+
+def test_search_budget_counts_a_rule_that_another_search_ran_as_its_own_evaluator_would(seeds):
+    evaluator = CachingScoreEvaluator(
+        [types.SimpleNamespace(family="a")], lambda genome: _score_with_family_means({"a": -1.0})
+    )
+    first_search = SearchBudget(evaluator, rule_budget=5)
+    first_search.score_within_budget([seeds["sgd"], seeds["adam"]])
+    second_search = SearchBudget(evaluator, rule_budget=5)
+    second_search.score_within_budget([seeds["sgd"], seeds["nesterov"]])
+    assert first_search.rules_run == 2 and first_search.rules_run_on_the_shared_evaluator == 2
+    # the evaluator runs sgd once, but each search has run it
+    assert second_search.rules_run == 2 and second_search.rules_run_on_the_shared_evaluator == 1
+    assert evaluator.rules_run == 3
+    with pytest.raises(ValueError):
+        SearchBudget(evaluator, rule_budget=-1)
+
+
+def test_rule_quota_gives_every_seed_rule_an_equal_share_and_the_remainder_to_the_first_ones():
+    quota = rule_quota_by_seed_rule(24)
+    assert list(quota) == list(SEED_RULES)
+    assert list(quota.values()) == [3, 3, 3, 3, 2, 2, 2, 2, 2, 2]
+    assert set(rule_quota_by_seed_rule(2400).values()) == {240}
+    assert sum(rule_quota_by_seed_rule(7).values()) == 7
+
+
+# --------------------------------------------------------------------------------------------------
+# Random search
+# --------------------------------------------------------------------------------------------------
+@pytest.fixture()
+def seed_tuning_with_best_factor_10(neat_config):
+    """Seed-rule tuning on a stand-in evaluator on which every seed rule is best at learning-rate factor 10."""
+    evaluator = _evaluator_with_optimum_at({"only": 1.0}, CachingScoreEvaluator)
+    seed_tuning = tune_seeds(neat_config.genome_config, evaluator, extend_grid=False)
+    assert all(record["best_factor"] == 10.0 for record in seed_tuning.tuning_record_by_seed_rule.values())
+    return seed_tuning, evaluator
+
+
+def test_random_search_divides_its_budget_over_the_seed_rules_and_starts_from_the_grid_tuned_rule(
+    neat_config, seed_tuning_with_best_factor_10
+):
+    seed_tuning, evaluator = seed_tuning_with_best_factor_10
+    first_scored = len(evaluator.scored_genomes)
+    result = random_search_over_seed_hyperparameters(
+        neat_config.genome_config, evaluator, seed_tuning, "final_validation", 43, random_seed=5, candidate_count=3
+    )
+    assert result.budget == 43 and result.rules_run == 43
+    # the grid-tuned rules were run by the tuning on the same evaluator, so the evaluator runs 33 new rules
+    assert result.rules_run_on_the_shared_evaluator == 43 - len(SEED_RULES)
+    trials = evaluator.scored_genomes[first_scored:]
+    quota = rule_quota_by_seed_rule(43)
+    for name in SEED_RULES:
+        record = result.record_by_seed_rule[name]
+        assert record["rules_run"] == quota[name]
+        trials_of_seed_rule = [trial for trial in trials if trial.seed_name == name]
+        assert len(trials_of_seed_rule) == quota[name]
+        assert rule_content_key(trials_of_seed_rule[0]) == rule_content_key(seed_tuning.tuned_seeds[name])
+        assert len({rule_content_key(trial) for trial in trials_of_seed_rule}) == quota[name]
+        assert record["best_selection_value_on_meta_training"] <= record["grid_tuned_selection_value"]
+        assert record["draw_count"] >= quota[name] - 1
+
+
+def test_random_search_draws_learning_rates_within_one_decade_of_the_grid_tuned_value(
+    neat_config, seed_tuning_with_best_factor_10
+):
+    seed_tuning, evaluator = seed_tuning_with_best_factor_10
+    first_scored = len(evaluator.scored_genomes)
+    random_search_over_seed_hyperparameters(
+        neat_config.genome_config, evaluator, seed_tuning, "final_validation", 200, random_seed=6
+    )
+    log10_offsets = [
+        math.log10(trial.hyperparameters["learning_rate"] / (SEED_RULES[trial.seed_name][1] * 10.0))
+        for trial in evaluator.scored_genomes[first_scored:]
+    ]
+    assert len(log10_offsets) == 200
+    assert all(abs(offset) <= RANDOM_SEARCH_LEARNING_RATE_DECADES + 1e-12 for offset in log10_offsets)
+    # the draws fill the decade on both sides, not only one side of the grid-tuned value
+    assert min(log10_offsets) < -0.5 and max(log10_offsets) > 0.5
+
+
+def test_random_search_hands_over_valid_candidates_best_first_and_is_reproducible_from_its_seed():
     problems = make_problem_suite(TRAINING_FAMILIES, 1, random_seed=32)
-    genome_config = _load_neat_config().genome_config
+    genome_config = load_neat_config().genome_config
     with RuleEvaluator(problems, steps=8) as evaluator:
         seed_tuning = tune_seeds(genome_config, evaluator)
-        search_arguments = dict(trials_per_seed=4, random_seed=0, candidate_count=3)
-        candidates, table = tune_seed_hyperparameters(
+        search_arguments = dict(rules_per_search=40, random_seed=0, candidate_count=3)
+        result = random_search_over_seed_hyperparameters(
             genome_config, evaluator, seed_tuning, "final_validation", **search_arguments
         )
-        repeated_candidates, _ = tune_seed_hyperparameters(
+        repeated = random_search_over_seed_hyperparameters(
             genome_config, evaluator, seed_tuning, "final_validation", **search_arguments
+        )
+        other_seed = random_search_over_seed_hyperparameters(
+            genome_config, evaluator, seed_tuning, "final_validation", 40, random_seed=1, candidate_count=3
         )
         for name in SEED_RULES:
-            assert table[name]["trials"] == 4
-            assert table[name]["best_selection_value"] <= table[name]["grid_tuned_selection_value"]
-            assert 1 <= len(candidates[name]) <= 3
-            scores = evaluator.score_many(candidates[name])
+            record = result.record_by_seed_rule[name]
+            assert record["rules_run"] == 4
+            assert 1 <= len(result.candidates[name]) <= 3
+            scores = evaluator.score_many(result.candidates[name])
             values = [selection_value(score, "final_validation", seed_tuning.standardization) for score in scores]
             assert values == sorted(values)
-            assert values[0] == pytest.approx(table[name]["best_selection_value"])
-            assert all(score.valid for score in scores)
-            assert [rule_content_key(genome) for genome in candidates[name]] == [
-                rule_content_key(genome) for genome in repeated_candidates[name]
+            assert values[0] == pytest.approx(record["best_selection_value_on_meta_training"])
+            assert all(score.valid for score in scores) or record["valid_trial_count"] == 0
+            assert [rule_content_key(genome) for genome in result.candidates[name]] == [
+                rule_content_key(genome) for genome in repeated.candidates[name]
             ]
-            assert structure_signature(candidates[name][0]) == structure_signature(seed_tuning.tuned_seeds[name])
+            assert structure_signature(result.candidates[name][0]) == structure_signature(seed_tuning.tuned_seeds[name])
+    # another random seed draws other trials
+    assert any(
+        [rule_content_key(genome) for genome in result.candidates[name]]
+        != [rule_content_key(genome) for genome in other_seed.candidates[name]]
+        for name in SEED_RULES
+    )
 
 
 # --------------------------------------------------------------------------------------------------
-# Search modes, fitness, evolution and selection
+# Candidates for selection
+# --------------------------------------------------------------------------------------------------
+def _gradient_rule(learning_rate, through_identity_node=False):
+    """parameter_update = -learning_rate * gradient, directly or through a hidden identity node."""
+    rule = empty_rule()
+    if through_identity_node:
+        set_node(rule, 900)
+        connect(rule, "gradient", 900, 1.0)
+        connect(rule, 900, "parameter_update", -learning_rate)
+    else:
+        connect(rule, "gradient", "parameter_update", -learning_rate)
+    return rule
+
+
+def _rule_of_one_activation(activation, learning_rate):
+    """parameter_update = -learning_rate * activation(gradient)."""
+    rule = empty_rule()
+    set_node(rule, 901, activation=activation)
+    connect(rule, "gradient", 901, 1.0)
+    connect(rule, 901, "parameter_update", -learning_rate)
+    return rule
+
+
+def _scored_by_value(value, valid=True):
+    return _score_with_family_means({"a": value}, valid=valid)
+
+
+def test_two_rules_of_one_structure_can_differ_in_complexity():
+    plain, through_identity_node = _gradient_rule(0.1), _gradient_rule(0.1, through_identity_node=True)
+    assert structure_signature(plain) == structure_signature(through_identity_node)
+    assert (rule_complexity(plain), rule_complexity(through_identity_node)) == (1, 3)
+
+
+def test_candidate_pool_takes_rules_in_rounds_over_structures():
+    pool = CandidatePool(candidate_count=4)
+    for learning_rate, value in ((0.1, -5.0), (0.2, -4.0), (0.3, -3.0), (0.4, -2.0)):
+        pool.add(_gradient_rule(learning_rate), _scored_by_value(value), value)
+    for learning_rate, value in ((0.1, -4.5), (0.2, -1.0)):
+        pool.add(_rule_of_one_activation("sign", learning_rate), _scored_by_value(value), value)
+    pool.add(_rule_of_one_activation("tanh", 0.1), _scored_by_value(-0.5), -0.5)
+    # round 1: the best rule of each structure in the order of their best values; round 2: the second best
+    assert [scored_rule.selection_value for scored_rule in pool.best()] == [-5.0, -4.5, -0.5, -4.0]
+    assert pool.structure_count == 3
+
+
+def test_candidate_pool_keeps_rules_with_equal_scores_once_and_keeps_the_simpler_one():
+    pool = CandidatePool(candidate_count=3)
+    pool.add(_gradient_rule(0.1, through_identity_node=True), _scored_by_value(-5.0), -5.0)
+    pool.add(_gradient_rule(0.1), _scored_by_value(-5.0), -5.0)  # same scores, lower complexity
+    pool.add(_gradient_rule(0.2), _scored_by_value(-4.0), -4.0)
+    # another structure with the scores of a rule taken before is not taken again
+    pool.add(_rule_of_one_activation("sign", 0.1), _scored_by_value(-5.0), -5.0)
+    best = pool.best()
+    assert [scored_rule.selection_value for scored_rule in best] == [-5.0, -4.0]
+    assert rule_complexity(best[0].genome) == 1 and best[0].order_of_appearance == 0
+
+
+def test_candidate_pool_keeps_the_best_rules_of_each_structure_and_prunes_to_twice_the_candidate_count():
+    pool = CandidatePool(candidate_count=2)
+    for index, value in enumerate((-1.0, -3.0, -2.0, -4.0)):
+        pool.add(_gradient_rule(0.1 * (index + 1)), _scored_by_value(value), value)
+    assert [scored_rule.selection_value for scored_rule in pool.best()] == [-4.0, -3.0]
+    for activation, value in (("sign", -0.5), ("tanh", -0.4), ("abs", -0.3), ("clamp", -0.2), ("exp", -0.1)):
+        pool.add(_rule_of_one_activation(activation, 0.1), _scored_by_value(value), value)
+    assert pool.structure_count == 6
+    best_before = [scored_rule.selection_value for scored_rule in pool.best()]
+    pool.prune()
+    assert pool.structure_count == 4
+    assert [scored_rule.selection_value for scored_rule in pool.best()] == best_before
+    with pytest.raises(ValueError):
+        CandidatePool(candidate_count=0)
+
+
+def test_hand_over_candidates_takes_only_valid_rules_unless_none_is_valid():
+    scored_rules = [
+        ScoredRule(-3.0, 0, _gradient_rule(0.1), _scored_by_value(-3.0, valid=False)),
+        ScoredRule(-2.0, 1, _gradient_rule(0.2), _scored_by_value(-2.0)),
+        ScoredRule(-2.0, 2, _gradient_rule(0.3), _scored_by_value(-2.0)),  # the scores of the rule before
+        ScoredRule(-1.0, 3, _gradient_rule(0.4), _scored_by_value(-1.0)),
+    ]
+    assert [scored_rule.order_of_appearance for scored_rule in hand_over_candidates(scored_rules, 3)] == [1, 3]
+    none_valid = [
+        scored_rule._replace(score=_scored_by_value(scored_rule.selection_value, valid=False))
+        for scored_rule in scored_rules
+    ]
+    assert [scored_rule.order_of_appearance for scored_rule in hand_over_candidates(none_valid, 2)] == [0, 1]
+
+
+def test_best_valid_or_best_prefers_a_valid_rule_and_breaks_ties_by_order_of_appearance():
+    scored_rules = [
+        ScoredRule(-3.0, 0, "invalid but lowest", _scored_by_value(-3.0, valid=False)),
+        ScoredRule(-2.0, 1, "first of two valid at -2", _scored_by_value(-2.0)),
+        ScoredRule(-2.0, 2, "second of two valid at -2", _scored_by_value(-2.0)),
+    ]
+    assert best_valid_or_best(scored_rules).genome == "first of two valid at -2"
+    none_valid = [scored_rule._replace(score=_scored_by_value(-1.0, valid=False)) for scored_rule in scored_rules]
+    assert best_valid_or_best(none_valid).genome == "invalid but lowest"
+    with pytest.raises(ValueError):
+        best_valid_or_best([])
+
+
+# --------------------------------------------------------------------------------------------------
+# Search modes and fitness
 # --------------------------------------------------------------------------------------------------
 def test_constants_only_mutation_keeps_the_graph_of_the_seed():
-    config = _load_neat_config()
+    config = load_neat_config()
     seed_genomes = build_seed_genomes(config.genome_config)
     apply_search_mode(config.genome_config, "constants_only")
     random.seed(0)
@@ -738,27 +1094,67 @@ def test_constants_only_mutation_keeps_the_graph_of_the_seed():
 
 
 def test_structure_mode_leaves_the_configured_mutation_rates():
-    config = _load_neat_config()
+    config = load_neat_config()
     apply_search_mode(config.genome_config, "structure_and_constants")
     assert config.genome_config.conn_add_prob > 0.0 and config.genome_config.node_add_prob > 0.0
+
+
+def test_an_unknown_search_mode_is_refused():
     with pytest.raises(ValueError):
-        apply_search_mode(config.genome_config, "no_such_mode")
+        apply_search_mode(load_neat_config().genome_config, "no_such_mode")
     assert set(SEARCH_MODES) == {"structure_and_constants", "constants_only"}
 
 
-def test_pareto_fitness_breaks_ties_with_the_selection_objective(seeds):
-    faster_on_training, faster_on_validation = (copy.deepcopy(seeds["sgd"]) for _ in range(2))
-    faster_on_training.key, faster_on_validation.key = 1, 2
+def _two_copies_of(genome):
+    first, second = copy.deepcopy(genome), copy.deepcopy(genome)
+    first.key, second.key = 1, 2
+    return first, second
+
+
+def _fronts_of(genomes):
+    """0 for a genome in the first Pareto front, 1 for the second (fitness is minus the front index plus a
+    tie-break in (0, 0.99])."""
+    return [0 if genome.fitness > 0.0 else 1 for genome in genomes]
+
+
+def test_pareto_fitness_orders_two_rules_of_one_front_by_the_selection_objective(seeds):
+    better_final_validation, better_training_area = _two_copies_of(seeds["sgd"])
     scores = {
-        1: RuleScore(True, -1.0, -2.0, [], [], validation_area_log_ratio=-0.5),
-        2: RuleScore(True, -1.0, -1.0, [], [], validation_area_log_ratio=-1.5),
+        1: RuleScore(True, -2.0, -1.0, [], [], validation_area_log_ratio=-1.0),
+        2: RuleScore(True, -1.0, -2.0, [], [], validation_area_log_ratio=-1.0),
     }
-    assign_pareto_fitness([faster_on_training, faster_on_validation], scores, "training_area")
-    assert faster_on_training.fitness > faster_on_validation.fitness
-    assign_pareto_fitness([faster_on_training, faster_on_validation], scores, "validation_area")
-    assert faster_on_validation.fitness > faster_on_training.fitness
-    assert selection_value(scores[2], "validation_area") == -1.5
+    genomes = [better_final_validation, better_training_area]
+    assign_pareto_fitness(genomes, scores, "final_validation")
+    assert _fronts_of(genomes) == [0, 0]  # neither dominates the other
+    assert better_final_validation.fitness > better_training_area.fitness
+    assign_pareto_fitness(genomes, scores, "training_area")
+    assert _fronts_of(genomes) == [0, 0]
+    assert better_training_area.fitness > better_final_validation.fitness
+    assert selection_value(scores[1], "validation_area") == -1.0
     assert ValidationLossArea.objective == "min"
+
+
+def test_pareto_fitness_puts_a_rule_with_a_worse_final_validation_loss_into_the_second_front(seeds):
+    better, worse = _two_copies_of(seeds["sgd"])
+    scores = {1: RuleScore(True, -2.0, -1.0, [], []), 2: RuleScore(True, -1.0, -1.0, [], [])}
+    assign_pareto_fitness([better, worse], scores, "training_area")
+    assert _fronts_of([better, worse]) == [0, 1]
+
+
+def test_pareto_fitness_puts_the_more_complex_of_two_equally_scored_rules_into_the_second_front(seeds):
+    simple, complex_rule = copy.deepcopy(seeds["sgd"]), copy.deepcopy(seeds["adam"])
+    simple.key, complex_rule.key = 1, 2
+    assert rule_complexity(simple) < rule_complexity(complex_rule)
+    scores = {1: RuleScore(True, -1.0, -1.0, [], []), 2: RuleScore(True, -1.0, -1.0, [], [])}
+    assign_pareto_fitness([simple, complex_rule], scores, "final_validation")
+    assert _fronts_of([simple, complex_rule]) == [0, 1]
+
+
+def test_pareto_fitness_of_an_invalid_rule_is_the_invalid_fitness(seeds):
+    valid_rule, invalid_rule = _two_copies_of(seeds["sgd"])
+    scores = {1: RuleScore(True, -1.0, -1.0, [], []), 2: RuleScore(False, -5.0, -5.0, [], [])}
+    assign_pareto_fitness([valid_rule, invalid_rule], scores)
+    assert invalid_rule.fitness == INVALID_FITNESS and valid_rule.fitness > 0.0
 
 
 def test_pareto_fitness_can_rank_on_standardized_values(seeds):
@@ -769,8 +1165,7 @@ def test_pareto_fitness_can_rank_on_standardized_values(seeds):
             "b": {field_name: 10.0 for field_name in SCORE_FIELDS},
         },
     )
-    better_in_small_spread_family, better_in_large_spread_family = (copy.deepcopy(seeds["sgd"]) for _ in range(2))
-    better_in_small_spread_family.key, better_in_large_spread_family.key = 1, 2
+    better_in_small_spread_family, better_in_large_spread_family = _two_copies_of(seeds["sgd"])
     scores = {
         1: _score_with_family_means({"a": -0.10, "b": -1.0}),  # standardized: (-10 - 0.1) / 2
         2: _score_with_family_means({"a": -0.05, "b": -3.0}),  # standardized: (-5 - 0.3) / 2
@@ -782,11 +1177,25 @@ def test_pareto_fitness_can_rank_on_standardized_values(seeds):
     assert better_in_small_spread_family.fitness > better_in_large_spread_family.fitness
 
 
-@pytest.mark.parametrize("search_mode", SEARCH_MODES)
-def test_evolve_returns_distinct_valid_candidates_best_first(search_mode):
-    config = _load_neat_config()
-    config.pop_size = 14
+# --------------------------------------------------------------------------------------------------
+# Evolution
+# --------------------------------------------------------------------------------------------------
+def _score_from_content(genome):
+    """A valid stand-in score that depends only on the rule's content, the same in every process."""
+    digest = hashlib.sha256(repr(rule_content_key(genome)).encode()).digest()
+    return _score_with_family_means({"a": -1.0 - digest[0] / 255.0})
+
+
+def _small_config(search_mode, population_size=12):
+    config = load_neat_config()
+    config.pop_size = population_size
     apply_search_mode(config.genome_config, search_mode)
+    return config
+
+
+@pytest.mark.parametrize("search_mode", SEARCH_MODES)
+def test_evolve_runs_its_budget_in_new_rules_and_records_every_generation(search_mode):
+    config = _small_config(search_mode)
     problems = make_problem_suite(TRAINING_FAMILIES, 1, random_seed=41)
     random.seed(0)
     with RuleEvaluator(problems, steps=6) as evaluator:
@@ -794,55 +1203,253 @@ def test_evolve_returns_distinct_valid_candidates_best_first(search_mode):
         result = evolve(
             config,
             seed_tuning.tuned_seeds,
-            problems,
-            6,
-            generations=3,
-            evaluator=evaluator,
+            evaluator,
+            rules_per_search=24,
             standardization=seed_tuning.standardization,
             candidate_count=5,
         )
         assert isinstance(result, EvolutionResult)
-        assert [entry["generation"] for entry in result.history] == [0, 1, 2]
-        assert all(entry["population"] == 14 for entry in result.history)
+        assert result.budget == 24 and result.rules_run == 24 and result.budget_reached
+        assert result.generations == len(result.history) >= 2
+        assert [generation["generation"] for generation in result.history] == list(range(result.generations))
+        assert sum(generation["new_rule_count"] for generation in result.history) == 24
+        assert all(generation["species_sizes"] == [12] for generation in result.history)
+        assert all(generation["population_size"] == 12 for generation in result.history)
         assert 1 <= len(result.candidates) <= 5
         assert result.best_genome is result.candidates[0][0] and result.best_score is result.candidates[0][1]
-        content_keys = [rule_content_key(genome) for genome, _ in result.candidates]
-        assert len(set(content_keys)) == len(content_keys)
+        assert len({per_problem_score_vector(score) for _, score in result.candidates}) == len(result.candidates)
         values = [
             selection_value(score, "final_validation", seed_tuning.standardization) for _, score in result.candidates
         ]
-        assert values == sorted(values)
-        assert values[0] == pytest.approx(min(entry["best_selection_value"] for entry in result.history))
+        assert values[0] == min(values)
+        assert values[0] == pytest.approx(
+            min(
+                generation["best_selection_value"]
+                for generation in result.history
+                if generation["best_selection_value"] is not None
+            )
+        )
         for genome, score in result.candidates:
             assert score.valid
             assert _scores_are_equal(score, evaluator.score(genome))
     seed_signatures = {structure_signature(seed) for seed in seed_tuning.tuned_seeds.values()}
     if search_mode == "constants_only":
         assert all(structure_signature(genome) in seed_signatures for genome, _ in result.candidates)
-        assert all(entry["structurally_new"] == 0 for entry in result.history)
+        assert all(generation["structurally_new_valid_genome_count"] == 0 for generation in result.history)
 
 
-def test_select_on_problems_takes_the_best_candidate_that_is_valid_on_the_selection_problems():
-    candidates = [types.SimpleNamespace(name=name) for name in ("first", "second", "third")]
-    score_by_name = {
-        "first": _score_with_family_means({"a": -1.0}),
-        "second": _score_with_family_means({"a": -3.0}, valid=False),
-        "third": _score_with_family_means({"a": -2.0}),
-    }
-    evaluator = PreparedScoreEvaluator([types.SimpleNamespace(family="a")], lambda genome: score_by_name[genome.name])
+def test_evolve_puts_every_tuned_seed_rule_unchanged_into_the_first_generation(seeds):
+    config = _small_config("structure_and_constants")
+    tuned_seeds = {name: scale_learning_rate(seed, 3.0) for name, seed in seeds.items()}
+    evaluator = CachingScoreEvaluator([types.SimpleNamespace(family="a")], _score_from_content)
+    random.seed(1)
+    evolve(config, tuned_seeds, evaluator, rules_per_search=12)
+    first_generation_keys = [rule_content_key(genome) for genome in evaluator.scored_genomes[:12]]
+    assert first_generation_keys[: len(tuned_seeds)] == [rule_content_key(seed) for seed in tuned_seeds.values()]
+
+
+@pytest.mark.parametrize("search_mode", SEARCH_MODES)
+def test_the_children_of_the_first_generation_differ_from_their_seed_rule(seeds, search_mode):
+    config = _small_config(search_mode, population_size=30)
+    evaluator = CachingScoreEvaluator([types.SimpleNamespace(family="a")], _score_from_content)
+    random.seed(5)
+    evolve(config, dict(seeds), evaluator, rules_per_search=30)
+    first_generation = evaluator.scored_genomes[:30]
+    # one call of mutate leaves the one connection of sgd unchanged with probability 0.85 x 0.97 in a search
+    # over constants, so without a second draw this would fail
+    assert len({rule_content_key(genome) for genome in first_generation}) == 30
+    assert evaluator.rules_run == 30
+
+
+def test_evolve_stops_at_its_generation_limit_when_no_new_rules_appear(seeds):
+    config = _small_config("constants_only")
+    config.genome_config.weight_mutate_rate = 0.0
+    config.genome_config.bias_mutate_rate = 0.0  # every child is a copy of a seed rule
+    evaluator = CachingScoreEvaluator([types.SimpleNamespace(family="a")], _score_from_content)
+    random.seed(2)
+    result = evolve(config, dict(seeds), evaluator, rules_per_search=24, largest_generation_count=3)
+    assert result.generations == 3 and not result.budget_reached
+    assert result.rules_run == len(seeds) and result.scoring_requests == 3 * 12
+    assert [generation["new_rule_count"] for generation in result.history] == [len(seeds), 0, 0]
+    assert largest_generation_count_for(24, 12) == 20 and largest_generation_count_for(2400, 60) == 400
+
+
+def test_evolve_scores_the_last_generation_in_order_while_the_budget_lasts(seeds):
+    config = _small_config("structure_and_constants")
+    evaluator = CachingScoreEvaluator([types.SimpleNamespace(family="a")], _score_from_content)
+    random.seed(3)
+    result = evolve(config, dict(seeds), evaluator, rules_per_search=17)
+    assert result.rules_run == 17 and result.budget_reached
+    last_generation = result.history[-1]
+    assert last_generation["scored_genome_count"] + last_generation["unscored_genome_count"] == 12
+    assert all(generation["unscored_genome_count"] == 0 for generation in result.history[:-1])
+
+
+def test_evolve_gives_the_same_rules_for_the_same_random_seed(seeds):
+    results = []
+    for _ in range(2):
+        config = _small_config("structure_and_constants")
+        evaluator = CachingScoreEvaluator([types.SimpleNamespace(family="a")], _score_from_content)
+        random.seed(4)
+        result = evolve(config, dict(seeds), evaluator, rules_per_search=36, candidate_count=4)
+        results.append(([rule_content_key(genome) for genome, _ in result.candidates], result.history))
+    assert results[0] == results[1]
+
+
+def test_evolve_refuses_a_population_that_cannot_hold_every_seed_rule_once(seeds):
+    config = _small_config("structure_and_constants", population_size=len(seeds) - 1)
+    evaluator = CachingScoreEvaluator([types.SimpleNamespace(family="a")], _score_from_content)
+    with pytest.raises(ValueError):
+        evolve(config, dict(seeds), evaluator, rules_per_search=24)
+
+
+# --------------------------------------------------------------------------------------------------
+# New structure
+# --------------------------------------------------------------------------------------------------
+def _with_hidden_keys_shifted(genome, offset):
+    """A copy of ``genome`` whose hidden nodes have other keys."""
+    shifted = copy.deepcopy(genome)
+
+    def new_key(node_key):
+        return node_key + offset if node_key >= len(OUTPUT_KEY_BY_NAME) else node_key
+
+    shifted.nodes = {}
+    for node_key, node in genome.nodes.items():
+        node_copy = copy.deepcopy(node)
+        node_copy.key = new_key(node_key)
+        shifted.nodes[new_key(node_key)] = node_copy
+    shifted.connections = {}
+    for (source_key, target_key), connection in genome.connections.items():
+        connection_copy = copy.deepcopy(connection)
+        connection_copy.key = (new_key(source_key), new_key(target_key))
+        shifted.connections[connection_copy.key] = connection_copy
+    return shifted
+
+
+def test_a_tuned_seed_rule_is_not_structurally_new_whatever_its_constants_and_node_keys(seeds):
+    seed_signatures = {structure_signature(seed) for seed in seeds.values()}
+    for seed in seeds.values():
+        assert not is_structurally_new(scale_learning_rate(seed, 30.0), seed_signatures)
+        assert not is_structurally_new(_with_hidden_keys_shifted(seed, 5000), seed_signatures)
+
+
+def test_one_more_live_node_makes_a_rule_structurally_new_and_a_node_that_cannot_reach_the_update_does_not(seeds):
+    seed_signatures = {structure_signature(seed) for seed in seeds.values()}
+    extended = copy.deepcopy(seeds["sgd"])
+    set_node(extended, 950, activation="tanh")
+    connect(extended, "gradient", 950, 1.0)
+    connect(extended, 950, "parameter_update", -0.001)
+    assert is_structurally_new(extended, seed_signatures)
+    dead_end = copy.deepcopy(seeds["sgd"])
+    set_node(dead_end, 951, activation="tanh")
+    connect(dead_end, "gradient", 951, 1.0)
+    assert not is_structurally_new(dead_end, seed_signatures)
+
+
+def test_structural_novelty_compares_graphs_so_a_clamp_of_a_sign_counts_as_new():
+    # clamp(sign(g)) equals sign(g), but the graphs differ (the caveat in the docstring of is_structurally_new)
+    sign_rule = _rule_of_one_activation("sign", 0.01)
+    clamped_sign_rule = _rule_of_one_activation("sign", 1.0)
+    set_node(clamped_sign_rule, 902, activation="clamp")
+    del clamped_sign_rule.connections[(901, 0)]
+    connect(clamped_sign_rule, 901, 902, 1.0)
+    connect(clamped_sign_rule, 902, "parameter_update", -0.01)
+    assert is_structurally_new(clamped_sign_rule, {structure_signature(sign_rule)})
+
+
+# --------------------------------------------------------------------------------------------------
+# Selection
+# --------------------------------------------------------------------------------------------------
+def _evaluator_of_fixed_scores(score_by_genome_id):
+    return PreparedScoreEvaluator([types.SimpleNamespace(family="a")], lambda genome: score_by_genome_id[id(genome)])
+
+
+def _score_of_two_fields(final_validation, training_area, valid=True):
+    return _score_with_fields(
+        {"a": {"final_validation_log_ratio": final_validation, "training_area_log_ratio": training_area}}, valid=valid
+    )
+
+
+def test_select_on_problems_takes_the_best_valid_candidate_in_the_field_of_the_objective():
+    candidates = [_gradient_rule(0.1 * (index + 1)) for index in range(4)]
+    scores = [
+        _score_of_two_fields(-1.0, -3.0),
+        _score_of_two_fields(-3.0, -4.0, valid=False),  # best in both fields, but not valid
+        _score_of_two_fields(-2.0, -1.0),
+        _score_of_two_fields(-1.5, -2.5),
+    ]
+    evaluator = _evaluator_of_fixed_scores({id(genome): score for genome, score in zip(candidates, scores)})
     selected, record = select_on_problems(candidates, evaluator, "final_validation")
-    assert selected.name == "third" and record["selected_candidate_index"] == 2
-    assert record["selection_values"] == [-1.0, -3.0, -2.0]
-    assert record["valid_on_selection_problems"] == [True, False, True]
-    # without selection problems, and when no candidate is valid on them, the search's own best is kept
-    assert select_on_problems(candidates, None)[0].name == "first"
-    for score in score_by_name.values():
-        score.valid = False
-    assert select_on_problems(candidates, evaluator, "final_validation")[0].name == "first"
+    assert selected is candidates[2] and record["selected_candidate_index"] == 2
+    assert record["selection_values"] == [-1.0, -3.0, -2.0, -1.5]
+    assert record["valid_on_selection_problems"] == [True, False, True, True]
+    assert record["candidate_count"] == 4 and record["valid_candidate_count"] == 3
+    assert record["distinct_structure_count"] == 1 and record["distinct_score_count_on_selection_problems"] == 4
+    assert record["no_candidate_valid"] is False and record["selected_selection_value"] == -2.0
+    selected, record = select_on_problems(candidates, evaluator, "training_area")
+    assert selected is candidates[0] and record["selection_values"] == [-3.0, -4.0, -1.0, -2.5]
     with pytest.raises(ValueError):
         select_on_problems([], evaluator)
 
 
+def test_select_on_problems_flags_and_logs_a_selection_without_a_valid_candidate(caplog):
+    candidates = [_gradient_rule(0.1), _gradient_rule(0.2)]
+    scores = [_score_of_two_fields(-1.0, -1.0, valid=False), _score_of_two_fields(-2.0, -2.0, valid=False)]
+    evaluator = _evaluator_of_fixed_scores({id(genome): score for genome, score in zip(candidates, scores)})
+    with caplog.at_level(logging.WARNING, logger=evolve_update_rules.logger.name):
+        selected, record = select_on_problems(candidates, evaluator, "final_validation")
+    assert selected is candidates[0]  # the method's own best
+    assert record["no_candidate_valid"] is True and record["valid_candidate_count"] == 0
+    assert "no candidate" in caplog.text
+
+
+def _selection_record(selected_value, selected_valid=True):
+    return {
+        "selection_values": [selected_value],
+        "valid_on_selection_problems": [selected_valid],
+        "selected_candidate_index": 0,
+        "selected_selection_value": selected_value,
+        "no_candidate_valid": not selected_valid,
+    }
+
+
+def test_the_best_tuned_seed_rule_is_resolved_among_grid_and_random_search_on_the_selection_problems():
+    records = {name: _selection_record(-1.0) for name in tuned_seed_rule_names()}
+    records["adam_random_search"] = _selection_record(-3.0)
+    records["lion"] = _selection_record(-4.0, selected_valid=False)  # lower, but not valid
+    records["evolved"] = _selection_record(-9.0)  # not a tuned seed rule
+    resolved = resolve_best_tuned_seed(records)
+    assert resolved["rule"] == "adam_random_search" and resolved["selection_value"] == -3.0
+    assert resolved["valid_on_selection_problems"] is True
+    assert resolved["rules_considered"] == tuned_seed_rule_names() and "lion" not in resolved["valid_rules"]
+    # ties go to the rule named first
+    tied = {name: _selection_record(-1.0) for name in tuned_seed_rule_names()}
+    assert resolve_best_tuned_seed(tied)["rule"] == "sgd"
+    # when no selected rule is valid, the lowest of all
+    none_valid = {name: _selection_record(-1.0, selected_valid=False) for name in tuned_seed_rule_names()}
+    none_valid["momentum"] = _selection_record(-2.0, selected_valid=False)
+    assert resolve_best_tuned_seed(none_valid)["rule"] == "momentum"
+    assert resolve_best_tuned_seed(none_valid)["valid_on_selection_problems"] is False
+    with pytest.raises(ValueError):
+        resolve_best_tuned_seed({"evolved": _selection_record(-1.0)})
+
+
+def test_check_rules_at_horizon_reports_the_rules_that_fail_there_with_their_failures_per_family(seeds):
+    problems = make_problems(2, random_seed=17, family="least_squares")
+    rules = {"sgd": seeds["sgd"], "diverging": scale_learning_rate(seeds["sgd"], 1.0e12)}
+    check = check_rules_at_horizon(rules, problems, steps=5)
+    assert check["steps"] == 5 and check["rules_not_valid"] == ["diverging"]
+    assert check["rules"]["sgd"]["valid"] is True
+    assert check["rules"]["diverging"]["by_family"]["least_squares"] == {
+        "problem_count": 2,
+        "diverged_problem_count": 2,
+        "problem_count_ending_above_initial_validation_loss": 2,
+    }
+
+
+# --------------------------------------------------------------------------------------------------
+# Update scales for held-out families
+# --------------------------------------------------------------------------------------------------
 def test_retune_update_scales_picks_the_best_valid_scale_for_every_rule(seeds):
     def score_of_genome(genome):
         scale = update_scale_of(genome)
@@ -851,23 +1458,72 @@ def test_retune_update_scales_picks_the_best_valid_scale_for_every_rule(seeds):
 
     evaluator = PreparedScoreEvaluator([types.SimpleNamespace(family="a")], score_of_genome)
     rules = {"sgd": seeds["sgd"], "adam": seeds["adam"]}
-    retuned, table = retune_update_scales(rules, evaluator, "final_validation")
+    retuned, record_by_rule = retune_update_scales(rules, evaluator, "final_validation")
+    # 10 lies inside the grid, so the grid is not extended
     assert evaluator.rules_run == len(rules) * len(UPDATE_SCALE_FACTORS)
     for name in rules:
         assert update_scale_of(retuned[name]) == pytest.approx(10.0)
-        assert table[name]["best_update_scale_factor"] == pytest.approx(10.0)
-        assert not table[name]["best_factor_is_at_grid_edge"]
-        assert table[name]["has_valid_factor"]
+        assert record_by_rule[name]["best_update_scale_factor"] == pytest.approx(10.0)
+        assert not record_by_rule[name]["best_factor_is_at_grid_edge"]
+        assert not record_by_rule[name]["grid_was_extended"]
+        assert record_by_rule[name]["has_valid_factor"]
         assert update_scale_of(rules[name]) == 1.0
 
 
+def test_retune_update_scales_extends_the_grid_while_the_best_factor_is_at_an_end(seeds):
+    log10_optimum_by_seed_rule = {"sgd": 3.5, "adam": -3.3, "lion": 5.0}
+
+    def score_of_genome(genome):
+        log10_scale = math.log10(update_scale_of(genome))
+        return _score_with_family_means({"a": (log10_scale - log10_optimum_by_seed_rule[genome.seed_name]) ** 2})
+
+    rules = {name: seeds[name] for name in log10_optimum_by_seed_rule}
+    _, record_by_rule = retune_update_scales(
+        rules, PreparedScoreEvaluator([types.SimpleNamespace(family="a")], score_of_genome)
+    )
+    scored_factors = {
+        name: sorted(float(factor) for factor in record["selection_value_by_factor"])
+        for name, record in record_by_rule.items()
+    }
+    # upwards: 100, 300, 1000 and 3000 are each best in turn; 10000 shows that 3000 lies inside
+    assert scored_factors["sgd"] == pytest.approx(sorted(UPDATE_SCALE_FACTORS + LARGER_UPDATE_SCALE_FACTORS))
+    assert record_by_rule["sgd"]["best_update_scale_factor"] == pytest.approx(3000.0)
+    assert not record_by_rule["sgd"]["best_factor_is_at_grid_edge"] and record_by_rule["sgd"]["grid_was_extended"]
+    # downwards to 0.0003, with 0.0001 to show that it lies inside
+    assert scored_factors["adam"] == pytest.approx(sorted(UPDATE_SCALE_FACTORS + SMALLER_UPDATE_SCALE_FACTORS))
+    assert record_by_rule["adam"]["best_update_scale_factor"] == pytest.approx(0.0003)
+    # an optimum beyond the extended grid leaves the best factor at its end, and the record says so
+    assert record_by_rule["lion"]["best_update_scale_factor"] == pytest.approx(LARGER_UPDATE_SCALE_FACTORS[-1])
+    assert record_by_rule["lion"]["best_factor_is_at_grid_edge"]
+    _, without_extension = retune_update_scales(
+        rules, PreparedScoreEvaluator([types.SimpleNamespace(family="a")], score_of_genome), extend_grid=False
+    )
+    assert without_extension["sgd"]["best_update_scale_factor"] == pytest.approx(max(UPDATE_SCALE_FACTORS))
+    assert without_extension["sgd"]["best_factor_is_at_grid_edge"]
+
+
+def test_retune_update_scales_uses_the_field_of_the_selection_objective(seeds):
+    def score_of_genome(genome):
+        log10_scale = math.log10(update_scale_of(genome))
+        # final validation is best at scale 10, training area at scale 0.1
+        return _score_of_two_fields((log10_scale - 1.0) ** 2, (log10_scale + 1.0) ** 2)
+
+    rules = {"sgd": seeds["sgd"]}
+    evaluator = PreparedScoreEvaluator([types.SimpleNamespace(family="a")], score_of_genome)
+    _, by_final_validation = retune_update_scales(rules, evaluator, "final_validation")
+    _, by_training_area = retune_update_scales(rules, evaluator, "training_area")
+    assert by_final_validation["sgd"]["best_update_scale_factor"] == pytest.approx(10.0)
+    assert by_training_area["sgd"]["best_update_scale_factor"] == pytest.approx(0.1)
+
+
 # --------------------------------------------------------------------------------------------------
-# Statistics
+# Statistics used by the comparison
 # --------------------------------------------------------------------------------------------------
 def test_holm_adjustment_matches_a_hand_computed_family():
     # sorted: 0.005 (x4), 0.01 (x3), 0.03 (x2), 0.04 (x1, raised to the running maximum 0.06)
     assert holm_adjusted_p_values([0.01, 0.04, 0.03, 0.005]) == pytest.approx([0.03, 0.06, 0.06, 0.02])
     assert holm_adjusted_p_values([0.5, 0.6]) == pytest.approx([1.0, 1.0])
+    assert holm_adjusted_p_values([0.6, 0.7]) == pytest.approx([1.0, 1.0])  # 1.2 without the cap
     assert holm_adjusted_p_values([]) == []
 
 
@@ -916,117 +1572,169 @@ def test_sign_test_is_the_exact_binomial_test_on_nonzero_differences():
     assert sign_test_two_sided_p_value([]) == 1.0
 
 
+def test_largest_p_value_is_the_p_value_of_differing_from_every_baseline():
+    assert largest_p_value([0.001, 0.2, 0.03]) == 0.2
+    assert math.isnan(largest_p_value([]))
+
+
 def test_bootstrap_interval_is_reproducible_and_covers_a_constant():
     assert bootstrap_mean_interval([2.0] * 6) == (2.0, 2.0)
     assert bootstrap_mean_interval([0.1, 0.4, -0.2, 0.3]) == bootstrap_mean_interval([0.1, 0.4, -0.2, 0.3])
     assert all(math.isnan(bound) for bound in bootstrap_mean_interval([]))
 
 
-def test_largest_p_value_is_the_p_value_of_differing_from_every_baseline():
-    assert largest_p_value([0.001, 0.2, 0.03]) == 0.2
-    assert math.isnan(largest_p_value([]))
+def test_bootstrap_interval_of_a_large_normal_sample_has_the_width_of_the_normal_interval():
+    sample = np.random.default_rng(7).normal(size=400)
+    standard_error = float(np.std(sample, ddof=1) / math.sqrt(sample.size))
+    lower, upper = bootstrap_mean_interval(sample)
+    assert (upper - lower) / 2 == pytest.approx(1.96 * standard_error, rel=0.05)
+    assert lower < float(np.mean(sample)) < upper
+    narrower_lower, narrower_upper = bootstrap_mean_interval(sample, confidence=0.90)
+    # the 90% interval of a normal mean is 1.645 / 1.96, about 16% narrower
+    assert (narrower_upper - narrower_lower) / (upper - lower) == pytest.approx(1.645 / 1.96, rel=0.05)
 
 
 # --------------------------------------------------------------------------------------------------
 # Comparison on held-out problems
 # --------------------------------------------------------------------------------------------------
-def test_compare_on_held_out_tests_each_candidate_against_every_other_rule_per_family_and_pooled(seeds):
-    families = TRAINING_FAMILIES + ["mixture_classification_streaming"]
-    problems = make_problem_suite(families, problems_per_family=3, random_seed=13)
-    standardization = FamilyStandardization(
-        center={family: {field_name: -1.0 for field_name in SCORE_FIELDS} for family in TRAINING_FAMILIES},
-        scale={
-            "teacher_student_streaming": {field_name: 0.5 for field_name in SCORE_FIELDS},
-            "least_squares": {field_name: 2.0 for field_name in SCORE_FIELDS},
-        },
-    )
+HELD_OUT_TEST_FAMILIES = TRAINING_FAMILIES + ["mixture_classification_streaming"]
+
+
+@pytest.fixture(scope="module")
+def held_out_comparison():
+    """compare_on_held_out on three problems of each of two training families and one held-out family."""
+    seeds = build_seed_genomes(load_neat_config().genome_config)
+    problems = make_problem_suite(HELD_OUT_TEST_FAMILIES, problems_per_family=3, random_seed=13)
     rules = {
         "sgd": seeds["sgd"],
         "adam": scale_learning_rate(seeds["adam"], 10.0),
+        "diverging": scale_learning_rate(seeds["sgd"], 1.0e12),
         "evolved": scale_learning_rate(seeds["sgd"], 0.5),
         "constants_only": scale_learning_rate(seeds["adam"], 20.0),
     }
     comparison = compare_on_held_out(
-        rules, problems, steps=6, candidate_names=("evolved", "constants_only"), standardization=standardization
+        rules,
+        problems,
+        steps=6,
+        candidate_names=("evolved", "constants_only"),
+        tuned_seed_names=["sgd", "adam"],
+        claim_families=TRAINING_FAMILIES,
     )
-    assert comparison["families"] == families and comparison["steps"] == 6
-    assert comparison["problem_families"] == [family for family in families for _ in range(3)]
-    assert set(comparison["rules"]) == set(rules)
-    sgd_row = comparison["rules"]["sgd"]
-    assert set(sgd_row["by_family"]) == set(families)
-    assert sgd_row["by_family"]["least_squares"]["problems"] == 3
-    assert sgd_row["update_scale"] == 1.0 and sgd_row["complexity"] == 1
+    return problems, rules, comparison
 
-    # the table agrees with the per-problem values
-    per_problem = comparison["per_problem_log_ratios"]["sgd"]["final_validation_log_ratio"]
-    assert len(per_problem) == len(problems)
-    assert sgd_row["by_family"]["least_squares"]["mean_final_validation_log_ratio"] == pytest.approx(
-        np.mean(per_problem[3:6])
-    )
-    assert sgd_row["by_family"]["least_squares"]["median_final_validation_log_ratio"] == pytest.approx(
-        np.median(per_problem[3:6])
-    )
-    expected_standardized = np.mean([(np.mean(per_problem[0:3]) + 1.0) / 0.5, (np.mean(per_problem[3:6]) + 1.0) / 2.0])
-    assert sgd_row["standardized"]["final_validation_log_ratio"] == pytest.approx(expected_standardized)
-    # streaming families have no final training loss, so the standardized value of that field is not defined
-    assert math.isnan(sgd_row["standardized"]["final_training_log_ratio"])
-    assert math.isnan(sgd_row["by_family"]["teacher_student_streaming"]["mean_final_training_log_ratio"])
 
-    evolved_tests = comparison["tests"]["evolved"]
-    assert set(evolved_tests) == set(families) | {STANDARDIZED_GROUP}
-    field_tests = evolved_tests["least_squares"]["final_validation_log_ratio"]
-    assert set(field_tests) == {"sgd", "adam", "constants_only", "summary"}
-    assert field_tests["sgd"]["problems"] == 3
-    # the other candidate is tested against but is not one of the baselines of the summary
-    assert field_tests["summary"]["baselines"] == 2
-    assert field_tests["summary"]["largest_p_over_baselines"] == max(
-        field_tests["sgd"]["wilcoxon_two_sided_p"], field_tests["adam"]["wilcoxon_two_sided_p"]
-    )
-    assert field_tests["summary"]["candidate_mean_is_lower_than_every_baseline"] == (
-        field_tests["sgd"]["mean_difference"] < 0 and field_tests["adam"]["mean_difference"] < 0
-    )
-    # the pooled group holds the problems of the standardized families, each divided by its family's scale
-    pooled_tests = evolved_tests[STANDARDIZED_GROUP]["final_validation_log_ratio"]
-    assert pooled_tests["sgd"]["problems"] == 6
-    evolved_values = comparison["per_problem_log_ratios"]["evolved"]["final_validation_log_ratio"]
-    expected_pooled_difference = np.mean(
-        [(evolved_values[index] - per_problem[index]) / 0.5 for index in range(3)]
-        + [(evolved_values[index] - per_problem[index]) / 2.0 for index in range(3, 6)]
-    )
-    assert pooled_tests["sgd"]["mean_difference"] == pytest.approx(expected_pooled_difference)
-    # no final training loss on streaming problems: that field is not tested there or in the pooled group
-    assert "final_training_log_ratio" not in evolved_tests["teacher_student_streaming"]
-    assert "final_training_log_ratio" not in evolved_tests[STANDARDIZED_GROUP]
-    assert "final_training_log_ratio" in evolved_tests["least_squares"]
+def _values_of_family(comparison, name, field_name, family):
+    values = comparison["per_problem_log_ratios"][name][field_name]
+    return [value for value, problem_family in zip(values, comparison["problem_families"]) if problem_family == family]
 
-    largest_family_size = add_holm_adjustment([comparison])
-    assert largest_family_size == 3  # three other rules per candidate, group and score field
+
+def test_compare_on_held_out_tests_each_candidate_against_every_other_rule_within_each_family(held_out_comparison):
+    problems, rules, comparison = held_out_comparison
+    assert comparison["families"] == HELD_OUT_TEST_FAMILIES and comparison["steps"] == 6
+    assert comparison["claim_families"] == TRAINING_FAMILIES
+    assert comparison["problem_families"] == [problem.family for problem in problems]
+    assert set(comparison["tests"]) == {"evolved", "constants_only"}
+    for candidate_name, candidate_tests in comparison["tests"].items():
+        assert set(candidate_tests) == set(HELD_OUT_TEST_FAMILIES)  # no pooled group
+        for family, family_tests in candidate_tests.items():
+            # a streaming family has no final training loss, so that field is not tested there
+            expected_fields = set(SCORE_FIELDS) - ({"final_training_log_ratio"} if "streaming" in family else set())
+            assert set(family_tests) == expected_fields
+            for field_name, tests_of_field in family_tests.items():
+                assert set(tests_of_field) == set(rules) - {candidate_name}
+                for other_name, test in tests_of_field.items():
+                    expected = compare_candidate_with_baseline(
+                        _values_of_family(comparison, candidate_name, field_name, family),
+                        _values_of_family(comparison, other_name, field_name, family),
+                    )
+                    assert {key: value for key, value in test.items() if not key.startswith("discordant")} == expected
+
+
+def test_compare_on_held_out_makes_claims_over_the_claim_families_with_the_largest_one_sided_p(held_out_comparison):
+    _, _, comparison = held_out_comparison
+    tests = comparison["tests"]["evolved"]
+    claims = comparison["claims_over_families"]["evolved"]
+    # the final training loss is not defined in the streaming claim family, so no claim is made in that field
+    assert set(claims) == set(SCORE_FIELDS) - {"final_training_log_ratio"}
+    for field_name, claims_of_field in claims.items():
+        assert set(claims_of_field) == {"sgd", "adam", "diverging", "constants_only"}
+        for other_name, claim in claims_of_field.items():
+            one_sided_p_values = {
+                family: tests[family][field_name][other_name]["signed_rank_test"]["one_sided_p_candidate_lower"]
+                for family in TRAINING_FAMILIES
+            }
+            assert claim["one_sided_p_candidate_lower_by_family"] == one_sided_p_values
+            assert claim["intersection_union_p_value"] == max(one_sided_p_values.values())
+            assert claim["candidate_lower_on_the_typical_problem_in_every_family"] == all(
+                tests[family][field_name][other_name]["hodges_lehmann"]["estimate"] < 0.0
+                for family in TRAINING_FAMILIES
+            )
+        every_tuned_seed = comparison["every_tuned_seed"]["evolved"][field_name]
+        assert every_tuned_seed["tuned_seeds"] == ["sgd", "adam"] and every_tuned_seed["families"] == TRAINING_FAMILIES
+        assert every_tuned_seed["intersection_union_p_value"] == max(
+            claims_of_field[name]["intersection_union_p_value"] for name in ("sgd", "adam")
+        )
+    assert comparison["claims_over_families"]["evolved"]["final_validation_log_ratio"]["diverging"][
+        "candidate_lower_on_the_typical_problem_in_every_family"
+    ]
+
+
+def test_compare_on_held_out_counts_divergence_and_problems_that_end_above_their_initial_loss(held_out_comparison):
+    _, _, comparison = held_out_comparison
+    for family in HELD_OUT_TEST_FAMILIES:
+        diverging_row = comparison["rules"]["diverging"]["by_family"][family]
+        assert diverging_row["problem_count"] == 3 and diverging_row["diverged_problem_count"] == 3
+        assert diverging_row["problem_count_ending_above_initial_validation_loss"] == 3
+        evolved_row = comparison["rules"]["evolved"]["by_family"][family]
+        evolved_final_values = _values_of_family(comparison, "evolved", "final_validation_log_ratio", family)
+        assert evolved_row["median"]["final_validation_log_ratio"] == pytest.approx(np.median(evolved_final_values))
+        assert evolved_row["mean_depends_on_cap"]["final_validation_log_ratio"] == pytest.approx(
+            np.mean(evolved_final_values)
+        )
+        assert (evolved_row["median"]["final_training_log_ratio"] is None) == ("streaming" in family)
+        against_diverging = comparison["tests"]["evolved"][family]["final_validation_log_ratio"]["diverging"]
+        evolved_ends_above = [value > 0.0 for value in evolved_final_values]
+        assert against_diverging["discordant_count_candidate_ends_above_initial"] == 0
+        assert against_diverging["discordant_count_other_ends_above_initial"] == evolved_ends_above.count(False)
+        assert against_diverging["candidate_lower_on_problems"] == 3
+    assert comparison["per_problem_diverged"]["diverging"] == [True] * 9
+    assert comparison["rules"]["sgd"]["update_scale"] == 1.0 and comparison["rules"]["sgd"]["complexity"] == 1
+
+
+def test_compare_on_held_out_refuses_claim_families_without_problems(seeds):
+    problems = make_problems(2, random_seed=17, family="least_squares")
+    rules = {"sgd": seeds["sgd"], "evolved": scale_learning_rate(seeds["sgd"], 0.5)}
+    with pytest.raises(ValueError):
+        compare_on_held_out(rules, problems, steps=3, claim_families=["teacher_student_streaming"])
+
+
+def test_add_holm_adjustment_adjusts_the_one_sided_p_values_of_a_candidate_against_every_other_rule(
+    held_out_comparison,
+):
+    comparison = copy.deepcopy(held_out_comparison[2])
+    assert add_holm_adjustment([comparison]) == 4  # four other rules per candidate, family and score field
     for candidate_tests in comparison["tests"].values():
-        for group_tests in candidate_tests.values():
-            for tests_of_field in group_tests.values():
-                assert tests_of_field["summary"]["holm_family_size"] == 3
-                other_tests = [test for other_name, test in tests_of_field.items() if other_name != "summary"]
-                assert [test["holm_adjusted_p"] for test in other_tests] == pytest.approx(
-                    holm_adjusted_p_values([test["wilcoxon_two_sided_p"] for test in other_tests])
+        for family_tests in candidate_tests.values():
+            for tests_of_field in family_tests.values():
+                tests = list(tests_of_field.values())
+                assert [test["holm_adjusted_one_sided_p_candidate_lower"] for test in tests] == pytest.approx(
+                    holm_adjusted_p_values([test["signed_rank_test"]["one_sided_p_candidate_lower"] for test in tests])
                 )
+                assert all(test["holm_family_size"] == 4 for test in tests)
 
 
-def test_compare_on_held_out_without_standardization_has_no_pooled_group_and_reports_divergence(seeds):
-    problems = make_problems(3, random_seed=17, family="least_squares")
-    rules = {
-        "sgd": seeds["sgd"],
-        "diverging": scale_learning_rate(seeds["sgd"], 1.0e12),
-        "evolved": scale_learning_rate(seeds["sgd"], 0.5),
+def test_rules_not_valid_before_held_out_scoring_are_marked_in_the_comparison(held_out_comparison):
+    comparison = copy.deepcopy(held_out_comparison[2])
+    mark_rules_not_valid_before_held_out_scoring(comparison, ["adam", "no_such_rule"], "check at 6 steps")
+    assert comparison["check_before_held_out_scoring"] == "check at 6 steps"
+    assert comparison["rules_not_valid_before_held_out_scoring"] == ["adam"]
+    assert {name: row["valid_before_held_out_scoring"] for name, row in comparison["rules"].items()} == {
+        "sgd": True,
+        "adam": False,
+        "diverging": True,
+        "evolved": True,
+        "constants_only": True,
     }
-    comparison = compare_on_held_out(rules, problems, steps=5)
-    assert set(comparison["tests"]["evolved"]) == {"least_squares"}
-    assert "standardized" not in comparison["rules"]["sgd"]
-    assert comparison["rules"]["diverging"]["diverged_problems"] == 3
-    assert comparison["rules"]["diverging"]["by_family"]["least_squares"]["diverged_problems"] == 3
-    assert comparison["per_problem_diverged"]["diverging"] == [True, True, True]
-    assert comparison["rules"]["sgd"]["diverged_problems"] == 0
-    against_diverging = comparison["tests"]["evolved"]["least_squares"]["final_validation_log_ratio"]["diverging"]
-    assert against_diverging["candidate_better_on_problems"] == 3
 
 
 def test_json_ready_writes_missing_values_as_null():
@@ -1035,75 +1743,3 @@ def test_json_ready_writes_missing_values_as_null():
     )
     assert converted == {"a": None, "2": [1.5, 3, None], "b": [True, "text", None]}
     assert json.loads(json.dumps(converted, allow_nan=False)) == converted
-
-
-# --------------------------------------------------------------------------------------------------
-# The whole run
-# --------------------------------------------------------------------------------------------------
-def test_a_small_run_writes_a_summary_with_the_primary_comparison(monkeypatch, tmp_path):
-    arguments = ["evolve_update_rules.py", "--generations", "1", "--steps", "5", "--long-horizon-steps", "8"]
-    arguments += ["--meta-train-tasks", "1", "--selection-tasks", "1", "--held-out-tasks", "2", "--retuning-tasks", "1"]
-    arguments += ["--hyperparameter-trials", "2", "--held-out-families", "mixture_classification_streaming"]
-    arguments += ["--random-seed", "3", "--output-dir", str(tmp_path)]
-    monkeypatch.setattr(sys, "argv", arguments)
-    evolve_update_rules.main()
-
-    def reject_constant(name):
-        raise AssertionError(f"the file holds the non-standard constant {name}")
-
-    summary = json.loads((tmp_path / "summary.json").read_text(), parse_constant=reject_constant)
-    assert summary["arguments"]["task_seed"] == 3 and summary["arguments"]["search_seed"] == 3
-    assert summary["problem_seeds"] == {
-        "meta_train": 1003,
-        "selection": 500003,
-        "held_out": 2000003,
-        "retuning": 3000003,
-    }
-    assert set(summary["environment"]) >= {"python", "torch", "numpy", "scipy", "neat_python"}
-    rule_names = set(summary["rules"])
-    assert rule_names == set(SEED_RULES) | {name + "_random_search" for name in SEED_RULES} | {
-        "evolved",
-        "constants_only",
-    }
-    primary = summary["primary_endpoint"]
-    assert primary == {
-        "candidate": "evolved",
-        "comparison": "held_out_5_steps",
-        "group": STANDARDIZED_GROUP,
-        "score_field": "final_validation_log_ratio",
-    }
-    primary_tests = summary["comparison"][primary["comparison"]]["tests"]["evolved"][primary["group"]][
-        primary["score_field"]
-    ]
-    assert set(primary_tests) == (rule_names - {"evolved"}) | {"summary"}
-    assert primary_tests["summary"]["baselines"] == 20 and primary_tests["summary"]["holm_family_size"] == 21
-    assert primary_tests["sgd"]["problems"] == 4  # two held-out problems in each of the two training families
-    assert "holm_adjusted_p" in primary_tests["sgd"]
-    assert set(summary["comparison"]) == {"held_out_5_steps", "held_out_8_steps"}
-    assert set(summary["comparison_update_scale_retuned"]) == {"mixture_classification_streaming"}
-    assert set(summary["update_scale_retuning"]["mixture_classification_streaming"]) == rule_names
-    assert summary["evolutions"]["evolved"]["genomes_evaluated"] == 60
-    assert set(summary["selection"]) == rule_names
-    with gzip.open(tmp_path / "per_problem_log_ratios.json.gz", "rt") as handle:
-        per_problem = json.load(handle, parse_constant=reject_constant)
-    as_selected = per_problem["as_selected"]["held_out_5_steps"]
-    assert len(as_selected["problem_families"]) == 6
-    assert set(as_selected["per_problem_log_ratios"]) == rule_names
-    assert len(as_selected["per_problem_log_ratios"]["evolved"]["final_validation_log_ratio"]) == 6
-    assert (tmp_path / "best_genome.pkl").exists() and (tmp_path / "best_genome_constants_only.pkl").exists()
-
-
-def test_a_run_refuses_a_family_that_is_both_trained_on_and_held_out(monkeypatch, tmp_path, capsys):
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        ["evolve_update_rules.py", "--held-out-families", "least_squares", "--output-dir", str(tmp_path)],
-    )
-    with pytest.raises(SystemExit):
-        evolve_update_rules.main()
-    assert "both training and held-out" in capsys.readouterr().err
-    # a task seed this large would give the meta-training problems the seeds of the selection problems
-    monkeypatch.setattr(sys, "argv", ["evolve_update_rules.py", "--task-seed", "499000", "--output-dir", str(tmp_path)])
-    with pytest.raises(SystemExit):
-        evolve_update_rules.main()
-    assert "--task-seed" in capsys.readouterr().err

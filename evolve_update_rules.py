@@ -1,49 +1,234 @@
 """Evolve optimizer update rules (``update_rule_graph.py``) and compare them with tuned seed rules.
 
-    python evolve_update_rules.py --generations 40 --random-seed 0 --workers 4 \
-        --output-dir artifacts/update_rules/seed0
+    python evolve_update_rules.py --task-seed 10 --search-seed 10 --workers 2
 
-What a run does (problems are described in ``update_rule_problems.py``, scores in
-``update_rule_evaluation.py``, tests in ``update_rule_statistics.py``):
+Problems are described in ``update_rule_problems.py``, scores in ``update_rule_evaluation.py`` and the
+statistics in ``update_rule_statistics.py``. The three sets of problems a search sees are what the literature
+calls meta-training, meta-validation and meta-test sets; here they are called meta-training, selection and
+held-out problems.
 
-1. Draws four disjoint sets of problems from ``--task-seed``: meta-training problems (``--meta-train-tasks``
-   per family of ``--task-families``), selection problems (``--selection-tasks`` per family), held-out
-   problems (``--held-out-tasks`` per family, for the training families and for ``--held-out-families``)
-   and, for each held-out family, a few problems on which update scales are retuned.
+What a run does
+---------------
+
+1. Draws four disjoint sets of problems from ``--task-seed``: meta-training problems
+   (``--meta-training-problems`` per training family), selection problems (``--selection-problems`` per
+   training family), held-out problems (``--held-out-problems`` per family, for the training families and for
+   ``--held-out-families``) and, for each held-out family, ``--retuning-problems`` problems on which update
+   scales are retuned. Then it writes ``protocol.json``, before any rule is scored.
 2. Tunes the learning rate of every seed rule on the meta-training problems over ``LEARNING_RATE_FACTORS``,
-   extending the grid while a family's best factor is its first or last entry. The tuned seeds also define
-   the scale on which the families are combined (``FamilyStandardization``).
-3. Searches with the same budget of scored rules in three ways, each scored on the meta-training problems:
+   extending the grid while a family's best factor is its first or last entry. The scores of the seed rules
+   also give the fixed weighting of the families (``FamilyStandardization``): for each family and score field,
+   the mean and the standard deviation over the seed rules of the best family mean that each seed rule reaches
+   over its factors, on the meta-training problems at ``--steps``. The fixed weighting turns the family means
+   of a rule into the one number that fitness and selection need. No test uses it.
+3. Searches in three ways on the meta-training problems. Each search may run ``--rules-per-search`` rules
+   (default: population size times ``--generations``). A rule run is a genome whose content key
+   (``rule_content_key``) the search has not scored before. The searches share one evaluator, so a rule that
+   another search ran is not run again, but it still counts for this search: the count is the one an
+   evaluator of the search's own would give.
 
-   ``random search``
-       For every seed rule, ``--hyperparameter-trials`` random draws of its learning rate and its own
-       hyperparameters (``update_rule_graph.SEED_HYPERPARAMETER_RANGES``). This is ordinary tuning of a
-       standard optimizer.
+   random search
+       The budget is divided equally over the seed rules. For each seed rule: its grid-tuned version and then
+       random draws of its learning rate (log-uniform within ``RANDOM_SEARCH_LEARNING_RATE_DECADES`` decades
+       of the grid-tuned value) and of its own hyperparameters (``update_rule_graph.SEED_HYPERPARAMETER_RANGES``)
+       until its share is used. This is ordinary tuning of a standard optimizer.
    ``constants_only`` evolution
-       NEAT from the tuned seeds with every structural mutation switched off: each genome keeps the graph
-       of one seed and only connection weights and node biases change.
+       NEAT from the tuned seed rules with every structural mutation switched off: each genome keeps the graph
+       of one seed rule and only connection weights and node biases change.
    ``structure_and_constants`` evolution
-       NEAT as configured: mutation may also add and delete nodes and connections and change node functions.
+       NEAT as configured: a child may also get one structural change (``UpdateRuleGenome.mutate``).
 
    The first two are controls for the claim "evolution found a new rule": a gain that they also reach comes
-   from tuning constants, not from a new structure. Evolution fitness is the Pareto front index
-   (``pareto.nondominated_sort``) over three objectives to minimize: final validation loss, a loss area
-   (training loss, or validation loss when ``--selection-objective`` is ``validation_area``) and rule
-   complexity. Ties within a front are broken by ``--selection-objective``.
-4. Selection: every method hands over its best candidates on the meta-training problems; the candidate
-   that is best on the selection problems, among those valid there, is that method's rule. Seed learning
-   rates, random-search results and evolved rules are all chosen this way, so no method is selected on
-   fewer problems than another.
-5. Scores every selected rule on the held-out problems at the training horizon and at
-   ``--long-horizon-steps`` and tests each evolved rule against every other rule, per family and on the
-   training families together (standardized). On a held-out family the rules are compared twice: as they
-   are, and after an update scale is retuned for each rule on that family's retuning problems.
+   from tuning constants, not from a new structure. The first generation holds every tuned seed rule once,
+   unchanged, and children one mutation away from them. An evolution runs generation after generation until
+   its budget is used; in the last generation the genomes are scored in order while the budget lasts and the
+   others get the fitness of an invalid rule. An evolution that finds too few new rules stops after
+   ``GENERATION_LIMIT_FACTOR`` times as many generations as the budget would fill with new rules only, and
+   says so (``budget_reached`` is false). The search is one population (``compatibility_threshold = inf`` in
+   the NEAT config); the history holds the species sizes of every generation, so that this can be checked.
+   Fitness is the Pareto front index (``pareto.nondominated_sort``) over three objectives to minimize: final
+   validation loss, a loss area (validation loss when ``--selection-objective`` is ``validation_area``,
+   training loss otherwise) and rule complexity. Ties within a front are broken by ``--selection-objective``.
+4. Selection, by the same procedure for every method. The grid of a seed rule, the random search of a seed
+   rule and each evolution hand over up to ``--selection-candidates`` of their rules on the meta-training
+   problems: valid rules only, unless a method has none; the best first by selection value; rules with equal
+   per-problem scores count once (the one of lowest complexity is kept); taken in rounds over structures
+   (``structure_signature``), that is, the best rule of every structure, then the second best of every
+   structure and so on. The grid and the random search of a seed rule have a single structure, so they hand
+   over their best rules. Of the candidates, the one with the lowest selection value on the selection problems
+   among those valid there is the method's rule; when none is valid there, the first candidate is, and the
+   record says so. With ``--selection-problems 0`` the meta-training problems take the place of the selection
+   problems. The best tuned seed rule of the primary analysis is resolved here (``resolve_best_tuned_seed``).
+   Every selected rule is then checked at ``--long-horizon-steps`` on the selection problems
+   (``check_rules_at_horizon``). ``selection.json`` and ``rules.pkl`` are written before any held-out problem
+   is scored.
+5. Scores every selected rule on the held-out problems at ``--steps`` and at ``--long-horizon-steps`` and
+   compares each evolved rule with every other rule within each family. On a held-out family the rules are
+   compared twice: as they are and after an update scale is retuned for each rule on that family's retuning
+   problems (``retune_update_scales``). The retuned rules are also checked at ``--long-horizon-steps`` on the
+   retuning problems before their long-horizon comparison.
 
-Every comparison is paired over problems: mean difference of log loss ratios with a bootstrap interval, a
-Wilcoxon signed-rank p-value, the p-value after Holm's correction over the rules one candidate is compared
-with and, for the claim "differs from every other rule", the largest single p-value. One run gives one
-evolved rule; a claim about the method needs several runs with different seeds
-(``scripts/summarize_update_rule_runs.py``).
+Validity: a rule is valid on a set of problems when it diverges on none of them, ends on none of them with a
+final validation loss above the initial one and lowers the validation loss on average in every family
+(``update_rule_evaluation.score_rule``).
+
+Comparisons (``compare_on_held_out``) are paired over the problems of one family. A test is the exact Wilcoxon
+signed-rank test with Pratt's treatment of zero differences; its estimate is the Hodges-Lehmann estimate with
+the interval that inverts the test, and the share of problems on which the candidate is lower
+(``update_rule_statistics.compare_candidate_with_baseline``). The mean difference is kept as a description
+that depends on the cap and never stands next to a p-value. Failures are counted: for every rule and family
+the problems that diverged and the problems that end above their initial validation loss (a diverged problem
+counts as both), and for every pair of rules the two discordant counts of the latter. A claim over several
+families or several rules is an intersection-union claim: it holds when every one-sided test in the
+candidate's favour rejects, and its p-value is the largest of their p-values (Berger 1982). Its null hypothesis
+is the union of the single null hypotheses (in some family, or against some rule, the candidate is not lower),
+and it keeps the level of the single tests whatever the dependence between them. For one
+comparison, one candidate, one family and one score field, the one-sided p-values against all other rules
+form one family for Holm's adjustment (Holm 1979).
+
+Primary analysis, fixed in ``protocol.json`` before anything is scored: the rule of the structure search
+(``evolved``) is compared at ``--steps`` on the held-out problems of the training families, in the score field
+of ``--selection-objective``, with (a) the best tuned seed rule and (b) the ``constants_only`` rule. Each of
+the two is an intersection-union claim over the training families at one-sided level ``PRIMARY_LEVEL``; the two
+p-values are adjusted for each other by Holm's method. Everything else (other rules, the long horizon, the
+held-out families, the other score fields) is secondary. One run gives one evolved rule; a claim about the
+method needs runs with several task seeds (``scripts/summarize_update_rule_runs.py``), combined by the rule
+that ``protocol.json`` states.
+
+"New structure" (``is_structurally_new``) is decided on ``structure_signature``, which ignores node keys,
+constants and the parts of a rule that cannot reach the parameter update. It compares graphs, not functions,
+so it cannot be complete: a maximum over one input, a clamp of a value that stays inside [-1, 1] or two paths
+that together give one coefficient still count as new. Deciding by function (no seed structure with refitted
+constants reproduces the rule's updates on probe inputs) would be more robust.
+
+Files written to ``--output-dir``
+---------------------------------
+
+A run refuses a directory that holds one of these files unless ``--overwrite-output-dir`` is given, which
+removes them first. All JSON files write a missing number (NaN, infinity) as null.
+
+``protocol.json``, written after the problems are drawn and before any rule is scored:
+    ``arguments``: every command-line argument after defaults are resolved; ``output_dir`` and ``config_file``
+    are left out and replaced by ``output_directory_name`` and ``config_file_name`` (base names).
+    ``task_seed``, ``search_seed`` and ``largest_generation_count`` (``largest_generation_count_for``).
+    ``problem_sets``: for ``meta_training``, ``selection``, ``held_out`` and ``retuning``, the ``seed`` passed
+    to ``make_problem_suite``, ``families``, ``problems_per_family``, ``seed_by_family`` (seed plus the
+    family's offset) and ``problem_digests`` (SHA-256 of each problem's training and validation data).
+    ``steps_without_sample_reuse``: the largest number of steps in which no streaming problem uses a training
+    sample twice (null without streaming problems); ``largest_horizon_steps``.
+    ``code``: ``git_commit``, ``git_changed_tracked_files``, ``git_untracked_files`` (empty outside a git
+    checkout), ``source_file_sha256`` (the repository files of the Python modules this process has loaded,
+    tests left out), ``config_file_sha256`` and ``config_text``.
+    ``environment``: versions of Python, torch, NumPy, SciPy and neat-python and the platform.
+    ``validity``, ``budget``, ``selection``: the rules of steps 3 and 4 in words.
+    ``primary_analysis``: ``candidate``, ``candidate_search_mode``, ``candidate_is_run`` and
+    ``reason_without_candidate`` (null when the candidate is run), ``comparison`` (the key of
+    ``summary.json["comparison"]``), ``horizon_steps``, ``problems``, ``families``, ``score_field``,
+    ``difference``, ``test``, ``direction``, ``estimate``, ``combination_over_families``, ``level``,
+    ``claims`` (for each: ``name``, ``comparator``, ``comparator_resolution``, ``comparator_is_run``) and
+    ``multiplicity``.
+    ``secondary_analyses``: what the other tests are and how Holm's adjustment is applied to them.
+    ``combining_runs``: the rule by which the summary script combines runs.
+
+``selection.json``, written after selection and before any held-out problem is scored:
+    ``selection_problem_set`` (``selection``, or ``meta_training`` with ``--selection-problems 0``),
+    ``selection_objective``, ``score_field``, ``fixed_weighting`` (``center`` and ``scale`` by family and
+    score field).
+    ``methods``: for every rule name (the seed rule names, the same names with ``_random_search`` and the
+    names of the evolutions that ran): ``method`` (``learning_rate_grid``, ``random_search`` or
+    ``evolution``), ``seed_rule``, ``search_mode``, ``candidate_count``, ``distinct_structure_count``,
+    ``distinct_score_count_on_selection_problems``, ``selection_values``, ``valid_on_selection_problems``,
+    ``valid_candidate_count``, ``no_candidate_valid``, ``selected_candidate_index``, ``selected_selection_value``,
+    ``rule`` (``describe_update_rule``), ``complexity``, ``is_structurally_new``, ``hyperparameters`` (all
+    hyperparameters of the selected rule, defaults included; null for an evolved rule),
+    ``learning_rate_log10_offset_from_grid_tuning`` and ``hyperparameter_positions_in_ranges`` (0 at the
+    lower end of the range a random search draws from, 1 at the upper end, on the scale of the draw; null
+    where they do not apply).
+    ``best_tuned_seed``: ``rule``, ``selection_value``, ``valid_on_selection_problems``, ``rules_considered``,
+    ``valid_rules``.
+    ``primary_candidate``: ``rule``, ``available``, ``valid_on_selection_problems``.
+    ``long_horizon_check``: ``steps``, ``problem_set``, ``rules`` (for each: ``valid`` and ``by_family`` with
+    ``problem_count``, ``diverged_problem_count`` and
+    ``problem_count_ending_above_initial_validation_loss``) and
+    ``rules_not_valid``; null when ``--long-horizon-steps`` equals ``--steps``.
+
+``rules.pkl``, written with ``selection.json``: a dict from rule name to the selected genome.
+
+``summary.json``, written at the end:
+    ``protocol`` and ``selection``: the contents of the two files above.
+    ``code_at_end``: ``code`` read again; ``code_changed_during_run`` and ``code_differences`` say whether
+    and where it differs from ``protocol["code"]``.
+    ``seed_rule_tuning``: by seed rule, ``default_learning_rate``, ``best_factor``,
+    ``best_factor_is_at_grid_edge``, ``has_valid_factor``, ``candidate_count_handed_to_selection``,
+    ``selection_value_by_factor``, ``family_mean_by_factor`` and ``diverged_problem_count_by_factor``;
+    ``seed_rule_tuning_rules_run``.
+    ``random_search``: ``rule_budget``, ``rules_run``, ``rules_run_on_the_shared_evaluator``, ``seconds`` and
+    ``by_seed_rule`` with ``rules_run``, ``draw_count``, ``valid_trial_count``, ``grid_tuned_selection_value``,
+    ``best_selection_value_on_meta_training``, ``best_trial_is_the_grid_tuned_seed_rule``,
+    ``best_hyperparameters_on_meta_training``, ``best_learning_rate_log10_offset_from_grid_tuning``,
+    ``best_hyperparameter_positions_in_ranges`` and ``candidate_count_handed_to_selection``.
+    ``evolutions``: by rule name (``evolved``, ``constants_only``), ``search_mode``, ``rule_budget``,
+    ``rules_run``, ``rules_run_on_the_shared_evaluator``, ``budget_reached``, ``scoring_request_count``
+    (genomes scored, repeats included), ``generation_count``, ``candidate_count_handed_to_selection``,
+    ``seconds``, ``rule``, ``rule_is_structurally_new`` and ``rule_complexity`` (the selected rule; missing
+    when the evolution found no valid rule) and ``history``: one entry per generation with ``generation``,
+    ``population_size``, ``scored_genome_count``, ``unscored_genome_count``, ``new_rule_count``,
+    ``rules_run_so_far``, ``valid_genome_count``, ``structurally_new_valid_genome_count``, ``species_sizes``
+    (largest first), ``best_selection_value``,
+    ``best_final_validation_log_ratio``, ``best_training_area_log_ratio``, ``best_validation_area_log_ratio``
+    and ``best_complexity`` (of the valid genome with the lowest selection value).
+    ``comparison``: by ``held_out_<steps>_steps``, the result of ``compare_on_held_out`` without its
+    per-problem values:
+    ``steps``, ``families`` and ``claim_families`` (the training families);
+    ``rules``: by rule, ``complexity``, ``update_scale``, ``valid_before_held_out_scoring`` and ``by_family``
+    with ``problem_count``, ``diverged_problem_count``, ``problem_count_ending_above_initial_validation_loss``
+    (a diverged problem counts as both) and, by score field, ``median`` and ``mean_depends_on_cap`` (null
+    where the field is not defined); ``could_not_be_scored`` in place of ``by_family`` for a rule whose graph
+    could not be run;
+    ``tests``: by candidate, family, score field and other rule, ``problems``, ``candidate_lower_on_problems``,
+    ``candidate_higher_on_problems``, ``candidate_equal_on_problems``, ``share_of_problems_candidate_lower``,
+    ``signed_rank_test``, ``hodges_lehmann`` and ``descriptive_mean_difference_depends_on_cap``
+    (``update_rule_statistics.compare_candidate_with_baseline``), ``discordant_count_candidate_ends_above_initial``,
+    ``discordant_count_other_ends_above_initial``, ``holm_adjusted_one_sided_p_candidate_lower`` and
+    ``holm_family_size``; a field that is not defined on every problem of a family is not tested there;
+    ``claims_over_families``: by candidate, score field and other rule, ``one_sided_p_candidate_lower_by_family``,
+    ``intersection_union_p_value`` and ``candidate_lower_on_the_typical_problem_in_every_family`` (the
+    Hodges-Lehmann estimate is below zero in every family of ``claim_families``);
+    ``every_tuned_seed``: by candidate and score field, ``tuned_seeds``, ``families``,
+    ``intersection_union_p_value`` and ``candidate_lower_on_the_typical_problem_than_every_tuned_seed_in_every_family``;
+    ``check_before_held_out_scoring`` and ``rules_not_valid_before_held_out_scoring``
+    (``mark_rules_not_valid_before_held_out_scoring``): at ``--steps`` the rules whose selection found no
+    candidate valid on the selection problems, at ``--long-horizon-steps`` the rules that failed
+    ``long_horizon_check``.
+    ``update_scale_retuning``: by held-out family, ``rules`` (by rule: ``best_update_scale_factor``,
+    ``best_factor_is_at_grid_edge``, ``grid_was_extended``, ``has_valid_factor``, ``selection_value`` and
+    ``selection_value_by_factor``), ``rules_with_best_factor_at_grid_edge`` and ``long_horizon_check`` (as in
+    ``selection.json``, on the retuning problems of the family, for the retuned rules).
+    ``comparison_update_scale_retuned``: by held-out family, then as ``comparison`` with the family itself as
+    ``claim_families``; at ``--steps`` the marked rules are those without a valid update scale.
+    ``primary_analysis`` (``primary_analysis_result``): ``candidate``, ``comparison``, ``families``,
+    ``score_field``, ``level``, ``available`` and ``reason`` (why not, when not available),
+    ``candidate_valid_on_selection_problems`` and ``claims``: by claim name, ``comparator`` (the resolved rule),
+    ``available``, ``reason``, ``comparator_valid_on_selection_problems``, ``by_family`` (``problem_count``,
+    ``one_sided_p_candidate_lower``, ``hodges_lehmann``, ``share_of_problems_candidate_lower``,
+    ``candidate_lower_on_problems``, ``candidate_higher_on_problems``, ``candidate_equal_on_problems``,
+    ``discordant_count_candidate_ends_above_initial`` and
+    ``discordant_count_comparator_ends_above_initial``), ``intersection_union_p_value``,
+    ``candidate_lower_on_the_typical_problem_in_every_family``, ``holm_adjusted_p_value`` and
+    ``holds_at_level``.
+    ``largest_holm_family_size`` and ``seconds`` (by stage).
+
+``per_problem_log_ratios.json.gz``: ``comparison`` and ``comparison_update_scale_retuned`` with the same keys
+as in ``summary.json``, each comparison with ``problem_families``, ``per_problem_log_ratios`` (by rule and score
+field, in the order of ``problem_families``) and ``per_problem_diverged``.
+
+References
+----------
+
+Berger, R. L. (1982). Multiparameter Hypothesis Testing and Acceptance Sampling. Technometrics 24(4), 295-300.
+
+Holm, S. (1979). A Simple Sequentially Rejective Multiple Test Procedure. Scandinavian Journal of Statistics
+6(2), 65-70.
 """
 
 from __future__ import annotations
@@ -51,6 +236,7 @@ from __future__ import annotations
 import argparse
 import copy
 import gzip
+import hashlib
 import itertools
 import json
 import logging
@@ -60,10 +246,12 @@ import pickle
 import platform
 import random
 import subprocess
+import sys
 import time
 import warnings
-from dataclasses import dataclass
-from typing import Dict, List, Optional, Sequence, Tuple
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple
 
 import neat
 import numpy as np
@@ -72,19 +260,17 @@ import torch
 
 from metrics import Metric
 from pareto import nondominated_sort
-from update_rule_evaluation import (  # noqa: F401  (re-exported for scripts and tests)
+from update_rule_evaluation import score_rule  # noqa: F401  (re-exported for tests)
+from update_rule_evaluation import (
     LOG_RATIO_CAP,
-    LOG_RATIO_FLOOR,
     SCORE_FIELDS,
     FamilyStandardization,
     RuleEvaluator,
     RuleScore,
-    mean_of_defined,
     rule_content_key,
-    run_rule_on_problem,
-    score_rule,
 )
-from update_rule_graph import (  # noqa: F401  (structure_signature is re-exported for scripts and tests)
+from update_rule_graph import (
+    SEED_HYPERPARAMETER_RANGES,
     SEED_RULES,
     UpdateRuleGenome,
     build_seed_genomes,
@@ -96,28 +282,43 @@ from update_rule_graph import (  # noqa: F401  (structure_signature is re-export
     structure_signature,
     update_scale_of,
 )
-from update_rule_problems import (  # noqa: F401  (re-exported for scripts and tests)
-    DEFAULT_PROBLEM_FAMILY,
+from update_rule_problems import make_problems  # noqa: F401  (re-exported for tests)
+from update_rule_problems import (
+    FAMILY_SEED_OFFSETS,
     PROBLEM_FAMILIES,
     EvaluationProblem,
     make_problem_suite,
-    make_problems,
     problem_indices_by_family,
+    steps_without_sample_reuse,
 )
-from update_rule_statistics import holm_adjusted_p_values, largest_p_value, paired_comparison
+from update_rule_statistics import compare_candidate_with_baseline, holm_adjusted_p_values, intersection_union_p_value
 from utility import repository_file
 
 logger = logging.getLogger(__name__)
 
+REPOSITORY_DIRECTORY = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_CONFIG_FILE = os.path.join(REPOSITORY_DIRECTORY, "neat-config-update-rules")
+
 LEARNING_RATE_FACTORS: Tuple[float, ...] = (0.01, 0.03, 0.1, 0.3, 1.0, 3.0, 10.0, 30.0, 100.0, 300.0)
-# Factors added, one at a time, while the best factor of a seed in some family is at the end of its grid.
+# Factors added, one at a time, while the best factor of a seed rule in some family is at the end of its grid.
 LARGER_LEARNING_RATE_FACTORS: Tuple[float, ...] = (1000.0, 3000.0, 10000.0, 30000.0)
 SMALLER_LEARNING_RATE_FACTORS: Tuple[float, ...] = (0.003, 0.001, 0.0003, 0.0001)
-# Factors tried when the update of a finished rule is rescaled for a held-out family.
+# Factors tried when the update of a selected rule is rescaled for a held-out family, and the factors added,
+# one at a time, while a rule's best factor is at the end of its grid.
 UPDATE_SCALE_FACTORS: Tuple[float, ...] = (0.01, 0.03, 0.1, 0.3, 1.0, 3.0, 10.0, 30.0, 100.0)
-# A random search draws a seed's learning rate within this many decades of its tuned grid value.
+LARGER_UPDATE_SCALE_FACTORS: Tuple[float, ...] = (300.0, 1000.0, 3000.0, 10000.0)
+SMALLER_UPDATE_SCALE_FACTORS: Tuple[float, ...] = (0.003, 0.001, 0.0003, 0.0001)
+# A random search draws a seed rule's learning rate within this many decades of its grid-tuned value.
 RANDOM_SEARCH_LEARNING_RATE_DECADES = 1.0
+# A child of the first generation that a mutation left equal to its seed rule is mutated again, at most this many
+# times; a search whose mutation rates are all zero cannot change a rule, so the loop must end.
+FIRST_GENERATION_MUTATION_ATTEMPTS = 100
+# A random search gives up on a seed rule after this many draws per rule of its share (draws that repeat a
+# rule do not count towards the share; with continuous hyperparameters they do not occur).
+RANDOM_SEARCH_DRAWS_PER_RULE_LIMIT = 100
 INVALID_FITNESS = -1.0e6
+# An evolution stops after this many times the number of generations that its budget fills with new rules only.
+GENERATION_LIMIT_FACTOR = 10
 
 DEFAULT_TRAINING_FAMILIES: Tuple[str, ...] = ("teacher_student_streaming", "least_squares")
 DEFAULT_HELD_OUT_FAMILIES: Tuple[str, ...] = ("mixture_classification_streaming", "noisy_regression_full_batch")
@@ -126,9 +327,18 @@ META_TRAIN_SEED_BASE = 1_000
 SELECTION_SEED_BASE = 500_000
 HELD_OUT_SEED_BASE = 2_000_000
 RETUNING_SEED_BASE = 3_000_000
-# A larger task seed would make the meta-training seeds run into the selection seeds.
-LARGEST_TASK_SEED = SELECTION_SEED_BASE - META_TRAIN_SEED_BASE
-STANDARDIZED_GROUP = "training_families_standardized"
+SEED_BASE_BY_PROBLEM_SET = {
+    "meta_training": META_TRAIN_SEED_BASE,
+    "selection": SELECTION_SEED_BASE,
+    "held_out": HELD_OUT_SEED_BASE,
+    "retuning": RETUNING_SEED_BASE,
+}
+# Task seeds run from 0 to LARGEST_TASK_SEED; TASK_SEED_UPPER_BOUND, the first seed that is refused, would
+# give the meta-training problems the seeds of the selection problems.
+TASK_SEED_UPPER_BOUND = SELECTION_SEED_BASE - META_TRAIN_SEED_BASE
+LARGEST_TASK_SEED = TASK_SEED_UPPER_BOUND - 1
+# np.random.seed accepts seeds below 2^32.
+SEARCH_SEED_UPPER_BOUND = 2**32
 RANDOM_SEARCH_SUFFIX = "_random_search"
 
 
@@ -154,7 +364,7 @@ class RuleComplexity(Metric):
 
 OBJECTIVES = (FinalValidationLoss, TrainingLossArea, RuleComplexity)
 
-# What "best" means when a seed's learning rate is tuned, when Pareto ties are broken and when a rule is
+# What "best" means when a seed rule's learning rate is tuned, when Pareto ties are broken and when a rule is
 # selected.
 #   final_validation  the validation loss after the last step
 #   training_area     how fast the loss on the training batches falls (on streaming problems every batch
@@ -181,14 +391,75 @@ STRUCTURAL_MUTATION_SETTINGS = (
     "enabled_mutate_rate",
 )
 
+# The primary analysis (see the module docstring).
+PRIMARY_CANDIDATE_SEARCH_MODE = "structure_and_constants"
+PRIMARY_CANDIDATE = RULE_NAME_BY_SEARCH_MODE[PRIMARY_CANDIDATE_SEARCH_MODE]
+CONTROL_RULE = RULE_NAME_BY_SEARCH_MODE["constants_only"]
+BEST_TUNED_SEED = "best_tuned_seed"
+PRIMARY_LEVEL = 0.05
+
+PROTOCOL_FILE_NAME = "protocol.json"
+SELECTION_FILE_NAME = "selection.json"
+RULES_FILE_NAME = "rules.pkl"
+SUMMARY_FILE_NAME = "summary.json"
+PER_PROBLEM_FILE_NAME = "per_problem_log_ratios.json.gz"
+RUN_FILE_NAMES = (PROTOCOL_FILE_NAME, SELECTION_FILE_NAME, RULES_FILE_NAME, SUMMARY_FILE_NAME, PER_PROBLEM_FILE_NAME)
+# Top-level keys of the JSON files; the module docstring describes each of them.
+PROTOCOL_KEYS = (
+    "arguments",
+    "task_seed",
+    "search_seed",
+    "largest_generation_count",
+    "problem_sets",
+    "steps_without_sample_reuse",
+    "largest_horizon_steps",
+    "code",
+    "environment",
+    "validity",
+    "budget",
+    "selection",
+    "primary_analysis",
+    "secondary_analyses",
+    "combining_runs",
+)
+SELECTION_KEYS = (
+    "selection_problem_set",
+    "selection_objective",
+    "score_field",
+    "fixed_weighting",
+    "methods",
+    "best_tuned_seed",
+    "primary_candidate",
+    "long_horizon_check",
+)
+SUMMARY_KEYS = (
+    "protocol",
+    "selection",
+    "code_at_end",
+    "code_changed_during_run",
+    "code_differences",
+    "seed_rule_tuning",
+    "seed_rule_tuning_rules_run",
+    "random_search",
+    "evolutions",
+    "comparison",
+    "update_scale_retuning",
+    "comparison_update_scale_retuned",
+    "primary_analysis",
+    "largest_holm_family_size",
+    "seconds",
+)
+PER_PROBLEM_KEYS = ("problem_families", "per_problem_log_ratios", "per_problem_diverged")
+
 
 def selection_value(
     score: RuleScore, selection_objective: str, standardization: Optional[FamilyStandardization] = None
 ) -> float:
     """Return the quantity to minimize under ``selection_objective``.
 
-    Without ``standardization`` this is the mean log ratio over all problems; with it, the mean over the
-    families of the standardized family means, which lets no single family decide the order.
+    Without ``standardization`` this is the mean log ratio over all problems; with it (the fixed weighting of
+    the families), the mean over the families of the standardized family means, which lets no single family
+    decide the order.
     """
     if selection_objective not in SCORE_FIELD_BY_SELECTION_OBJECTIVE:
         raise ValueError(f"unknown selection objective {selection_objective!r}")
@@ -213,7 +484,12 @@ def assign_pareto_fitness(
     selection_objective: str = DEFAULT_SELECTION_OBJECTIVE,
     standardization: Optional[FamilyStandardization] = None,
 ) -> None:
-    """Set ``genome.fitness`` to minus the Pareto front index, with ties broken by the selection objective."""
+    """Set ``genome.fitness`` to minus the Pareto front index, with ties broken by the selection objective.
+
+    The objectives are the final validation loss, a loss area (validation loss under ``validation_area``,
+    training loss otherwise) and the rule's complexity, all minimized. Within a front the rule with the lowest
+    selection value gets the highest fitness. An invalid rule gets ``INVALID_FITNESS``.
+    """
     area_metric, area_objective = (
         (ValidationLossArea, "validation_area")
         if selection_objective == "validation_area"
@@ -244,6 +520,205 @@ def assign_pareto_fitness(
             genome_by_key[key].fitness = -float(front_index) + 0.99 * tie_break
 
 
+def is_structurally_new(genome, seed_signatures: Iterable[Tuple]) -> bool:
+    """Whether the structure of ``genome`` differs from that of every seed rule (``structure_signature``).
+
+    The signature ignores node keys, constants, nodes that only pass one value on, inputs that are zero at
+    every step and every part of the rule that cannot reach the parameter update. It compares graphs, not
+    functions, so it cannot be complete: a maximum or minimum over one input, a clamp of a value that never
+    leaves [-1, 1] or two paths that together give one coefficient make a rule "new" although it computes what
+    a seed rule computes. Deciding by function (no seed structure with refitted constants reproduces the
+    rule's updates on probe inputs) would be more robust.
+    """
+    return structure_signature(genome) not in set(seed_signatures)
+
+
+# --------------------------------------------------------------------------------------------------
+# Budgets
+# --------------------------------------------------------------------------------------------------
+class SearchBudget:
+    """Scores the genomes of one search on a shared evaluator and counts the rules that the search has run.
+
+    A rule run is a genome whose content key (``rule_content_key``) this search has not scored before, whether
+    or not another search on the same evaluator scored it already: ``rules_run`` is the count that an
+    evaluator of the search's own would give, so it does not depend on the order of the searches.
+    ``rules_run_on_the_shared_evaluator`` counts the rules that the evaluator actually ran for this search.
+    """
+
+    def __init__(self, evaluator, rule_budget: int) -> None:
+        if rule_budget < 0:
+            raise ValueError(f"a budget is a number of rules, at least 0, not {rule_budget}")
+        self.evaluator = evaluator
+        self.rule_budget = int(rule_budget)
+        self.scored_content_keys: set = set()
+        self.scoring_requests = 0
+        self.rules_run_on_the_shared_evaluator = 0
+
+    @property
+    def rules_run(self) -> int:
+        return len(self.scored_content_keys)
+
+    @property
+    def remaining_rules(self) -> int:
+        return self.rule_budget - self.rules_run
+
+    def score_within_budget(self, genomes: Sequence) -> List[Optional[RuleScore]]:
+        """Score the genomes in order while the budget lasts; a genome that would need a rule beyond the budget
+        gets None. A genome whose rule the search has run before costs nothing, even after the budget is used."""
+        content_keys = [rule_content_key(genome) for genome in genomes]
+        new_content_keys: set = set()
+        affordable_positions: List[int] = []
+        for position, content_key in enumerate(content_keys):
+            if content_key in self.scored_content_keys or content_key in new_content_keys:
+                affordable_positions.append(position)
+            elif self.rules_run + len(new_content_keys) < self.rule_budget:
+                new_content_keys.add(content_key)
+                affordable_positions.append(position)
+        evaluator_rules_run_before = self.evaluator.rules_run
+        affordable_scores = self.evaluator.score_many([genomes[position] for position in affordable_positions])
+        self.rules_run_on_the_shared_evaluator += self.evaluator.rules_run - evaluator_rules_run_before
+        self.scored_content_keys |= new_content_keys
+        self.scoring_requests += len(affordable_positions)
+        scores: List[Optional[RuleScore]] = [None] * len(genomes)
+        for position, score in zip(affordable_positions, affordable_scores):
+            scores[position] = score
+        return scores
+
+
+def rule_quota_by_seed_rule(rules_per_search: int) -> Dict[str, int]:
+    """The share of a random search's budget that each seed rule gets: equal shares, the remainder going to
+    the first seed rules of ``SEED_RULES``."""
+    base_quota, remainder = divmod(int(rules_per_search), len(SEED_RULES))
+    return {name: base_quota + (1 if index < remainder else 0) for index, name in enumerate(SEED_RULES)}
+
+
+# --------------------------------------------------------------------------------------------------
+# Candidates for selection
+# --------------------------------------------------------------------------------------------------
+class ScoredRule(NamedTuple):
+    """A rule with its score on the problems of the search that produced it and its place in that search."""
+
+    selection_value: float
+    order_of_appearance: int
+    genome: object
+    score: RuleScore
+
+    def ranking_key(self) -> Tuple[float, int]:
+        """Lower selection value first; of two equal values, the rule that appeared first."""
+        return self.selection_value, self.order_of_appearance
+
+
+def per_problem_score_vector(score: RuleScore) -> Tuple:
+    """The per-problem values of all score fields, with None for an undefined value, as a hashable tuple."""
+    return tuple(
+        tuple(None if math.isnan(value) else float(value) for value in getattr(score, f"per_problem_{field_name}"))
+        for field_name in SCORE_FIELDS
+    )
+
+
+@dataclass
+class _PoolEntry:
+    scored_rule: ScoredRule
+    complexity: int
+    score_vector: Tuple
+
+
+class CandidatePool:
+    """The rules that a method hands over to selection.
+
+    ``add`` keeps, for every structure (``structure_signature``), the best ``candidate_count`` rules by
+    selection value (ties: the rule that appeared first); a rule whose per-problem scores equal those of a
+    rule kept for its structure is not kept twice, and of the two the one of lower complexity stays. ``best``
+    returns up to ``candidate_count`` rules taken in rounds: the best rule of every structure in the order of
+    the structures' best values, then the second best of every structure and so on, leaving out a rule whose
+    per-problem scores equal those of a rule taken before. A method with a single structure therefore hands
+    over its best rules, and a method with many structures one rule per structure. ``prune`` keeps the
+    ``2 * candidate_count`` structures with the best values, to bound the memory of a long search; it can
+    change what ``best`` returns only when more than ``candidate_count`` of the kept structures have a best
+    rule whose per-problem scores equal those of the best rule of a better structure.
+    """
+
+    def __init__(self, candidate_count: int) -> None:
+        if candidate_count < 1:
+            raise ValueError(f"a method hands over at least 1 candidate, not {candidate_count}")
+        self.candidate_count = int(candidate_count)
+        self._entries_by_structure: Dict[Tuple, List[_PoolEntry]] = {}
+        self._appearance_counter = itertools.count()
+
+    def add(self, genome, score: RuleScore, value: float, order_of_appearance: Optional[int] = None) -> None:
+        order = next(self._appearance_counter) if order_of_appearance is None else order_of_appearance
+        entry = _PoolEntry(
+            ScoredRule(float(value), order, copy.deepcopy(genome), score),
+            rule_complexity(genome),
+            per_problem_score_vector(score),
+        )
+        entries_of_structure = self._entries_by_structure.setdefault(structure_signature(genome), [])
+        for index, kept_entry in enumerate(entries_of_structure):
+            if kept_entry.score_vector == entry.score_vector:
+                if entry.complexity < kept_entry.complexity:
+                    entries_of_structure[index] = _PoolEntry(
+                        kept_entry.scored_rule._replace(genome=entry.scored_rule.genome, score=score),
+                        entry.complexity,
+                        entry.score_vector,
+                    )
+                return
+        entries_of_structure.append(entry)
+        entries_of_structure.sort(key=lambda kept_entry: kept_entry.scored_rule.ranking_key())
+        del entries_of_structure[self.candidate_count :]
+
+    @property
+    def structure_count(self) -> int:
+        """The number of structures of which the pool holds rules."""
+        return len(self._entries_by_structure)
+
+    def _structures_best_first(self) -> List[Tuple]:
+        return sorted(
+            self._entries_by_structure,
+            key=lambda structure: self._entries_by_structure[structure][0].scored_rule.ranking_key(),
+        )
+
+    def prune(self) -> None:
+        kept_structures = self._structures_best_first()[: 2 * self.candidate_count]
+        self._entries_by_structure = {structure: self._entries_by_structure[structure] for structure in kept_structures}
+
+    def best(self) -> List[ScoredRule]:
+        structures = self._structures_best_first()
+        taken: List[ScoredRule] = []
+        taken_score_vectors: set = set()
+        for round_index in range(self.candidate_count):
+            for structure in structures:
+                entries_of_structure = self._entries_by_structure[structure]
+                if (
+                    round_index >= len(entries_of_structure)
+                    or entries_of_structure[round_index].score_vector in taken_score_vectors
+                ):
+                    continue
+                taken.append(entries_of_structure[round_index].scored_rule)
+                taken_score_vectors.add(entries_of_structure[round_index].score_vector)
+                if len(taken) == self.candidate_count:
+                    return taken
+        return taken
+
+
+def hand_over_candidates(scored_rules: Sequence[ScoredRule], candidate_count: int) -> List[ScoredRule]:
+    """The candidates that a grid or a random search hands over: ``CandidatePool.best`` over its valid rules,
+    or over all its rules when none is valid (a seed rule always has a rule to compare)."""
+    valid_rules = [scored_rule for scored_rule in scored_rules if scored_rule.score.valid]
+    pool = CandidatePool(candidate_count)
+    for scored_rule in valid_rules or scored_rules:
+        pool.add(scored_rule.genome, scored_rule.score, scored_rule.selection_value, scored_rule.order_of_appearance)
+    return pool.best()
+
+
+def best_valid_or_best(scored_rules: Sequence[ScoredRule]) -> ScoredRule:
+    """The rule with the lowest selection value among the valid ones, or among all when none is valid; ties go
+    to the rule that appeared first."""
+    if not scored_rules:
+        raise ValueError("no rule to choose from")
+    valid_rules = [scored_rule for scored_rule in scored_rules if scored_rule.score.valid]
+    return min(valid_rules or scored_rules, key=ScoredRule.ranking_key)
+
+
 # --------------------------------------------------------------------------------------------------
 # Tuning the seed rules
 # --------------------------------------------------------------------------------------------------
@@ -251,12 +726,14 @@ def assign_pareto_fitness(
 class SeedTuning:
     """Result of ``tune_seeds``."""
 
-    # name -> the seed at its best learning-rate factor on the tuning problems
+    # name -> the seed rule at its best learning-rate factor on the tuning problems
     tuned_seeds: Dict[str, UpdateRuleGenome]
-    # name -> the best few factors, best first (candidates for the selection problems)
+    # name -> the candidates that the seed rule's grid hands over to selection, best first
     candidates: Dict[str, List[UpdateRuleGenome]]
-    table: Dict[str, Dict]
+    # name -> the tuning record of the seed rule
+    tuning_record_by_seed_rule: Dict[str, Dict]
     standardization: FamilyStandardization
+    rules_run: int = 0
 
 
 def _family_mean(score: RuleScore, family: str, field_name: str) -> float:
@@ -268,7 +745,7 @@ def _family_mean(score: RuleScore, family: str, field_name: str) -> float:
 def _grid_ends_holding_a_family_optimum(
     score_by_factor: Dict[float, RuleScore], families: Sequence[str], field_name: str
 ) -> set:
-    """Which ends ("smallest", "largest") of a seed's factor grid are the best factor of some family."""
+    """Which ends ("smallest", "largest") of a seed rule's factor grid are the best factor of some family."""
     ends = set()
     smallest_factor, largest_factor = min(score_by_factor), max(score_by_factor)
     for family in families:
@@ -285,8 +762,8 @@ def _grid_ends_holding_a_family_optimum(
 def _standardization_from_seed_scores(
     score_by_seed_and_factor: Dict[str, Dict[float, RuleScore]], families: Sequence[str]
 ) -> FamilyStandardization:
-    """Center and scale per family and score field: mean and standard deviation, over the seeds, of the
-    family mean each seed reaches at the factor that is best for that family and field."""
+    """Center and scale per family and score field: mean and standard deviation (ddof 1), over the seed rules,
+    of the family mean each seed rule reaches at the factor that is best for that family and field."""
     center: Dict[str, Dict[str, float]] = {family: {} for family in families}
     scale: Dict[str, Dict[str, float]] = {family: {} for family in families}
     for family in families:
@@ -312,11 +789,19 @@ def tune_seeds(
     extend_grid: bool = True,
     candidate_count: int = 3,
 ) -> SeedTuning:
-    """Tune the learning rate of every seed rule on the evaluator's problems."""
+    """Tune the learning rate of every seed rule on the evaluator's problems.
+
+    Every seed rule is scored at every factor of ``LEARNING_RATE_FACTORS``; while the best factor of some
+    family is the smallest or the largest factor scored, the next factor of ``SMALLER_LEARNING_RATE_FACTORS``
+    or ``LARGER_LEARNING_RATE_FACTORS`` is added. The tuned seed rule is the factor with the lowest selection
+    value among the valid ones (among all when none is valid), on the fixed weighting that the same scores
+    give. Up to ``candidate_count`` factors are handed over to selection (``hand_over_candidates``).
+    """
     seeds = build_seed_genomes(genome_config)
     families = list(problem_indices_by_family(evaluator.problems))
     field_name = SCORE_FIELD_BY_SELECTION_OBJECTIVE[selection_objective]
     score_by_seed_and_factor: Dict[str, Dict[float, RuleScore]] = {name: {} for name in seeds}
+    rules_run_before = evaluator.rules_run
 
     def score_factors(seed_factor_pairs: List[Tuple[str, float]]) -> None:
         genomes = [scale_learning_rate(seeds[name], factor) for name, factor in seed_factor_pairs]
@@ -342,118 +827,198 @@ def tune_seeds(
     standardization = _standardization_from_seed_scores(score_by_seed_and_factor, families)
     tuned_seeds: Dict[str, UpdateRuleGenome] = {}
     candidates: Dict[str, List[UpdateRuleGenome]] = {}
-    table: Dict[str, Dict] = {}
+    tuning_record_by_seed_rule: Dict[str, Dict] = {}
     for name, seed in seeds.items():
         score_by_factor = score_by_seed_and_factor[name]
         factors = sorted(score_by_factor)
-        valid_factors = [factor for factor in factors if score_by_factor[factor].valid]
         value_by_factor = {
             factor: selection_value(score_by_factor[factor], selection_objective, standardization) for factor in factors
         }
-        ranked_factors = sorted(valid_factors or factors, key=value_by_factor.get)
-        best_factor = ranked_factors[0]
-        candidates[name] = []
-        for factor in ranked_factors[:candidate_count]:
-            candidate = scale_learning_rate(seed, factor)
-            candidate.seed_name = name
-            candidate.learning_rate_factor = factor
-            candidates[name].append(candidate)
-        tuned_seeds[name] = candidates[name][0]
-        table[name] = {
+        scored_factors = []
+        for order, factor in enumerate(factors):
+            genome = scale_learning_rate(seed, factor)
+            genome.seed_name = name
+            genome.learning_rate_factor = factor
+            scored_factors.append(ScoredRule(value_by_factor[factor], order, genome, score_by_factor[factor]))
+        best_factor = best_valid_or_best(scored_factors).genome.learning_rate_factor
+        candidates[name] = [scored_rule.genome for scored_rule in hand_over_candidates(scored_factors, candidate_count)]
+        tuned_seeds[name] = next(
+            scored_rule.genome
+            for scored_rule in scored_factors
+            if scored_rule.genome.learning_rate_factor == best_factor
+        )
+        tuning_record_by_seed_rule[name] = {
             "default_learning_rate": SEED_RULES[name][1],
             "best_factor": best_factor,
             "best_factor_is_at_grid_edge": best_factor in (factors[0], factors[-1]),
-            "has_valid_factor": bool(valid_factors),
+            "has_valid_factor": any(score.valid for score in score_by_factor.values()),
+            "candidate_count_handed_to_selection": len(candidates[name]),
             "selection_value_by_factor": {str(factor): value_by_factor[factor] for factor in factors},
             "family_mean_by_factor": {
                 family: {str(factor): _family_mean(score_by_factor[factor], family, field_name) for factor in factors}
                 for family in families
             },
-            "diverged_problems_by_factor": {
+            "diverged_problem_count_by_factor": {
                 str(factor): score_by_factor[factor].diverged_problem_count for factor in factors
             },
         }
-    return SeedTuning(tuned_seeds=tuned_seeds, candidates=candidates, table=table, standardization=standardization)
+    return SeedTuning(
+        tuned_seeds=tuned_seeds,
+        candidates=candidates,
+        tuning_record_by_seed_rule=tuning_record_by_seed_rule,
+        standardization=standardization,
+        rules_run=evaluator.rules_run - rules_run_before,
+    )
 
 
 def tune_seed_learning_rates(
-    genome_config,
-    problems,
-    steps: int,
-    selection_objective: str = DEFAULT_SELECTION_OBJECTIVE,
-    evaluator: Optional[RuleEvaluator] = None,
+    genome_config, problems, steps: int, selection_objective: str = DEFAULT_SELECTION_OBJECTIVE
 ) -> Tuple[Dict[str, UpdateRuleGenome], Dict]:
-    """Return every seed at its best learning-rate factor on ``problems``, and the tuning table."""
-    if evaluator is not None:
+    """Return every seed rule at its best learning-rate factor on ``problems`` and the tuning records."""
+    with RuleEvaluator(problems, steps) as evaluator:
         seed_tuning = tune_seeds(genome_config, evaluator, selection_objective)
-    else:
-        with RuleEvaluator(problems, steps) as own_evaluator:
-            seed_tuning = tune_seeds(genome_config, own_evaluator, selection_objective)
-    return seed_tuning.tuned_seeds, seed_tuning.table
+    return seed_tuning.tuned_seeds, seed_tuning.tuning_record_by_seed_rule
 
 
-def tune_seed_hyperparameters(
+# --------------------------------------------------------------------------------------------------
+# Random search
+# --------------------------------------------------------------------------------------------------
+def hyperparameter_positions_in_ranges(seed_name: str, hyperparameters: Dict[str, float]) -> Dict[str, float]:
+    """Where each hyperparameter of ``seed_name`` lies in the range a random search draws it from: 0 at the
+    lower end, 1 at the upper end, on the logarithmic scale of the draw (of 1 - value for a decay rate)."""
+    positions: Dict[str, float] = {}
+    for hyperparameter_name, (scale, low, high) in SEED_HYPERPARAMETER_RANGES.get(seed_name, {}).items():
+        if hyperparameter_name not in hyperparameters:
+            continue
+        value = float(hyperparameters[hyperparameter_name])
+        drawn_value = 1.0 - value if scale == "one_minus_log" else value
+        if drawn_value <= 0.0:
+            positions[hyperparameter_name] = float("nan")
+            continue
+        positions[hyperparameter_name] = (math.log(drawn_value) - math.log(low)) / (math.log(high) - math.log(low))
+    return positions
+
+
+def learning_rate_log10_offset(genome, seed_name: str, grid_tuned_factor: float) -> Optional[float]:
+    """log10 of a seed-rule genome's learning rate over the grid-tuned learning rate; None without a record."""
+    learning_rate = getattr(genome, "hyperparameters", {}).get("learning_rate")
+    if learning_rate is None:
+        return None
+    return math.log10(float(learning_rate) / (SEED_RULES[seed_name][1] * grid_tuned_factor))
+
+
+@dataclass
+class RandomSearchResult:
+    """Result of ``random_search_over_seed_hyperparameters``."""
+
+    # name -> the candidates that the seed rule's random search hands over to selection, best first
+    candidates: Dict[str, List[UpdateRuleGenome]]
+    # name -> the record of the seed rule's random search
+    record_by_seed_rule: Dict[str, Dict]
+    budget: int
+    rules_run: int
+    rules_run_on_the_shared_evaluator: int
+
+
+def random_search_over_seed_hyperparameters(
     genome_config,
     evaluator: RuleEvaluator,
     seed_tuning: SeedTuning,
     selection_objective: str,
-    trials_per_seed: int,
+    rules_per_search: int,
     random_seed: int,
     candidate_count: int = 10,
-) -> Tuple[Dict[str, List[UpdateRuleGenome]], Dict[str, Dict]]:
+) -> RandomSearchResult:
     """Random search over the learning rate and the other hyperparameters of every seed rule.
 
-    The first trial of a seed is its grid-tuned version, so the search result is never worse than it on the
+    The budget of ``rules_per_search`` rules is divided over the seed rules (``rule_quota_by_seed_rule``). The
+    first trial of a seed rule is its grid-tuned version, so the search result is never worse than it on the
     evaluator's problems. In the other trials the learning rate is drawn log-uniformly within
-    ``RANDOM_SEARCH_LEARNING_RATE_DECADES`` decades of the grid-tuned value and every other hyperparameter
-    from ``SEED_HYPERPARAMETER_RANGES``. Returns, per seed, the best ``candidate_count`` valid trials (best
-    first) and a table.
+    ``RANDOM_SEARCH_LEARNING_RATE_DECADES`` decades of the grid-tuned value and every other hyperparameter from
+    ``SEED_HYPERPARAMETER_RANGES``; a draw that repeats a rule is left out. Each seed rule hands over up to
+    ``candidate_count`` trials (``hand_over_candidates``: valid trials, all trials when none is valid).
     """
     random_generator = random.Random(random_seed)
-    trials: List[Tuple[str, UpdateRuleGenome]] = []
+    quota_by_seed_rule = rule_quota_by_seed_rule(rules_per_search)
+    trials_by_seed_rule: Dict[str, List[UpdateRuleGenome]] = {}
+    draws_by_seed_rule: Dict[str, int] = {}
     for name in SEED_RULES:
-        trials.append((name, seed_tuning.tuned_seeds[name]))
-        tuned_learning_rate = SEED_RULES[name][1] * seed_tuning.table[name]["best_factor"]
-        for _ in range(max(0, trials_per_seed - 1)):
-            learning_rate = tuned_learning_rate * 10.0 ** random_generator.uniform(
+        trials: List[UpdateRuleGenome] = []
+        seen_content_keys: set = set()
+        quota = quota_by_seed_rule[name]
+        if quota >= 1:
+            grid_tuned = copy.deepcopy(seed_tuning.tuned_seeds[name])
+            trials.append(grid_tuned)
+            seen_content_keys.add(rule_content_key(grid_tuned))
+        grid_tuned_learning_rate = SEED_RULES[name][1] * seed_tuning.tuning_record_by_seed_rule[name]["best_factor"]
+        draw_count = 0
+        while len(trials) < quota and draw_count < RANDOM_SEARCH_DRAWS_PER_RULE_LIMIT * quota:
+            draw_count += 1
+            learning_rate = grid_tuned_learning_rate * 10.0 ** random_generator.uniform(
                 -RANDOM_SEARCH_LEARNING_RATE_DECADES, RANDOM_SEARCH_LEARNING_RATE_DECADES
             )
             hyperparameters = sample_seed_hyperparameters(name, random_generator)
             trial_genome = build_seed_genomes(
                 genome_config, learning_rates={name: learning_rate}, hyperparameters={name: hyperparameters}
             )[name]
-            trials.append((name, trial_genome))
-    trial_scores = evaluator.score_many([genome for _, genome in trials])
+            content_key = rule_content_key(trial_genome)
+            if content_key in seen_content_keys:
+                continue
+            seen_content_keys.add(content_key)
+            trials.append(trial_genome)
+        trials_by_seed_rule[name] = trials
+        draws_by_seed_rule[name] = draw_count
+    budget = SearchBudget(evaluator, rules_per_search)
+    all_trials = [trial for trials in trials_by_seed_rule.values() for trial in trials]
+    all_scores = iter(budget.score_within_budget(all_trials))
     candidates: Dict[str, List[UpdateRuleGenome]] = {}
-    table: Dict[str, Dict] = {}
-    for name in SEED_RULES:
-        seed_trials = [
-            (selection_value(score, selection_objective, seed_tuning.standardization), trial_index, genome, score)
-            for trial_index, ((trial_name, genome), score) in enumerate(zip(trials, trial_scores))
-            if trial_name == name
-        ]
-        valid_trials = sorted((trial for trial in seed_trials if trial[3].valid), key=lambda trial: trial[:2])
-        ranked_trials = valid_trials or sorted(seed_trials, key=lambda trial: trial[:2])
-        candidates[name] = []
-        for _, _, genome, _ in ranked_trials[:candidate_count]:
-            candidate = copy.deepcopy(genome)
-            candidate.seed_name = name
-            candidates[name].append(candidate)
-        table[name] = {
-            "trials": len(seed_trials),
-            "valid_trials": len(valid_trials),
-            "grid_tuned_selection_value": seed_trials[0][0],
-            "best_selection_value": ranked_trials[0][0],
-            "best_hyperparameters": dict(getattr(ranked_trials[0][2], "hyperparameters", {})),
+    record_by_seed_rule: Dict[str, Dict] = {}
+    for name, trials in trials_by_seed_rule.items():
+        scored_trials = []
+        for trial_index, trial in enumerate(trials):
+            score = next(all_scores)
+            trial.seed_name = name
+            value = selection_value(score, selection_objective, seed_tuning.standardization)
+            scored_trials.append(ScoredRule(value, trial_index, trial, score))
+        if not scored_trials:
+            candidates[name] = []
+            record_by_seed_rule[name] = {"rules_run": 0, "draw_count": draws_by_seed_rule[name]}
+            continue
+        best_trial = best_valid_or_best(scored_trials)
+        candidates[name] = [scored_rule.genome for scored_rule in hand_over_candidates(scored_trials, candidate_count)]
+        best_factor = seed_tuning.tuning_record_by_seed_rule[name]["best_factor"]
+        record_by_seed_rule[name] = {
+            "rules_run": len(scored_trials),
+            "draw_count": draws_by_seed_rule[name],
+            "valid_trial_count": sum(1 for scored_trial in scored_trials if scored_trial.score.valid),
+            "grid_tuned_selection_value": scored_trials[0].selection_value,
+            "best_selection_value_on_meta_training": best_trial.selection_value,
+            "best_trial_is_the_grid_tuned_seed_rule": best_trial.order_of_appearance == 0,
+            "best_hyperparameters_on_meta_training": dict(getattr(best_trial.genome, "hyperparameters", {})),
+            "best_learning_rate_log10_offset_from_grid_tuning": learning_rate_log10_offset(
+                best_trial.genome, name, best_factor
+            ),
+            "best_hyperparameter_positions_in_ranges": hyperparameter_positions_in_ranges(
+                name, getattr(best_trial.genome, "hyperparameters", {})
+            ),
+            "candidate_count_handed_to_selection": len(candidates[name]),
         }
-    return candidates, table
+    return RandomSearchResult(
+        candidates=candidates,
+        record_by_seed_rule=record_by_seed_rule,
+        budget=int(rules_per_search),
+        rules_run=budget.rules_run,
+        rules_run_on_the_shared_evaluator=budget.rules_run_on_the_shared_evaluator,
+    )
 
 
 # --------------------------------------------------------------------------------------------------
 # Evolution
 # --------------------------------------------------------------------------------------------------
-class GenerationRecorder(neat.reporting.BaseReporter):
-    """Keeps, per generation, the best score and the population's validity and novelty."""
+class GenerationRecorder:
+    """Keeps a record of every generation: the genomes scored and the rules run, how many genomes are valid
+    and how many of those have a structure that is not a seed rule's, the species sizes and the scores of the
+    rule with the lowest selection value."""
 
     def __init__(
         self,
@@ -466,64 +1031,106 @@ class GenerationRecorder(neat.reporting.BaseReporter):
         self.selection_objective = selection_objective
         self.standardization = standardization
 
-    def record(self, generation: int, genomes: Sequence, scores: Dict[int, RuleScore]) -> None:
-        def value_of(genome) -> float:
-            return selection_value(scores[genome.key], self.selection_objective, self.standardization)
-
-        valid = [genome for genome in genomes if scores[genome.key].valid]
-        best = min(valid, key=value_of) if valid else None
-        best_score = scores[best.key] if best is not None else None
+    def record(
+        self,
+        generation: int,
+        genomes: Sequence,
+        scores: Sequence[Optional[RuleScore]],
+        species_sizes: Sequence[int],
+        new_rules_run: int,
+        rules_run_so_far: int,
+    ) -> None:
+        scored = [(genome, score) for genome, score in zip(genomes, scores) if score is not None]
+        valid_genomes = [(genome, score) for genome, score in scored if score.valid]
+        best_valid_genome, best_score = (
+            min(
+                valid_genomes,
+                key=lambda pair: selection_value(pair[1], self.selection_objective, self.standardization),
+            )
+            if valid_genomes
+            else (None, None)
+        )
         self.history.append(
             {
                 "generation": generation,
-                "population": len(genomes),
-                "valid": len(valid),
-                "structurally_new": sum(
-                    1 for genome in valid if structure_signature(genome) not in self.seed_signatures
+                "population_size": len(genomes),
+                "scored_genome_count": len(scored),
+                "unscored_genome_count": len(genomes) - len(scored),
+                "new_rule_count": new_rules_run,
+                "rules_run_so_far": rules_run_so_far,
+                "valid_genome_count": len(valid_genomes),
+                "structurally_new_valid_genome_count": sum(
+                    1 for genome, _ in valid_genomes if is_structurally_new(genome, self.seed_signatures)
                 ),
-                "best_selection_value": value_of(best) if best is not None else None,
+                "species_sizes": sorted((int(size) for size in species_sizes), reverse=True),
+                "best_selection_value": (
+                    selection_value(best_score, self.selection_objective, self.standardization)
+                    if best_score is not None
+                    else None
+                ),
                 "best_final_validation_log_ratio": (
                     best_score.final_validation_log_ratio if best_score is not None else None
                 ),
-                "best_training_area_log_ratio": (
-                    best_score.training_area_log_ratio if best_score is not None else None
-                ),
+                "best_training_area_log_ratio": best_score.training_area_log_ratio if best_score is not None else None,
                 "best_validation_area_log_ratio": (
                     best_score.validation_area_log_ratio if best_score is not None else None
                 ),
-                "best_complexity": rule_complexity(best) if best is not None else None,
+                "best_complexity": rule_complexity(best_valid_genome) if best_valid_genome is not None else None,
             }
         )
 
 
 @dataclass
 class EvolutionResult:
-    """Result of ``evolve``. ``candidates`` holds the best distinct valid rules of all generations, best
-    first, as (genome, score on the evolution's problems); ``best_genome`` is the first of them."""
+    """Result of ``evolve``. ``candidates`` are the rules handed over to selection, best first, as (genome,
+    score on the evolution's problems) (``CandidatePool.best``); ``best_genome`` is the first of them."""
 
     best_genome: Optional[UpdateRuleGenome]
     best_score: Optional[RuleScore]
     history: List[Dict]
     candidates: List[Tuple[UpdateRuleGenome, RuleScore]]
+    budget: int = 0
+    rules_run: int = 0
+    rules_run_on_the_shared_evaluator: int = 0
+    scoring_requests: int = 0
+    budget_reached: bool = False
+    generations: int = 0
+
+
+def largest_generation_count_for(rules_per_search: int, population_size: int) -> int:
+    """The generation after which an evolution stops even when its budget is not used up."""
+    return GENERATION_LIMIT_FACTOR * max(1, math.ceil(rules_per_search / population_size))
 
 
 def evolve(
     config,
-    tuned_seeds,
-    problems,
-    steps: int,
-    generations: int,
+    tuned_seeds: Dict[str, UpdateRuleGenome],
+    evaluator,
+    rules_per_search: int,
     selection_objective: str = DEFAULT_SELECTION_OBJECTIVE,
-    evaluator: Optional[RuleEvaluator] = None,
     standardization: Optional[FamilyStandardization] = None,
     candidate_count: int = 10,
+    largest_generation_count: Optional[int] = None,
 ) -> EvolutionResult:
-    """Run NEAT from the tuned seeds and keep the best distinct rules of all generations."""
-    owns_evaluator = evaluator is None
-    if evaluator is None:
-        evaluator = RuleEvaluator(problems, steps)
+    """Run NEAT from the tuned seed rules until ``rules_per_search`` rules are run (``SearchBudget``).
+
+    The first generation holds every tuned seed rule once, unchanged, and fills the rest of the population
+    with children one change away from them: a child that a mutation leaves equal to its seed rule is mutated
+    again, up to ``FIRST_GENERATION_MUTATION_ATTEMPTS`` times (one call of ``UpdateRuleGenome.mutate`` leaves
+    a rule of one connection unchanged with probability of about 0.6 at the configured rates, and of about 0.8
+    in a search over constants). In the generation in which the budget runs out, genomes are
+    scored in order while it lasts and the others get ``INVALID_FITNESS``. The evolution also stops after
+    ``largest_generation_count`` generations (default ``largest_generation_count_for``). The valid rules of all
+    generations go into a ``CandidatePool``, whose ``best`` rules are handed over to selection.
+    """
     seed_list = list(tuned_seeds.values())
-    # New hidden nodes must not reuse a key of any seed, whichever config object built the seeds.
+    if config.pop_size < len(seed_list):
+        raise ValueError(
+            f"the population of {config.pop_size} genomes cannot hold each of the {len(seed_list)} seed rules once"
+        )
+    if largest_generation_count is None:
+        largest_generation_count = largest_generation_count_for(rules_per_search, config.pop_size)
+    # New hidden nodes must not reuse a key of any seed rule, whichever config object built the seed rules.
     largest_seed_node_key = max(max(genome.nodes) for genome in seed_list)
     config.genome_config.node_indexer = itertools.count(largest_seed_node_key + 1)
 
@@ -534,90 +1141,194 @@ def evolve(
         genome = copy.deepcopy(seed_list[index % len(seed_list)])
         genome.key = next_key + index
         genome.fitness = None
-        if index >= len(seed_list):  # every seed is present once unmutated; the rest start one mutation away
-            genome.mutate(config.genome_config)
+        if index >= len(seed_list):  # every seed rule is present once unchanged; the rest start one change away
+            seed_content_key = rule_content_key(genome)
+            for _ in range(FIRST_GENERATION_MUTATION_ATTEMPTS):
+                genome.mutate(config.genome_config)
+                if rule_content_key(genome) != seed_content_key:
+                    break
         initial_population[genome.key] = genome
     population.population = initial_population
     population.reproduction.genome_indexer = iter(range(next_key + config.pop_size, 10**9))
     population.species.speciate(config, population.population, population.generation)
 
+    budget = SearchBudget(evaluator, rules_per_search)
     recorder = GenerationRecorder(
         {structure_signature(seed) for seed in seed_list}, selection_objective, standardization
     )
-    # content key -> (selection value, order of first appearance, genome, score), for the best rules so far
-    best_by_content_key: Dict = {}
-    appearance_counter = itertools.count()
+    pool = CandidatePool(candidate_count)
 
     def evaluate_population(genome_pairs, neat_config):
         genomes = [genome for _, genome in genome_pairs]
-        scores = dict(zip((genome.key for genome in genomes), evaluator.score_many(genomes)))
-        assign_pareto_fitness(genomes, scores, selection_objective, standardization)
-        recorder.record(population.generation, genomes, scores)
-        for genome in genomes:
-            score = scores[genome.key]
-            if not score.valid:
-                continue
-            content_key = rule_content_key(genome)
-            if content_key not in best_by_content_key:
-                best_by_content_key[content_key] = (
-                    selection_value(score, selection_objective, standardization),
-                    next(appearance_counter),
-                    copy.deepcopy(genome),
-                    score,
-                )
-        if len(best_by_content_key) > candidate_count:
-            kept = sorted(best_by_content_key.items(), key=lambda item: item[1][:2])[:candidate_count]
-            best_by_content_key.clear()
-            best_by_content_key.update(kept)
-        latest = recorder.history[-1]
+        rules_run_before = budget.rules_run
+        scores = budget.score_within_budget(genomes)
+        scored_genomes = [genome for genome, score in zip(genomes, scores) if score is not None]
+        score_by_key = {genome.key: score for genome, score in zip(genomes, scores) if score is not None}
+        for genome, score in zip(genomes, scores):
+            if score is None:
+                genome.fitness = INVALID_FITNESS
+        assign_pareto_fitness(scored_genomes, score_by_key, selection_objective, standardization)
+        for genome in scored_genomes:
+            score = score_by_key[genome.key]
+            if score.valid:
+                pool.add(genome, score, selection_value(score, selection_objective, standardization))
+        pool.prune()
+        species_sizes = [len(species.members) for species in population.species.species.values()]
+        recorder.record(
+            population.generation,
+            genomes,
+            scores,
+            species_sizes,
+            budget.rules_run - rules_run_before,
+            budget.rules_run,
+        )
+        latest_generation_record = recorder.history[-1]
         logger.info(
-            "generation %d: valid %d/%d, structurally new %d, best %s %s (complexity %s)",
-            latest["generation"],
-            latest["valid"],
-            latest["population"],
-            latest["structurally_new"],
+            "generation %d: %d new rules (%d of %d), valid %d/%d, structurally new %d, species %s, best %s %s",
+            latest_generation_record["generation"],
+            latest_generation_record["new_rule_count"],
+            budget.rules_run,
+            budget.rule_budget,
+            latest_generation_record["valid_genome_count"],
+            latest_generation_record["scored_genome_count"],
+            latest_generation_record["structurally_new_valid_genome_count"],
+            latest_generation_record["species_sizes"],
             selection_objective,
-            f"{latest['best_selection_value']:.4f}" if latest["best_selection_value"] is not None else "none",
-            latest["best_complexity"],
+            (
+                f"{latest_generation_record['best_selection_value']:.4f}"
+                if latest_generation_record["best_selection_value"] is not None
+                else "none"
+            ),
         )
 
-    try:
-        population.run(evaluate_population, generations)
-    finally:
-        if owns_evaluator:
-            evaluator.close()
-    ranked = sorted(best_by_content_key.values(), key=lambda entry: entry[:2])
-    candidates = [(genome, score) for _, _, genome, score in ranked]
+    while budget.remaining_rules > 0 and len(recorder.history) < largest_generation_count:
+        population.run(evaluate_population, 1)
+    candidates = [(scored_rule.genome, scored_rule.score) for scored_rule in pool.best()]
     best_genome, best_score = candidates[0] if candidates else (None, None)
     return EvolutionResult(
-        best_genome=best_genome, best_score=best_score, history=recorder.history, candidates=candidates
+        best_genome=best_genome,
+        best_score=best_score,
+        history=recorder.history,
+        candidates=candidates,
+        budget=int(rules_per_search),
+        rules_run=budget.rules_run,
+        rules_run_on_the_shared_evaluator=budget.rules_run_on_the_shared_evaluator,
+        scoring_requests=budget.scoring_requests,
+        budget_reached=budget.remaining_rules == 0,
+        generations=len(recorder.history),
     )
 
 
+# --------------------------------------------------------------------------------------------------
+# Selection
+# --------------------------------------------------------------------------------------------------
 def select_on_problems(
     candidates: Sequence,
-    evaluator: Optional[RuleEvaluator],
+    evaluator,
     selection_objective: str = DEFAULT_SELECTION_OBJECTIVE,
     standardization: Optional[FamilyStandardization] = None,
 ) -> Tuple[object, Dict]:
-    """Return the candidate that is best on the evaluator's problems among those valid there, and a record.
+    """Return the candidate with the lowest selection value on the evaluator's problems among those valid
+    there, and a record of the selection.
 
-    ``candidates`` are ordered best first by the search that produced them. Without an evaluator, or when
-    no candidate is valid on its problems, the first candidate is returned.
+    ``candidates`` are ordered best first by the method that handed them over. When no candidate is valid on
+    the evaluator's problems the first candidate is returned, ``no_candidate_valid`` is true and a warning is
+    logged. Ties go to the earlier candidate.
     """
     if not candidates:
         raise ValueError("no candidate to select from")
-    record: Dict = {"candidates": len(candidates), "selected_candidate_index": 0, "selection_values": []}
-    if evaluator is None:
-        return candidates[0], record
     scores = evaluator.score_many(list(candidates))
     values = [selection_value(score, selection_objective, standardization) for score in scores]
-    record["selection_values"] = values
-    record["valid_on_selection_problems"] = [bool(score.valid) for score in scores]
-    valid_indices = [index for index, score in enumerate(scores) if score.valid]
-    if valid_indices:
-        record["selected_candidate_index"] = min(valid_indices, key=lambda index: (values[index], index))
-    return candidates[record["selected_candidate_index"]], record
+    valid_flags = [bool(score.valid) for score in scores]
+    valid_indices = [index for index, valid in enumerate(valid_flags) if valid]
+    selected_index = min(valid_indices, key=lambda index: (values[index], index)) if valid_indices else 0
+    record = {
+        "candidate_count": len(candidates),
+        "distinct_structure_count": len({structure_signature(candidate) for candidate in candidates}),
+        "distinct_score_count_on_selection_problems": len({per_problem_score_vector(score) for score in scores}),
+        "selection_values": values,
+        "valid_on_selection_problems": valid_flags,
+        "valid_candidate_count": len(valid_indices),
+        "no_candidate_valid": not valid_indices,
+        "selected_candidate_index": selected_index,
+        "selected_selection_value": values[selected_index],
+    }
+    if not valid_indices:
+        logger.warning("no candidate of %d is valid on the selection problems; the first is kept", len(candidates))
+    return candidates[selected_index], record
+
+
+def tuned_seed_rule_names() -> List[str]:
+    """The names of the grid-tuned seed rules and of their random searches, in this order."""
+    return list(SEED_RULES) + [name + RANDOM_SEARCH_SUFFIX for name in SEED_RULES]
+
+
+def resolve_best_tuned_seed(selection_records: Dict[str, Dict]) -> Dict:
+    """The comparator "best tuned seed rule" of the primary analysis.
+
+    Among the grid-tuned seed rules and the results of their random searches (``tuned_seed_rule_names``), the
+    rule whose selected candidate has the lowest selection value on the selection problems among those whose
+    selected candidate is valid there, or among all when none is; ties go to the rule named first.
+    """
+    rule_names = [name for name in tuned_seed_rule_names() if name in selection_records]
+    if not rule_names:
+        raise ValueError("no tuned seed rule was selected")
+
+    def selected_is_valid(name: str) -> bool:
+        record = selection_records[name]
+        return bool(record["valid_on_selection_problems"][record["selected_candidate_index"]])
+
+    valid_rule_names = [name for name in rule_names if selected_is_valid(name)]
+    best_rule_name = min(
+        valid_rule_names or rule_names,
+        key=lambda name: (selection_records[name]["selected_selection_value"], rule_names.index(name)),
+    )
+    return {
+        "rule": best_rule_name,
+        "selection_value": selection_records[best_rule_name]["selected_selection_value"],
+        "valid_on_selection_problems": best_rule_name in valid_rule_names,
+        "rules_considered": rule_names,
+        "valid_rules": valid_rule_names,
+    }
+
+
+def _failure_counts(score: RuleScore, problem_indices: Sequence[int]) -> Dict[str, int]:
+    """Problems that diverged and problems that end above their initial validation loss (a diverged problem
+    counts as both)."""
+    return {
+        "problem_count": len(problem_indices),
+        "diverged_problem_count": int(sum(bool(score.per_problem_diverged[index]) for index in problem_indices)),
+        "problem_count_ending_above_initial_validation_loss": int(
+            sum(score.per_problem_final_validation_log_ratio[index] > 0.0 for index in problem_indices)
+        ),
+    }
+
+
+def check_rules_at_horizon(
+    rules: Dict[str, object], problems: Sequence[EvaluationProblem], steps: int, worker_count: int = 1
+) -> Dict:
+    """Score every rule on ``problems`` at ``steps`` steps and report which rules are valid there, with the
+    failure counts of every family; ``rules_not_valid`` lists the others."""
+    names = list(rules)
+    with RuleEvaluator(problems, steps, worker_count) as evaluator:
+        scores = dict(zip(names, evaluator.score_many([rules[name] for name in names])))
+    indices_by_family = problem_indices_by_family(problems)
+    record_by_rule: Dict[str, Dict] = {}
+    for name in names:
+        score = scores[name]
+        record_by_rule[name] = {
+            "valid": bool(score.valid),
+            "by_family": (
+                {family: _failure_counts(score, indices) for family, indices in indices_by_family.items()}
+                if score.per_problem_final_validation_log_ratio
+                else {}
+            ),
+        }
+    return {
+        "steps": steps,
+        "rules": record_by_rule,
+        "rules_not_valid": [name for name in names if not record_by_rule[name]["valid"]],
+    }
 
 
 # --------------------------------------------------------------------------------------------------
@@ -627,132 +1338,169 @@ def _has_missing_value(values: Sequence[float]) -> bool:
     return any(math.isnan(value) for value in values)
 
 
+def _ends_above_initial(values: Sequence[float]) -> List[bool]:
+    return [value > 0.0 for value in values]
+
+
 def compare_on_held_out(
     rules: Dict[str, object],
     problems: Sequence[EvaluationProblem],
     steps: int,
-    candidate_names: Sequence[str] = ("evolved",),
+    candidate_names: Sequence[str] = (PRIMARY_CANDIDATE,),
+    tuned_seed_names: Optional[Sequence[str]] = None,
+    claim_families: Optional[Sequence[str]] = None,
     worker_count: int = 1,
-    standardization: Optional[FamilyStandardization] = None,
 ) -> Dict:
-    """Score every named rule on ``problems`` and test each candidate against every other rule (paired).
+    """Score every named rule on ``problems`` and compare each candidate with every other rule, family by family.
 
-    The result has three parts.
+    The result has these parts.
 
-    ``rules[name]``: complexity and, per family, the mean and median log ratios and the number of problems
-    on which the rule diverged; with ``standardization``, also the standardized value over its families.
+    ``rules[name]``: ``complexity``, ``update_scale`` and, per family, ``problem_count``,
+    ``diverged_problem_count``, ``problem_count_ending_above_initial_validation_loss`` (a diverged problem
+    counts as both), ``median`` and
+    ``mean_depends_on_cap`` by score field (None where a field is not defined); a rule whose graph could not
+    be run has ``could_not_be_scored``.
 
-    ``tests[candidate][group][score field][other rule]``: ``paired_comparison`` of the candidate with that
-    rule over the problems of ``group``. A group is one family or, when ``standardization`` covers two or
-    more of the families, ``STANDARDIZED_GROUP``: all problems of those families with each log ratio divided
-    by its family's scale. ``tests[candidate][group][score field]["summary"]`` holds the largest p-value
-    over the other rules that are not candidates and whether the candidate's mean is lower than every one
-    of theirs.
+    ``tests[candidate][family][score field][other rule]``: ``compare_candidate_with_baseline`` of the candidate
+    and the other rule on the problems of the family, with the discordant counts
+    ``discordant_count_candidate_ends_above_initial`` and ``discordant_count_other_ends_above_initial``.
+    A field that is not defined on every problem of the family (the final training loss of a streaming
+    family) is not tested there. ``add_holm_adjustment`` adds the Holm-adjusted p-values.
 
-    ``per_problem_log_ratios[name][score field]``: the values behind every mean, in the order of
-    ``problem_families``; ``families`` lists the families in order of first appearance.
+    ``claims_over_families[candidate][score field][other rule]``: the intersection-union claim that the
+    candidate is lower than the other rule in every family of ``claim_families`` (default: every family of
+    ``problems``): ``one_sided_p_candidate_lower_by_family``, ``intersection_union_p_value`` and
+    ``candidate_lower_on_the_typical_problem_in_every_family`` (the Hodges-Lehmann estimate is below zero in
+    every family). A claim is made only where the field is tested in every family of ``claim_families``.
+
+    ``every_tuned_seed[candidate][score field]``: the claim that the candidate is lower on the typical problem
+    than every rule of ``tuned_seed_names`` (default: every rule that is not a candidate) in every family of
+    ``claim_families``: ``tuned_seeds``, ``families``, ``intersection_union_p_value`` (the largest one-sided p
+    over those rules and families) and ``candidate_lower_on_the_typical_problem_than_every_tuned_seed_in_every_family``.
+
+    ``per_problem_log_ratios[name][score field]`` and ``per_problem_diverged[name]``: the values behind every
+    test, in the order of ``problem_families``; ``families`` lists the families in order of first appearance.
     """
     names = list(rules)
     with RuleEvaluator(problems, steps, worker_count) as evaluator:
         scores = dict(zip(names, evaluator.score_many([rules[name] for name in names])))
     indices_by_family = problem_indices_by_family(problems)
-    standardized_families = (
-        [family for family in indices_by_family if family in standardization.center]
-        if standardization is not None
-        else []
-    )
+    families = list(indices_by_family)
+    claim_families = list(families if claim_families is None else claim_families)
+    unknown_claim_families = sorted(set(claim_families) - set(families))
+    if unknown_claim_families:
+        raise ValueError(f"claims over families without problems here: {unknown_claim_families}")
     scored_names = [name for name in names if scores[name].per_problem_final_validation_log_ratio]
+    present_candidates = [name for name in candidate_names if name in scored_names]
+    if tuned_seed_names is None:
+        tuned_seed_names = [name for name in scored_names if name not in candidate_names]
+    tuned_seed_names = [name for name in tuned_seed_names if name in scored_names]
 
     rule_table: Dict[str, Dict] = {}
     for name in names:
         score = scores[name]
-        row: Dict = {"complexity": rule_complexity(rules[name]), "update_scale": update_scale_of(rules[name])}
-        if name not in scored_names:  # the graph could not be evaluated
-            row["could_not_be_scored"] = True
-            rule_table[name] = row
+        rule_row: Dict = {"complexity": rule_complexity(rules[name]), "update_scale": update_scale_of(rules[name])}
+        if name not in scored_names:  # the graph could not be run
+            rule_row["could_not_be_scored"] = True
+            rule_table[name] = rule_row
             continue
-        row["diverged_problems"] = score.diverged_problem_count
-        row["by_family"] = {}
+        rule_row["by_family"] = {}
         for family, problem_indices in indices_by_family.items():
-            family_row: Dict = {
-                "problems": len(problem_indices),
-                "diverged_problems": int(sum(score.per_problem_diverged[index] for index in problem_indices)),
-            }
+            family_row: Dict = _failure_counts(score, problem_indices)
+            family_row["median"], family_row["mean_depends_on_cap"] = {}, {}
             for field_name in SCORE_FIELDS:
                 values = [getattr(score, f"per_problem_{field_name}")[index] for index in problem_indices]
                 defined_values = [value for value in values if not math.isnan(value)]
-                family_row[f"mean_{field_name}"] = mean_of_defined(values)
-                family_row[f"median_{field_name}"] = (
-                    float(np.median(defined_values)) if defined_values else float("nan")
+                family_row["median"][field_name] = float(np.median(defined_values)) if defined_values else None
+                family_row["mean_depends_on_cap"][field_name] = (
+                    float(np.mean(defined_values)) if defined_values else None
                 )
-            row["by_family"][family] = family_row
-        if len(standardized_families) >= 1:
-            row["standardized"] = {
-                field_name: float(
-                    np.mean(
-                        [
-                            standardization.standardized_family_value(
-                                row["by_family"][family][f"mean_{field_name}"], family, field_name
-                            )
-                            for family in standardized_families
-                        ]
-                    )
-                )
-                for field_name in SCORE_FIELDS
-            }
-        rule_table[name] = row
+            rule_row["by_family"][family] = family_row
+        rule_table[name] = rule_row
 
-    # group name -> (problem indices, whether values are divided by the family scale)
-    groups: Dict[str, Tuple[List[int], bool]] = {
-        family: (problem_indices, False) for family, problem_indices in indices_by_family.items()
-    }
-    if len(standardized_families) >= 2:
-        pooled_indices = [index for family in standardized_families for index in indices_by_family[family]]
-        groups[STANDARDIZED_GROUP] = (pooled_indices, True)
-
-    def group_values(name: str, field_name: str, problem_indices: List[int], standardized: bool) -> List[float]:
-        if standardized:
-            all_values = standardization.standardized_per_problem_values(scores[name], problems, field_name)
-        else:
-            all_values = getattr(scores[name], f"per_problem_{field_name}")
-        return [all_values[index] for index in problem_indices]
+    def family_values(name: str, field_name: str, family: str) -> List[float]:
+        all_values = getattr(scores[name], f"per_problem_{field_name}")
+        return [all_values[index] for index in indices_by_family[family]]
 
     tests: Dict[str, Dict] = {}
-    present_candidates = [name for name in candidate_names if name in scored_names]
+    claims_over_families: Dict[str, Dict] = {}
+    every_tuned_seed: Dict[str, Dict] = {}
     for candidate_name in present_candidates:
-        tests[candidate_name] = {}
-        for group_name, (problem_indices, standardized) in groups.items():
-            tests[candidate_name][group_name] = {}
+        tests[candidate_name] = {family: {} for family in families}
+        for family in families:
             for field_name in SCORE_FIELDS:
-                candidate_values = group_values(candidate_name, field_name, problem_indices, standardized)
+                candidate_values = family_values(candidate_name, field_name, family)
                 if _has_missing_value(candidate_values):
                     continue
-                field_tests: Dict[str, object] = {}
-                p_values_against_baselines: List[float] = []
-                mean_differences_against_baselines: List[float] = []
+                candidate_final_values = family_values(candidate_name, "final_validation_log_ratio", family)
+                tests_of_field: Dict[str, Dict] = {}
                 for other_name in scored_names:
                     if other_name == candidate_name:
                         continue
-                    other_values = group_values(other_name, field_name, problem_indices, standardized)
+                    other_values = family_values(other_name, field_name, family)
                     if _has_missing_value(other_values):
                         continue
-                    field_tests[other_name] = paired_comparison(candidate_values, other_values)
-                    if other_name not in present_candidates:
-                        p_values_against_baselines.append(field_tests[other_name]["wilcoxon_two_sided_p"])
-                        mean_differences_against_baselines.append(field_tests[other_name]["mean_difference"])
-                field_tests["summary"] = {
-                    "baselines": len(p_values_against_baselines),
-                    "largest_p_over_baselines": largest_p_value(p_values_against_baselines),
-                    "candidate_mean_is_lower_than_every_baseline": bool(mean_differences_against_baselines)
-                    and all(difference < 0.0 for difference in mean_differences_against_baselines),
+                    test = compare_candidate_with_baseline(candidate_values, other_values)
+                    candidate_above = _ends_above_initial(candidate_final_values)
+                    other_above = _ends_above_initial(family_values(other_name, "final_validation_log_ratio", family))
+                    test["discordant_count_candidate_ends_above_initial"] = sum(
+                        1 for first, second in zip(candidate_above, other_above) if first and not second
+                    )
+                    test["discordant_count_other_ends_above_initial"] = sum(
+                        1 for first, second in zip(candidate_above, other_above) if second and not first
+                    )
+                    tests_of_field[other_name] = test
+                tests[candidate_name][family][field_name] = tests_of_field
+
+        claims_over_families[candidate_name] = {}
+        every_tuned_seed[candidate_name] = {}
+        for field_name in SCORE_FIELDS:
+            if not claim_families or any(field_name not in tests[candidate_name][family] for family in claim_families):
+                continue
+            claims_of_field: Dict[str, Dict] = {}
+            for other_name in scored_names:
+                if other_name == candidate_name or any(
+                    other_name not in tests[candidate_name][family][field_name] for family in claim_families
+                ):
+                    continue
+                family_tests = {
+                    family: tests[candidate_name][family][field_name][other_name] for family in claim_families
                 }
-                tests[candidate_name][group_name][field_name] = field_tests
+                p_value_by_family = {
+                    family: test["signed_rank_test"]["one_sided_p_candidate_lower"]
+                    for family, test in family_tests.items()
+                }
+                claims_of_field[other_name] = {
+                    "one_sided_p_candidate_lower_by_family": p_value_by_family,
+                    "intersection_union_p_value": intersection_union_p_value(list(p_value_by_family.values())),
+                    "candidate_lower_on_the_typical_problem_in_every_family": all(
+                        test["hodges_lehmann"]["estimate"] is not None and test["hodges_lehmann"]["estimate"] < 0.0
+                        for test in family_tests.values()
+                    ),
+                }
+            claims_over_families[candidate_name][field_name] = claims_of_field
+            baselines_of_claim = [name for name in tuned_seed_names if name in claims_of_field]
+            if baselines_of_claim:
+                every_tuned_seed[candidate_name][field_name] = {
+                    "tuned_seeds": baselines_of_claim,
+                    "families": claim_families,
+                    "intersection_union_p_value": intersection_union_p_value(
+                        [claims_of_field[name]["intersection_union_p_value"] for name in baselines_of_claim]
+                    ),
+                    "candidate_lower_on_the_typical_problem_than_every_tuned_seed_in_every_family": all(
+                        claims_of_field[name]["candidate_lower_on_the_typical_problem_in_every_family"]
+                        for name in baselines_of_claim
+                    ),
+                }
     return {
         "steps": steps,
-        "families": list(indices_by_family),
+        "families": families,
+        "claim_families": claim_families,
         "problem_families": [problem.family for problem in problems],
         "rules": rule_table,
         "tests": tests,
+        "claims_over_families": claims_over_families,
+        "every_tuned_seed": every_tuned_seed,
         "per_problem_log_ratios": {
             name: {field_name: list(getattr(scores[name], f"per_problem_{field_name}")) for field_name in SCORE_FIELDS}
             for name in scored_names
@@ -764,106 +1512,430 @@ def compare_on_held_out(
 
 
 def add_holm_adjustment(comparisons: Sequence[Dict]) -> int:
-    """Add ``holm_adjusted_p`` to every paired test of the given comparisons; return the largest family size.
+    """Add ``holm_adjusted_one_sided_p_candidate_lower`` and ``holm_family_size`` to every test of the given
+    comparisons; return the largest family size.
 
-    One family is the set of rules one candidate is compared with on one group of problems and one score
-    field in one comparison. Which comparison is the primary one is fixed before a run
-    (``primary_endpoint`` in summary.json); the others are secondary.
+    One family is ``tests[candidate][family][score field]`` of one comparison: the one-sided p-values (the
+    candidate is lower) of one candidate against every other rule on the problems of one family in one score
+    field. These are secondary tests; the primary analysis has its own adjustment (``primary_analysis_result``).
     """
     largest_family_size = 0
     for comparison in comparisons:
         for candidate_tests in comparison["tests"].values():
-            for group_tests in candidate_tests.values():
-                for field_tests in group_tests.values():
-                    family = [test for other_name, test in field_tests.items() if other_name != "summary"]
-                    adjusted = holm_adjusted_p_values([test["wilcoxon_two_sided_p"] for test in family])
-                    for test, adjusted_p_value in zip(family, adjusted):
-                        test["holm_adjusted_p"] = adjusted_p_value
-                    field_tests["summary"]["holm_family_size"] = len(family)
-                    largest_family_size = max(largest_family_size, len(family))
+            for family_tests in candidate_tests.values():
+                for tests_of_field in family_tests.values():
+                    tests_of_one_holm_family = list(tests_of_field.values())
+                    adjusted_p_values = holm_adjusted_p_values(
+                        [test["signed_rank_test"]["one_sided_p_candidate_lower"] for test in tests_of_one_holm_family]
+                    )
+                    for test, adjusted_p_value in zip(tests_of_one_holm_family, adjusted_p_values):
+                        test["holm_adjusted_one_sided_p_candidate_lower"] = adjusted_p_value
+                        test["holm_family_size"] = len(tests_of_one_holm_family)
+                    largest_family_size = max(largest_family_size, len(tests_of_one_holm_family))
     return largest_family_size
 
 
+def mark_rules_not_valid_before_held_out_scoring(comparison: Dict, rules_not_valid: Iterable[str], check: str) -> None:
+    """Record in ``comparison`` which rules were not valid in the check made before any held-out problem was
+    scored at its horizon: ``check`` says which check, ``rules_not_valid_before_held_out_scoring`` lists the
+    rules and ``rules[name]["valid_before_held_out_scoring"]`` marks every rule."""
+    rules_not_valid = set(rules_not_valid)
+    comparison["check_before_held_out_scoring"] = check
+    comparison["rules_not_valid_before_held_out_scoring"] = [
+        name for name in comparison["rules"] if name in rules_not_valid
+    ]
+    for name, rule_row in comparison["rules"].items():
+        rule_row["valid_before_held_out_scoring"] = name not in rules_not_valid
+
+
+# --------------------------------------------------------------------------------------------------
+# Primary analysis
+# --------------------------------------------------------------------------------------------------
+def primary_analysis_specification(
+    training_families: Sequence[str], steps: int, selection_objective: str, search_modes: Sequence[str]
+) -> Dict:
+    """The primary analysis of one run, as written to ``protocol.json`` before anything is scored."""
+    candidate_is_run = PRIMARY_CANDIDATE_SEARCH_MODE in search_modes
+    return {
+        "candidate": PRIMARY_CANDIDATE,
+        "candidate_search_mode": PRIMARY_CANDIDATE_SEARCH_MODE,
+        "candidate_is_run": candidate_is_run,
+        "reason_without_candidate": (
+            None
+            if candidate_is_run
+            else f"--search-modes does not include {PRIMARY_CANDIDATE_SEARCH_MODE}, so the run has no"
+            f" {PRIMARY_CANDIDATE} rule and no primary analysis"
+        ),
+        "comparison": f"held_out_{steps}_steps",
+        "horizon_steps": steps,
+        "problems": "the held-out problems of the training families",
+        "families": list(training_families),
+        "score_field": SCORE_FIELD_BY_SELECTION_OBJECTIVE[selection_objective],
+        "difference": "candidate minus comparator on each problem, in log loss ratio; lower is better",
+        "test": (
+            "exact Wilcoxon signed-rank test with Pratt's treatment of zero differences, mid-ranks for ties and"
+            " the exact conditional null distribution (update_rule_statistics.exact_signed_rank_test), in each"
+            " family on its own"
+        ),
+        "direction": "one-sided: the candidate is lower (one_sided_p_candidate_lower)",
+        "estimate": (
+            "Hodges-Lehmann estimate of the difference with the interval that inverts the signed-rank test, and"
+            " the share of problems on which the candidate is lower"
+        ),
+        "combination_over_families": (
+            "intersection-union: a claim holds when the one-sided test rejects in every family; its p-value is"
+            " the largest per-family p-value (Berger 1982)"
+        ),
+        "level": PRIMARY_LEVEL,
+        "claims": [
+            {
+                "name": "lower_than_the_best_tuned_seed",
+                "comparator": BEST_TUNED_SEED,
+                "comparator_resolution": (
+                    "among the grid-tuned seed rules and the results of their random searches, the rule with the"
+                    " lowest selection value on the selection problems among those valid there, or among all when"
+                    " none is; resolved and written to selection.json before any held-out problem is scored"
+                ),
+                "comparator_is_run": True,
+            },
+            {
+                "name": "lower_than_constants_only",
+                "comparator": CONTROL_RULE,
+                "comparator_resolution": "the rule that selection chose for the constants_only evolution",
+                "comparator_is_run": "constants_only" in search_modes,
+            },
+        ],
+        "multiplicity": (
+            "Holm's step-down adjustment over the two claims (Holm 1979); a claim that cannot be made counts with"
+            " p-value 1, so the family always has two members. A claim holds when its adjusted p-value is at"
+            " most the level."
+        ),
+    }
+
+
+def _primary_claim_result(
+    comparison: Dict, candidate: str, comparator: Optional[str], families: Sequence[str], field_name: str
+) -> Dict:
+    candidate_tests = comparison["tests"].get(candidate, {})
+    if comparator is None:
+        return {"comparator": None, "available": False, "reason": "the comparator does not exist in this run"}
+    if not candidate_tests:
+        return {"comparator": comparator, "available": False, "reason": f"{candidate} was not scored"}
+    missing_families = [
+        family for family in families if comparator not in candidate_tests.get(family, {}).get(field_name, {})
+    ]
+    if missing_families:
+        return {
+            "comparator": comparator,
+            "available": False,
+            "reason": f"no test of {candidate} against {comparator} in {missing_families}",
+        }
+    by_family = {}
+    for family in families:
+        test = candidate_tests[family][field_name][comparator]
+        by_family[family] = {
+            "problem_count": test["problems"],
+            "one_sided_p_candidate_lower": test["signed_rank_test"]["one_sided_p_candidate_lower"],
+            "hodges_lehmann": test["hodges_lehmann"],
+            "share_of_problems_candidate_lower": test["share_of_problems_candidate_lower"],
+            "candidate_lower_on_problems": test["candidate_lower_on_problems"],
+            "candidate_higher_on_problems": test["candidate_higher_on_problems"],
+            "candidate_equal_on_problems": test["candidate_equal_on_problems"],
+            "discordant_count_candidate_ends_above_initial": test["discordant_count_candidate_ends_above_initial"],
+            "discordant_count_comparator_ends_above_initial": test["discordant_count_other_ends_above_initial"],
+        }
+    return {
+        "comparator": comparator,
+        "available": True,
+        "reason": None,
+        "by_family": by_family,
+        "intersection_union_p_value": intersection_union_p_value(
+            [family_result["one_sided_p_candidate_lower"] for family_result in by_family.values()]
+        ),
+        "candidate_lower_on_the_typical_problem_in_every_family": all(
+            family_result["hodges_lehmann"]["estimate"] is not None
+            and family_result["hodges_lehmann"]["estimate"] < 0.0
+            for family_result in by_family.values()
+        ),
+    }
+
+
+def primary_analysis_result(
+    specification: Dict, comparison: Optional[Dict], best_tuned_seed: Optional[str], selection_records: Dict
+) -> Dict:
+    """The primary analysis of ``specification`` on the comparison at its horizon.
+
+    Each claim gets its per-family tests, its intersection-union p-value, the Holm-adjusted p-value over the
+    two claims (an unavailable claim counts with p-value 1) and ``holds_at_level``.
+    ``candidate_valid_on_selection_problems`` is false when no candidate of the structure search was valid on
+    the selection problems; the analysis is then made with the first candidate, and the flag says so.
+    """
+    candidate = specification["candidate"]
+    result: Dict = {
+        "candidate": candidate,
+        "comparison": specification["comparison"],
+        "families": specification["families"],
+        "score_field": specification["score_field"],
+        "level": specification["level"],
+    }
+    if not specification["candidate_is_run"] or candidate not in selection_records or comparison is None:
+        result.update(
+            available=False,
+            reason=specification["reason_without_candidate"] or f"the search produced no valid {candidate} rule",
+            claims={},
+        )
+        return result
+    candidate_record = selection_records[candidate]
+    result["available"] = True
+    result["reason"] = None
+    result["candidate_valid_on_selection_problems"] = not candidate_record["no_candidate_valid"]
+    claims: Dict[str, Dict] = {}
+    for claim in specification["claims"]:
+        comparator = best_tuned_seed if claim["comparator"] == BEST_TUNED_SEED else claim["comparator"]
+        if comparator is not None and comparator not in selection_records:
+            comparator = None
+        claim_result = _primary_claim_result(
+            comparison, candidate, comparator, specification["families"], specification["score_field"]
+        )
+        if comparator is not None:
+            comparator_record = selection_records[comparator]
+            claim_result["comparator_valid_on_selection_problems"] = not comparator_record["no_candidate_valid"]
+        claims[claim["name"]] = claim_result
+    p_values = [claim_result.get("intersection_union_p_value", 1.0) for claim_result in claims.values()]
+    for claim_result, adjusted_p_value in zip(claims.values(), holm_adjusted_p_values(p_values)):
+        claim_result["holm_adjusted_p_value"] = adjusted_p_value
+        claim_result["holds_at_level"] = bool(claim_result["available"] and adjusted_p_value <= specification["level"])
+    result["claims"] = claims
+    return result
+
+
+# --------------------------------------------------------------------------------------------------
+# Update scales for held-out families
+# --------------------------------------------------------------------------------------------------
 def retune_update_scales(
     rules: Dict[str, object],
-    evaluator: RuleEvaluator,
+    evaluator,
     selection_objective: str = DEFAULT_SELECTION_OBJECTIVE,
+    extend_grid: bool = True,
 ) -> Tuple[Dict[str, object], Dict[str, Dict]]:
-    """Give every rule the update scale of ``UPDATE_SCALE_FACTORS`` that is best on the evaluator's problems.
+    """Give every rule the update scale that is best on the evaluator's problems (``scale_update``).
 
-    Every rule is treated alike, whichever search produced it. A factor on which the rule is not valid is
-    used only when no factor is valid.
+    Every rule is scored at every factor of ``UPDATE_SCALE_FACTORS``; while its best factor is the smallest or
+    the largest factor scored, the next factor of ``SMALLER_UPDATE_SCALE_FACTORS`` or
+    ``LARGER_UPDATE_SCALE_FACTORS`` is added, by the same procedure for every rule, whichever search produced
+    it. The best factor is the one with the lowest selection value among the valid ones, or among all when
+    none is valid.
     """
     names = list(rules)
-    scaled_rules = [
-        (name, factor, scale_update(rules[name], factor)) for name in names for factor in UPDATE_SCALE_FACTORS
-    ]
-    scores = evaluator.score_many([genome for _, _, genome in scaled_rules])
-    retuned: Dict[str, object] = {}
-    table: Dict[str, Dict] = {}
-    for name in names:
-        entries = [
-            (selection_value(score, selection_objective), factor, genome, score)
-            for (entry_name, factor, genome), score in zip(scaled_rules, scores)
-            if entry_name == name
+    score_by_rule_and_factor: Dict[str, Dict[float, RuleScore]] = {name: {} for name in names}
+
+    def score_factors(rule_factor_pairs: List[Tuple[str, float]]) -> None:
+        genomes = [scale_update(rules[name], factor) for name, factor in rule_factor_pairs]
+        for (name, factor), score in zip(rule_factor_pairs, evaluator.score_many(genomes)):
+            score_by_rule_and_factor[name][factor] = score
+
+    def best_factor_of(name: str) -> float:
+        scored_factors = [
+            ScoredRule(selection_value(score, selection_objective), order, factor, score)
+            for order, (factor, score) in enumerate(sorted(score_by_rule_and_factor[name].items()))
         ]
-        valid_entries = [entry for entry in entries if entry[3].valid]
-        best_value, best_factor, best_genome, _ = min(valid_entries or entries, key=lambda entry: entry[:2])
-        retuned[name] = best_genome
-        table[name] = {
+        return best_valid_or_best(scored_factors).genome
+
+    score_factors([(name, factor) for name in names for factor in UPDATE_SCALE_FACTORS])
+    if extend_grid:
+        unused_larger_factors = {name: list(LARGER_UPDATE_SCALE_FACTORS) for name in names}
+        unused_smaller_factors = {name: list(SMALLER_UPDATE_SCALE_FACTORS) for name in names}
+        while True:
+            requested_pairs: List[Tuple[str, float]] = []
+            for name in names:
+                best_factor = best_factor_of(name)
+                scored_factors = score_by_rule_and_factor[name]
+                if best_factor == max(scored_factors) and unused_larger_factors[name]:
+                    requested_pairs.append((name, unused_larger_factors[name].pop(0)))
+                if best_factor == min(scored_factors) and unused_smaller_factors[name]:
+                    requested_pairs.append((name, unused_smaller_factors[name].pop(0)))
+            if not requested_pairs:
+                break
+            score_factors(requested_pairs)
+
+    retuned: Dict[str, object] = {}
+    record_by_rule: Dict[str, Dict] = {}
+    for name in names:
+        score_by_factor = score_by_rule_and_factor[name]
+        best_factor = best_factor_of(name)
+        retuned[name] = scale_update(rules[name], best_factor)
+        record_by_rule[name] = {
             "best_update_scale_factor": best_factor,
-            "best_factor_is_at_grid_edge": best_factor in (UPDATE_SCALE_FACTORS[0], UPDATE_SCALE_FACTORS[-1]),
-            "has_valid_factor": bool(valid_entries),
-            "selection_value": best_value,
-            "selection_value_by_factor": {str(factor): value for value, factor, _, _ in entries},
+            "best_factor_is_at_grid_edge": best_factor in (min(score_by_factor), max(score_by_factor)),
+            "grid_was_extended": len(score_by_factor) > len(UPDATE_SCALE_FACTORS),
+            "has_valid_factor": any(score.valid for score in score_by_factor.values()),
+            "selection_value": selection_value(score_by_factor[best_factor], selection_objective),
+            "selection_value_by_factor": {
+                str(factor): selection_value(score, selection_objective)
+                for factor, score in sorted(score_by_factor.items())
+            },
         }
-    return retuned, table
+    return retuned, record_by_rule
 
 
 # --------------------------------------------------------------------------------------------------
-# Command line
+# Problem sets
 # --------------------------------------------------------------------------------------------------
-def _load_config(config_file: str):
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        return neat.Config(
-            UpdateRuleGenome,
-            neat.DefaultReproduction,
-            neat.DefaultSpeciesSet,
-            neat.DefaultStagnation,
-            repository_file(config_file),
-        )
+def problem_digest(problem: EvaluationProblem) -> str:
+    """SHA-256 of a problem's family, training data and validation data."""
+    digest = hashlib.sha256(problem.family.encode())
+    for tensor in (problem.train_inputs, problem.train_targets, problem.validation_inputs, problem.validation_targets):
+        digest.update(tensor.detach().cpu().contiguous().numpy().tobytes())
+    return digest.hexdigest()
 
 
-def _seed_everything(random_seed: int) -> None:
-    random.seed(random_seed)
-    np.random.seed(random_seed)
-    torch.manual_seed(random_seed)
+@dataclass
+class ProblemSet:
+    """One of the four problem sets of a run, with the seed it was drawn from."""
+
+    name: str
+    seed: int
+    families: List[str]
+    problems_per_family: int
+    problems: List[EvaluationProblem] = field(repr=False)
+
+    def record(self) -> Dict:
+        return {
+            "seed": self.seed,
+            "families": list(self.families),
+            "problems_per_family": self.problems_per_family,
+            "seed_by_family": {family: self.seed + FAMILY_SEED_OFFSETS[family] for family in self.families},
+            "problem_digests": [problem_digest(problem) for problem in self.problems],
+        }
+
+    def problems_of_family(self, family: str) -> List[EvaluationProblem]:
+        return [problem for problem in self.problems if problem.family == family]
 
 
-def _git_state() -> Dict[str, object]:
-    """Commit of the working directory and whether it has uncommitted changes; empty outside a git checkout."""
-    repository_directory = os.path.dirname(os.path.abspath(__file__))
-    try:
-        commit = subprocess.run(
-            ["git", "rev-parse", "HEAD"], cwd=repository_directory, capture_output=True, text=True, timeout=10
-        )
-        status = subprocess.run(
-            ["git", "status", "--porcelain", "--untracked-files=no"],
-            cwd=repository_directory,
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return {}
-    if commit.returncode != 0:
-        return {}
-    return {"commit": commit.stdout.strip(), "has_uncommitted_changes": bool(status.stdout.strip())}
+def draw_problem_sets(
+    training_families: Sequence[str],
+    held_out_families: Sequence[str],
+    meta_training_problems: int,
+    selection_problems: int,
+    held_out_problems: int,
+    retuning_problems: int,
+    task_seed: int,
+) -> Dict[str, ProblemSet]:
+    """Draw the four problem sets of a run; set s is drawn from ``SEED_BASE_BY_PROBLEM_SET[s] + task_seed``.
+
+    The meta-training and selection sets hold the training families, the held-out set the training and the
+    held-out families and the retuning set the held-out families.
+    """
+    families_by_set = {
+        "meta_training": list(training_families),
+        "selection": list(training_families),
+        "held_out": list(training_families) + list(held_out_families),
+        "retuning": list(held_out_families),
+    }
+    count_by_set = {
+        "meta_training": meta_training_problems,
+        "selection": selection_problems,
+        "held_out": held_out_problems,
+        "retuning": retuning_problems,
+    }
+    problem_sets = {}
+    for set_name, families in families_by_set.items():
+        seed = SEED_BASE_BY_PROBLEM_SET[set_name] + task_seed
+        problems = make_problem_suite(families, count_by_set[set_name], seed) if count_by_set[set_name] else []
+        problem_sets[set_name] = ProblemSet(set_name, seed, families, count_by_set[set_name], problems)
+    return problem_sets
+
+
+# --------------------------------------------------------------------------------------------------
+# Code version and environment
+# --------------------------------------------------------------------------------------------------
+def file_sha256(path) -> str:
+    with open(path, "rb") as handle:
+        return hashlib.sha256(handle.read()).hexdigest()
+
+
+def loaded_source_files(repository_directory: str = REPOSITORY_DIRECTORY) -> List[str]:
+    """Paths, relative to ``repository_directory``, of the Python files of every module this process has loaded
+    from it, the tests left out.
+
+    A module whose ``__file__`` is not an absolute path of a file is left out: ``torch.classes`` and
+    ``torch.ops`` give the bare names ``_classes.py`` and ``_ops.py``, which would otherwise resolve against the
+    working directory."""
+    root = Path(repository_directory).resolve()
+    relative_paths = set()
+    for module in list(sys.modules.values()):
+        module_file = getattr(module, "__file__", None)
+        if not module_file or not module_file.endswith(".py") or not os.path.isabs(module_file):
+            continue
+        path = Path(module_file).resolve()
+        if not path.is_file():
+            continue
+        try:
+            relative_path = path.relative_to(root)
+        except ValueError:
+            continue
+        if relative_path.parts[0] == "tests" or "site-packages" in relative_path.parts:
+            continue
+        relative_paths.add(relative_path.as_posix())
+    return sorted(relative_paths)
+
+
+def git_state(repository_directory: str = REPOSITORY_DIRECTORY) -> Dict[str, object]:
+    """Commit, changed tracked files and untracked files of the checkout; empty values outside a git checkout."""
+
+    def git_output(*git_arguments: str) -> Optional[str]:
+        try:
+            completed = subprocess.run(
+                ["git", *git_arguments], cwd=repository_directory, capture_output=True, text=True, timeout=30
+            )
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return completed.stdout if completed.returncode == 0 else None
+
+    commit = git_output("rev-parse", "HEAD")
+    if commit is None:
+        return {"git_commit": None, "git_changed_tracked_files": [], "git_untracked_files": []}
+    tracked_status = git_output("status", "--porcelain", "--untracked-files=no") or ""
+    untracked_files = git_output("ls-files", "--others", "--exclude-standard") or ""
+    return {
+        "git_commit": commit.strip(),
+        "git_changed_tracked_files": sorted(line[3:] for line in tracked_status.splitlines() if line.strip()),
+        "git_untracked_files": sorted(line for line in untracked_files.splitlines() if line.strip()),
+    }
+
+
+def code_state(config_file: str, source_files: Sequence[str], repository_directory: str = REPOSITORY_DIRECTORY) -> Dict:
+    """What decides the code of a run: the git state, the SHA-256 of ``source_files`` and of the NEAT config
+    and the config's text."""
+    config_bytes = Path(config_file).read_bytes()
+    source_file_sha256 = {}
+    for relative_path in source_files:
+        path = Path(repository_directory) / relative_path
+        source_file_sha256[relative_path] = file_sha256(path) if path.exists() else None
+    return {
+        **git_state(repository_directory),
+        "source_file_sha256": source_file_sha256,
+        "config_file_sha256": hashlib.sha256(config_bytes).hexdigest(),
+        "config_text": config_bytes.decode("utf-8", errors="replace"),
+    }
+
+
+def code_differences(start: Dict, end: Dict) -> List[str]:
+    """The entries of two ``code_state`` records that differ, as short descriptions."""
+    differences = []
+    for key in ("git_commit", "git_changed_tracked_files", "git_untracked_files", "config_file_sha256"):
+        if start.get(key) != end.get(key):
+            differences.append(key)
+    for relative_path in sorted(set(start.get("source_file_sha256", {})) | set(end.get("source_file_sha256", {}))):
+        if start.get("source_file_sha256", {}).get(relative_path) != end.get("source_file_sha256", {}).get(
+            relative_path
+        ):
+            differences.append(f"source_file_sha256: {relative_path}")
+    return differences
 
 
 def environment_description() -> Dict[str, object]:
-    """Versions of the libraries a result depends on, and the code version."""
+    """The versions of the libraries a result depends on and the platform."""
     try:
         from importlib.metadata import version
 
@@ -877,7 +1949,6 @@ def environment_description() -> Dict[str, object]:
         "scipy": scipy.__version__,
         "neat_python": neat_version,
         "platform": platform.platform(),
-        **_git_state(),
     }
 
 
@@ -896,67 +1967,221 @@ def json_ready(value):
     return value
 
 
+def write_json(path, value) -> None:
+    with open(path, "w") as handle:
+        json.dump(json_ready(value), handle, indent=1, allow_nan=False)
+
+
+# --------------------------------------------------------------------------------------------------
+# The protocol in words
+# --------------------------------------------------------------------------------------------------
+VALIDITY_TEXT = (
+    "A rule is valid on a set of problems when it diverges on none of them, ends on none of them with a final"
+    " validation loss above the initial one and lowers the validation loss on average in every family"
+    " (update_rule_evaluation.score_rule)."
+)
+BUDGET_TEXT = (
+    "The random search and each evolution run rules_per_search rules on the meta-training problems. A rule run is"
+    " a genome whose content key the search has not scored before, counted as by an evaluator of the search's"
+    " own. The random search divides the budget equally over the seed rules; an evolution runs generations until"
+    " the budget is used and scores the genomes of its last generation in order while the budget lasts."
+)
+SELECTION_TEXT = (
+    "Every method hands over up to selection_candidates rules: valid rules only unless it has none, best first"
+    " by selection value on the meta-training problems, rules with equal per-problem scores once (the simplest"
+    " kept), taken in rounds over structures. The candidate with the lowest selection value on the selection"
+    " problems among those valid there is the method's rule; when none is valid, the first candidate is, and"
+    " no_candidate_valid says so."
+)
+SECONDARY_ANALYSES_TEXT = (
+    "Every comparison (both horizons, as selected and with update scales retuned on a held-out family) compares"
+    " each evolved rule with every other rule in each family and score field. For one comparison, candidate,"
+    " family and score field, the one-sided p-values (candidate lower) against all other rules are one family"
+    " for Holm's adjustment (holm_adjusted_one_sided_p_candidate_lower). Claims over the training families and"
+    " over every tuned seed rule are intersection-union claims with the largest one-sided p-value. Every one of"
+    " these is secondary."
+)
+COMBINING_RUNS = {
+    "unit": "the task seed; runs that share a task seed are averaged first and exact duplicates of a run are refused",
+    "per_run_number": "for each training family, the Hodges-Lehmann estimate of the primary comparison",
+    "per_family_report": (
+        "the median over task seeds with the distribution-free interval from order statistics (its achieved"
+        " confidence level printed; no interval below 6 task seeds), the counts lower, higher, equal and without"
+        " a rule out of the number of task seeds and the one-sided sign test"
+    ),
+    "claim_over_families": "the largest per-family p-value of the sign tests",
+    "differing_protocols": (
+        "runs whose primary analysis, protocol arguments or code version differ are refused unless a flag allows"
+        " it, and the report says so"
+    ),
+}
+
+
+def protocol_arguments(args: argparse.Namespace) -> Dict:
+    """The command-line arguments as recorded: every argument but the two paths, which become base names."""
+    recorded = {name: value for name, value in vars(args).items() if name not in ("output_dir", "config_file")}
+    recorded["output_directory_name"] = os.path.basename(os.path.normpath(args.output_dir))
+    recorded["config_file_name"] = os.path.basename(args.config_file)
+    return recorded
+
+
+# --------------------------------------------------------------------------------------------------
+# Printing
+# --------------------------------------------------------------------------------------------------
+def _format_p_value(p_value: Optional[float]) -> str:
+    return "n/a" if p_value is None else f"{p_value:.3g}"
+
+
 def _print_comparison(title: str, comparison: Dict, selection_objective: str, candidate_names: Sequence[str]) -> None:
     selection_field = SCORE_FIELD_BY_SELECTION_OBJECTIVE[selection_objective]
     families = comparison["families"]
-    print(f"\n{title}: mean log ratio of {selection_field.replace('_log_ratio', '')} per family (lower is better;")
-    print("  in brackets: problems on which the rule diverged)")
-    header = f"  {'rule':28s}" + "".join(f" {family[:24]:>26s}" for family in families)
-    if any("standardized" in row for row in comparison["rules"].values()):
-        header += f" {'standardized':>13s}"
-    print(header)
+    print(f"\n{title}: median log ratio of {selection_field.replace('_log_ratio', '')} per family (lower is better;")
+    print("  in brackets: problems that diverged / problems that end above their initial validation loss)")
+    if comparison.get("rules_not_valid_before_held_out_scoring"):
+        print(f"  ! = not valid in the {comparison['check_before_held_out_scoring']}")
+    print(f"  {'rule':28s}" + "".join(f" {family[:26]:>34s}" for family in families))
 
-    def sort_key(item):
-        row = item[1]
-        if "standardized" in row:
-            return row["standardized"][selection_field]
-        if "by_family" in row:
-            return row["by_family"][families[0]][f"mean_{selection_field}"]
-        return float("inf")
+    def median_in_first_family(item) -> float:
+        rule_row = item[1]
+        if "by_family" not in rule_row:
+            return float("inf")
+        median = rule_row["by_family"][families[0]]["median"][selection_field]
+        return float("inf") if median is None else median
 
-    for name, row in sorted(comparison["rules"].items(), key=sort_key):
-        if "by_family" not in row:
+    for name, rule_row in sorted(comparison["rules"].items(), key=median_in_first_family):
+        if "by_family" not in rule_row:
+            print(f"  {name:28s} could not be scored")
             continue
-        line = f"  {name:28s}"
+        marker = "!" if rule_row.get("valid_before_held_out_scoring") is False else " "
+        line = f" {marker}{name:28s}"
         for family in families:
-            family_row = row["by_family"][family]
-            line += f" {family_row[f'mean_{selection_field}']:20.4f} ({family_row['diverged_problems']:2d})"
-        if "standardized" in row:
-            line += f" {row['standardized'][selection_field]:13.3f}"
+            family_row = rule_row["by_family"][family]
+            median = family_row["median"][selection_field]
+            median_text = "n/a" if median is None else f"{median:.4f}"
+            diverged_count = family_row["diverged_problem_count"]
+            above_initial_count = family_row["problem_count_ending_above_initial_validation_loss"]
+            failures = f"({diverged_count}/{above_initial_count})"
+            line += f" {median_text:>24s} {failures:>9s}"
         print(line)
     for candidate_name in candidate_names:
-        for group_name, group_tests in comparison["tests"].get(candidate_name, {}).items():
-            if selection_field not in group_tests:
-                continue
-            field_tests = group_tests[selection_field]
-            summary = field_tests["summary"]
+        claim = comparison["every_tuned_seed"].get(candidate_name, {}).get(selection_field)
+        if claim is not None:
+            lower_everywhere = claim["candidate_lower_on_the_typical_problem_than_every_tuned_seed_in_every_family"]
             print(
-                f"  {candidate_name} on {group_name}: lower mean than every other rule:"
-                f" {summary['candidate_mean_is_lower_than_every_baseline']}; largest p over"
-                f" {summary['baselines']} other rules {summary['largest_p_over_baselines']:.3g}"
+                f"  {candidate_name}: lower on the typical problem than every tuned seed rule"
+                f" ({len(claim['tuned_seeds'])} rules) in every family of {', '.join(claim['families'])}:"
+                f" {'yes' if lower_everywhere else 'no'};"
+                f" intersection-union one-sided p {_format_p_value(claim['intersection_union_p_value'])}"
             )
-            closest = sorted(
-                ((other_name, test) for other_name, test in field_tests.items() if other_name != "summary"),
-                key=lambda item: item[1]["mean_difference"],
+        for family in families:
+            tests_of_field = comparison["tests"].get(candidate_name, {}).get(family, {}).get(selection_field)
+            if not tests_of_field:
+                continue
+            least_favorable_comparisons = sorted(
+                tests_of_field.items(),
+                key=lambda item: item[1]["signed_rank_test"]["one_sided_p_candidate_lower"],
                 reverse=True,
             )[:3]
-            for other_name, test in closest:
-                lower, upper = test["bootstrap_95_interval"]
+            for other_name, test in least_favorable_comparisons:
+                estimate = test["hodges_lehmann"]["estimate"]
+                interval = test["hodges_lehmann"]["interval"]
+                interval_text = (
+                    "no interval"
+                    if interval is None
+                    else f"[{interval[0]:+.4f}, {interval[1]:+.4f}] at"
+                    f" {test['hodges_lehmann']['achieved_confidence']:.3f}, unadjusted"
+                )
                 print(
-                    f"      against {other_name:26s} difference {test['mean_difference']:+.4f}"
-                    f" [{lower:+.4f}, {upper:+.4f}], lower on {test['candidate_better_on_problems']}/{test['problems']},"
-                    f" p={test['wilcoxon_two_sided_p']:.3g}, Holm p={test.get('holm_adjusted_p', float('nan')):.3g}"
+                    f"      {family[:26]:26s} against {other_name:26s} Hodges-Lehmann"
+                    f" {'n/a' if estimate is None else f'{estimate:+.4f}'} {interval_text},"
+                    f" lower on {test['candidate_lower_on_problems']}, higher on"
+                    f" {test['candidate_higher_on_problems']} of {test['problems']}; one-sided p"
+                    f" {_format_p_value(test['signed_rank_test']['one_sided_p_candidate_lower'])}, Holm over"
+                    f" {test.get('holm_family_size', 'n/a')} rules"
+                    f" {_format_p_value(test.get('holm_adjusted_one_sided_p_candidate_lower'))}"
                 )
 
 
-def main() -> None:
+def _print_primary_analysis(primary_analysis: Dict) -> None:
+    print(
+        f"\nPrimary analysis (fixed in {PROTOCOL_FILE_NAME}): {primary_analysis['candidate']},"
+        f" {primary_analysis['comparison']}, families {', '.join(primary_analysis['families'])},"
+        f" {primary_analysis['score_field']}, one-sided level {primary_analysis['level']}"
+    )
+    if not primary_analysis["available"]:
+        print(f"  not available: {primary_analysis['reason']}")
+        return
+    if not primary_analysis["candidate_valid_on_selection_problems"]:
+        print("  no candidate of the structure search was valid on the selection problems")
+    for claim_name, claim in primary_analysis["claims"].items():
+        if not claim["available"]:
+            print(f"  {claim_name}: not available ({claim['reason']}); counts with p-value 1 in Holm's adjustment")
+            continue
+        per_family_text = "; ".join(
+            f"{family}: Hodges-Lehmann {family_result['hodges_lehmann']['estimate']:+.4f}, lower on"
+            f" {family_result['candidate_lower_on_problems']} of {family_result['problem_count']},"
+            f" one-sided p {_format_p_value(family_result['one_sided_p_candidate_lower'])}"
+            for family, family_result in claim["by_family"].items()
+        )
+        print(f"  {claim_name} ({claim['comparator']}): {per_family_text}")
+        print(
+            f"      intersection-union p {_format_p_value(claim['intersection_union_p_value'])}, Holm-adjusted over"
+            f" the two claims {_format_p_value(claim['holm_adjusted_p_value'])}; holds:"
+            f" {'yes' if claim['holds_at_level'] else 'no'}"
+        )
+
+
+# --------------------------------------------------------------------------------------------------
+# Command line
+# --------------------------------------------------------------------------------------------------
+def load_neat_config(config_file: str = DEFAULT_CONFIG_FILE, population_size: Optional[int] = None):
+    """The NEAT config of the update-rule search, with ``pop_size`` replaced when ``population_size`` is given."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        config = neat.Config(
+            UpdateRuleGenome,
+            neat.DefaultReproduction,
+            neat.DefaultSpeciesSet,
+            neat.DefaultStagnation,
+            repository_file(config_file),
+        )
+    if population_size is not None:
+        config.pop_size = int(population_size)
+    return config
+
+
+def _seed_everything(random_seed: int) -> None:
+    random.seed(random_seed)
+    np.random.seed(random_seed)
+    torch.manual_seed(random_seed)
+
+
+def build_argument_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--config-file", default="neat-config-update-rules")
-    parser.add_argument("--generations", type=int, default=40)
-    parser.add_argument("--steps", type=int, default=30, help="Training steps per problem during the search.")
-    parser.add_argument("--long-horizon-steps", type=int, default=150)
+    parser.add_argument("--config-file", default=DEFAULT_CONFIG_FILE, help="NEAT config of the search.")
     parser.add_argument(
+        "--population-size", type=int, default=None, help="Genomes per generation; default: pop_size of the config."
+    )
+    parser.add_argument(
+        "--generations",
+        type=int,
+        default=40,
+        help="Sets the default of --rules-per-search: population size times this number.",
+    )
+    parser.add_argument(
+        "--rules-per-search",
+        type=int,
+        default=None,
+        help="Rules that the random search and each evolution run on the meta-training problems.",
+    )
+    parser.add_argument("--steps", type=int, default=30, help="Training steps per problem during the search.")
+    parser.add_argument(
+        "--long-horizon-steps", type=int, default=150, help="Training steps of the second held-out comparison."
+    )
+    parser.add_argument(
+        "--training-families",
         "--task-families",
+        dest="training_families",
         nargs="+",
         choices=sorted(PROBLEM_FAMILIES),
         default=list(DEFAULT_TRAINING_FAMILIES),
@@ -969,254 +2194,542 @@ def main() -> None:
         default=list(DEFAULT_HELD_OUT_FAMILIES),
         help="Families that are only used in the final comparison.",
     )
-    parser.add_argument("--meta-train-tasks", type=int, default=8, help="Meta-training problems per family.")
     parser.add_argument(
+        "--meta-training-problems",
+        "--meta-train-tasks",
+        dest="meta_training_problems",
+        type=int,
+        default=8,
+        help="Meta-training problems per training family.",
+    )
+    parser.add_argument(
+        "--selection-problems",
         "--selection-tasks",
+        dest="selection_problems",
         type=int,
         default=16,
-        help="Selection problems per family; 0 selects every rule on the meta-training problems.",
+        help="Selection problems per training family; 0 selects on the meta-training problems.",
     )
-    parser.add_argument("--held-out-tasks", type=int, default=40, help="Held-out problems per family.")
-    parser.add_argument("--retuning-tasks", type=int, default=8, help="Retuning problems per held-out family.")
+    parser.add_argument(
+        "--held-out-problems",
+        "--held-out-tasks",
+        dest="held_out_problems",
+        type=int,
+        default=40,
+        help="Held-out problems per family.",
+    )
+    parser.add_argument(
+        "--retuning-problems",
+        "--retuning-tasks",
+        dest="retuning_problems",
+        type=int,
+        default=8,
+        help="Problems per held-out family on which update scales are retuned; 0 skips the retuned comparison.",
+    )
     parser.add_argument("--random-seed", type=int, default=0, help="Default of --task-seed and --search-seed.")
     parser.add_argument("--task-seed", type=int, default=None, help="Seed of the problem sets.")
     parser.add_argument("--search-seed", type=int, default=None, help="Seed of the random search and of evolution.")
     parser.add_argument("--selection-objective", choices=SELECTION_OBJECTIVES, default=DEFAULT_SELECTION_OBJECTIVE)
-    parser.add_argument("--search-modes", nargs="*", choices=SEARCH_MODES, default=list(SEARCH_MODES))
     parser.add_argument(
-        "--hyperparameter-trials",
-        type=int,
-        default=None,
-        help="Random-search trials per seed rule; default: population size x generations / number of seed rules,"
-        " which gives the random search the budget of one evolution. 0 skips the random search.",
+        "--search-modes",
+        nargs="*",
+        choices=SEARCH_MODES,
+        default=list(SEARCH_MODES),
+        help="Evolutions to run; the primary analysis needs structure_and_constants.",
     )
-    parser.add_argument("--selection-candidates", type=int, default=10, help="Candidates per method for selection.")
+    parser.add_argument(
+        "--selection-candidates",
+        type=int,
+        default=10,
+        help="Candidates that every method (the grid and the random search of each seed rule, each evolution)"
+        " hands over to selection.",
+    )
     parser.add_argument("--workers", type=int, default=1, help="Worker processes that score rules.")
-    parser.add_argument("--output-dir", default="artifacts/update_rules")
-    args = parser.parse_args()
+    parser.add_argument(
+        "--output-dir",
+        default=None,
+        help="Directory for the files of the run; default: artifacts/update_rules/task_seed_<t>_search_seed_<s>.",
+    )
+    parser.add_argument(
+        "--overwrite-output-dir",
+        action="store_true",
+        help="Remove the files of an earlier run from --output-dir instead of refusing the directory.",
+    )
+    return parser
 
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
-    torch.set_num_threads(1)
-    task_seed = args.random_seed if args.task_seed is None else args.task_seed
-    search_seed = args.random_seed if args.search_seed is None else args.search_seed
-    overlapping_families = sorted(set(args.task_families) & set(args.held_out_families))
+
+def resolve_arguments(parser: argparse.ArgumentParser, args: argparse.Namespace) -> argparse.Namespace:
+    """Check the arguments and fill in the defaults that depend on others; ``parser.error`` on a bad argument.
+
+    The checks that need the problems themselves (the horizons against the streaming pool) are made by
+    ``check_horizons`` after the problems are drawn.
+    """
+    for option_name, families in (
+        ("--training-families", args.training_families),
+        ("--held-out-families", args.held_out_families),
+    ):
+        repeated_families = sorted({family for family in families if families.count(family) > 1})
+        if repeated_families:
+            parser.error(f"{option_name} names {repeated_families} more than once")
+    repeated_search_modes = sorted({mode for mode in args.search_modes if args.search_modes.count(mode) > 1})
+    if repeated_search_modes:
+        parser.error(f"--search-modes names {repeated_search_modes} more than once")
+    overlapping_families = sorted(set(args.training_families) & set(args.held_out_families))
     if overlapping_families:
         parser.error(f"families cannot be both training and held-out families: {overlapping_families}")
-    if not 0 <= task_seed < LARGEST_TASK_SEED:
-        parser.error(f"--task-seed must be at least 0 and below {LARGEST_TASK_SEED}, so that the problem sets differ")
-    _seed_everything(search_seed)
-    os.makedirs(args.output_dir, exist_ok=True)
+    for option_name, value, smallest in (
+        ("--steps", args.steps, 1),
+        ("--long-horizon-steps", args.long_horizon_steps, 1),
+        ("--meta-training-problems", args.meta_training_problems, 1),
+        ("--selection-problems", args.selection_problems, 0),
+        ("--held-out-problems", args.held_out_problems, 1),
+        ("--retuning-problems", args.retuning_problems, 0),
+        ("--generations", args.generations, 1),
+        ("--selection-candidates", args.selection_candidates, 1),
+        ("--workers", args.workers, 1),
+    ):
+        if value < smallest:
+            parser.error(f"{option_name} must be at least {smallest}, not {value}")
+    args.task_seed = args.random_seed if args.task_seed is None else args.task_seed
+    args.search_seed = args.random_seed if args.search_seed is None else args.search_seed
+    if not 0 <= args.task_seed <= LARGEST_TASK_SEED:
+        parser.error(
+            f"--task-seed must be between 0 and {LARGEST_TASK_SEED}, so that the problem sets differ;"
+            f" got {args.task_seed}"
+        )
+    if not 0 <= args.search_seed < SEARCH_SEED_UPPER_BOUND:
+        parser.error(f"--search-seed must be at least 0 and below 2^32, not {args.search_seed}")
+    if not os.path.exists(repository_file(args.config_file)):
+        parser.error(f"--config-file {args.config_file} does not exist")
+    args.config_file = os.path.abspath(repository_file(args.config_file))
+    config = load_neat_config(args.config_file, args.population_size)
+    args.population_size = int(config.pop_size)
+    if args.population_size < len(SEED_RULES):
+        parser.error(
+            f"the population must hold each of the {len(SEED_RULES)} seed rules once; --population-size is"
+            f" {args.population_size}"
+        )
+    if args.rules_per_search is None:
+        args.rules_per_search = args.population_size * args.generations
+    if args.rules_per_search < args.population_size:
+        parser.error(
+            f"--rules-per-search ({args.rules_per_search}) must be at least the population size"
+            f" ({args.population_size}), so that the first generation is scored completely"
+        )
+    if args.output_dir is None:
+        args.output_dir = os.path.join(
+            "artifacts", "update_rules", f"task_seed_{args.task_seed}_search_seed_{args.search_seed}"
+        )
+    files_of_an_earlier_run = [name for name in RUN_FILE_NAMES if os.path.exists(os.path.join(args.output_dir, name))]
+    if files_of_an_earlier_run and not args.overwrite_output_dir:
+        parser.error(
+            f"{args.output_dir} holds {', '.join(files_of_an_earlier_run)} of an earlier run; choose another"
+            " --output-dir or pass --overwrite-output-dir"
+        )
+    return args
+
+
+def check_horizons(parser: argparse.ArgumentParser, args: argparse.Namespace, problems: Sequence[EvaluationProblem]):
+    """``parser.error`` when a horizon would use a training sample of a streaming problem twice."""
+    longest_run_without_reuse = steps_without_sample_reuse(problems)
+    if longest_run_without_reuse is None:
+        return
+    for option_name, steps in (("--steps", args.steps), ("--long-horizon-steps", args.long_horizon_steps)):
+        if steps > longest_run_without_reuse:
+            parser.error(
+                f"{option_name} {steps} would use training samples of a streaming problem twice: the pool holds"
+                f" samples for {longest_run_without_reuse} steps (update_rule_problems.STREAMING_POOL_STEPS)"
+            )
+
+
+def prepare_output_directory(output_dir: str) -> None:
+    """Create the directory and remove the files of an earlier run (``RUN_FILE_NAMES``) and the per-rule genome
+    files that earlier versions of this script wrote."""
+    os.makedirs(output_dir, exist_ok=True)
+    for name in os.listdir(output_dir):
+        if name in RUN_FILE_NAMES or (name.startswith("best_genome") and name.endswith(".pkl")):
+            os.remove(os.path.join(output_dir, name))
+
+
+def _comparisons_at_both_horizons(args, rules, problems, candidate_names, tuned_seed_names, claim_families) -> Dict:
+    return {
+        f"held_out_{horizon_steps}_steps": compare_on_held_out(
+            rules,
+            problems,
+            horizon_steps,
+            candidate_names,
+            tuned_seed_names=tuned_seed_names,
+            claim_families=claim_families,
+            worker_count=args.workers,
+        )
+        for horizon_steps in dict.fromkeys((args.steps, args.long_horizon_steps))
+    }
+
+
+def _split_off_per_problem_values(comparisons_by_name: Dict[str, Dict]) -> Dict[str, Dict]:
+    return {
+        comparison_name: {key: comparison.pop(key) for key in PER_PROBLEM_KEYS}
+        for comparison_name, comparison in comparisons_by_name.items()
+    }
+
+
+def _selected_rule_record(name: str, genome, method: str, seed_rule: Optional[str], seed_signatures, seed_tuning):
+    hyperparameters = getattr(genome, "hyperparameters", None) if seed_rule is not None else None
+    record = {
+        "method": method,
+        "seed_rule": seed_rule,
+        "rule": describe_update_rule(genome),
+        "complexity": rule_complexity(genome),
+        "is_structurally_new": is_structurally_new(genome, seed_signatures),
+        "hyperparameters": dict(hyperparameters) if hyperparameters is not None else None,
+        "learning_rate_log10_offset_from_grid_tuning": None,
+        "hyperparameter_positions_in_ranges": None,
+    }
+    if seed_rule is not None and hyperparameters is not None:
+        record["learning_rate_log10_offset_from_grid_tuning"] = learning_rate_log10_offset(
+            genome, seed_rule, seed_tuning.tuning_record_by_seed_rule[seed_rule]["best_factor"]
+        )
+        record["hyperparameter_positions_in_ranges"] = hyperparameter_positions_in_ranges(seed_rule, hyperparameters)
+    return record
+
+
+def run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> Dict:
+    """Run the protocol of the module docstring with resolved arguments and return the summary."""
     run_start = time.perf_counter()
-    seconds: Dict[str, float] = {}
+    elapsed_seconds_by_stage: Dict[str, float] = {}
+    selection_field = SCORE_FIELD_BY_SELECTION_OBJECTIVE[args.selection_objective]
 
-    meta_train_problems = make_problem_suite(
-        args.task_families, args.meta_train_tasks, META_TRAIN_SEED_BASE + task_seed
+    problem_sets = draw_problem_sets(
+        args.training_families,
+        args.held_out_families,
+        args.meta_training_problems,
+        args.selection_problems,
+        args.held_out_problems,
+        args.retuning_problems,
+        args.task_seed,
     )
-    selection_problems = make_problem_suite(args.task_families, args.selection_tasks, SELECTION_SEED_BASE + task_seed)
-    all_families = list(args.task_families) + list(args.held_out_families)
-    held_out_problems = make_problem_suite(all_families, args.held_out_tasks, HELD_OUT_SEED_BASE + task_seed)
+    all_problems = [problem for problem_set in problem_sets.values() for problem in problem_set.problems]
+    check_horizons(parser, args, all_problems)
+    prepare_output_directory(args.output_dir)
 
-    tuning_config = _load_config(args.config_file)
-    population_size = tuning_config.pop_size
-    hyperparameter_trials = (
-        max(1, population_size * args.generations // len(SEED_RULES))
-        if args.hyperparameter_trials is None
-        else args.hyperparameter_trials
-    )
-    # name of a method's rule -> its candidates on the meta-training problems, best first
+    # The plan of the run, before any rule is scored.
+    source_files = loaded_source_files()
+    protocol = {
+        "arguments": protocol_arguments(args),
+        "task_seed": args.task_seed,
+        "search_seed": args.search_seed,
+        "largest_generation_count": largest_generation_count_for(args.rules_per_search, args.population_size),
+        "problem_sets": {name: problem_set.record() for name, problem_set in problem_sets.items()},
+        "steps_without_sample_reuse": steps_without_sample_reuse(all_problems),
+        "largest_horizon_steps": max(args.steps, args.long_horizon_steps),
+        "code": code_state(args.config_file, source_files),
+        "environment": environment_description(),
+        "validity": VALIDITY_TEXT,
+        "budget": BUDGET_TEXT,
+        "selection": SELECTION_TEXT,
+        "primary_analysis": primary_analysis_specification(
+            args.training_families, args.steps, args.selection_objective, args.search_modes
+        ),
+        "secondary_analyses": SECONDARY_ANALYSES_TEXT,
+        "combining_runs": COMBINING_RUNS,
+    }
+    write_json(os.path.join(args.output_dir, PROTOCOL_FILE_NAME), protocol)
+    if not protocol["primary_analysis"]["candidate_is_run"]:
+        logger.warning("%s", protocol["primary_analysis"]["reason_without_candidate"])
+    _seed_everything(args.search_seed)
+
+    # Tuning and search on the meta-training problems.
+    tuning_config = load_neat_config(args.config_file, args.population_size)
     candidates_by_rule_name: Dict[str, List] = {}
-    evolution_summaries: Dict[str, Dict] = {}
-    with RuleEvaluator(meta_train_problems, args.steps, args.workers) as evaluator:
-        start = time.perf_counter()
-        seed_tuning = tune_seeds(tuning_config.genome_config, evaluator, args.selection_objective)
-        seconds["seed_tuning"] = time.perf_counter() - start
-        logger.info("tuned %d seeds in %.1fs", len(seed_tuning.tuned_seeds), seconds["seed_tuning"])
+    method_by_rule_name: Dict[str, Tuple[str, Optional[str]]] = {}
+    evolution_records: Dict[str, Dict] = {}
+    meta_training_problems = problem_sets["meta_training"].problems
+    with RuleEvaluator(meta_training_problems, args.steps, args.workers) as meta_training_evaluator:
+        stage_start_time = time.perf_counter()
+        seed_tuning = tune_seeds(
+            tuning_config.genome_config,
+            meta_training_evaluator,
+            args.selection_objective,
+            candidate_count=args.selection_candidates,
+        )
+        elapsed_seconds_by_stage["seed_rule_tuning"] = time.perf_counter() - stage_start_time
+        logger.info(
+            "tuned %d seed rules (%d rules run) in %.1fs",
+            len(seed_tuning.tuned_seeds),
+            seed_tuning.rules_run,
+            elapsed_seconds_by_stage["seed_rule_tuning"],
+        )
         standardization = seed_tuning.standardization
-        candidates_by_rule_name.update(seed_tuning.candidates)
         seed_signatures = {structure_signature(seed) for seed in seed_tuning.tuned_seeds.values()}
+        for name, seed_candidates in seed_tuning.candidates.items():
+            candidates_by_rule_name[name] = seed_candidates
+            method_by_rule_name[name] = ("learning_rate_grid", name)
 
-        hyperparameter_table: Dict[str, Dict] = {}
-        if hyperparameter_trials > 0:
-            start = time.perf_counter()
-            hyperparameter_candidates, hyperparameter_table = tune_seed_hyperparameters(
-                tuning_config.genome_config,
-                evaluator,
-                seed_tuning,
-                args.selection_objective,
-                hyperparameter_trials,
-                random_seed=search_seed,
-                candidate_count=args.selection_candidates,
-            )
-            seconds["hyperparameter_search"] = time.perf_counter() - start
-            logger.info(
-                "random search: %d trials per seed in %.1fs", hyperparameter_trials, seconds["hyperparameter_search"]
-            )
-            for name, seed_candidates in hyperparameter_candidates.items():
+        stage_start_time = time.perf_counter()
+        random_search = random_search_over_seed_hyperparameters(
+            tuning_config.genome_config,
+            meta_training_evaluator,
+            seed_tuning,
+            args.selection_objective,
+            args.rules_per_search,
+            random_seed=args.search_seed,
+            candidate_count=args.selection_candidates,
+        )
+        elapsed_seconds_by_stage["random_search"] = time.perf_counter() - stage_start_time
+        logger.info(
+            "random search: %d rules run in %.1fs", random_search.rules_run, elapsed_seconds_by_stage["random_search"]
+        )
+        for name, seed_candidates in random_search.candidates.items():
+            if seed_candidates:
                 candidates_by_rule_name[name + RANDOM_SEARCH_SUFFIX] = seed_candidates
+                method_by_rule_name[name + RANDOM_SEARCH_SUFFIX] = ("random_search", name)
 
         for search_mode in args.search_modes:
-            config = _load_config(args.config_file)
+            config = load_neat_config(args.config_file, args.population_size)
             apply_search_mode(config.genome_config, search_mode)
-            _seed_everything(search_seed)
-            rules_run_before = evaluator.rules_run
-            start = time.perf_counter()
+            _seed_everything(args.search_seed)
+            rule_name = RULE_NAME_BY_SEARCH_MODE[search_mode]
+            stage_start_time = time.perf_counter()
             evolution = evolve(
                 config,
                 seed_tuning.tuned_seeds,
-                meta_train_problems,
-                args.steps,
-                args.generations,
+                meta_training_evaluator,
+                args.rules_per_search,
                 args.selection_objective,
-                evaluator,
                 standardization,
                 candidate_count=args.selection_candidates,
             )
-            rule_name = RULE_NAME_BY_SEARCH_MODE[search_mode]
-            seconds[f"evolution_{rule_name}"] = time.perf_counter() - start
+            elapsed_seconds_by_stage[f"evolution_{rule_name}"] = time.perf_counter() - stage_start_time
             logger.info(
-                "%s: evolved %d generations in %.1fs", search_mode, args.generations, seconds[f"evolution_{rule_name}"]
+                "%s: %d rules run in %d generations in %.1fs",
+                search_mode,
+                evolution.rules_run,
+                evolution.generations,
+                elapsed_seconds_by_stage[f"evolution_{rule_name}"],
             )
+            evolution_records[rule_name] = {
+                "search_mode": search_mode,
+                "rule_budget": evolution.budget,
+                "rules_run": evolution.rules_run,
+                "rules_run_on_the_shared_evaluator": evolution.rules_run_on_the_shared_evaluator,
+                "budget_reached": evolution.budget_reached,
+                "scoring_request_count": evolution.scoring_requests,
+                "generation_count": evolution.generations,
+                "candidate_count_handed_to_selection": len(evolution.candidates),
+                "seconds": elapsed_seconds_by_stage[f"evolution_{rule_name}"],
+                "history": evolution.history,
+            }
             if not evolution.candidates:
                 logger.warning("%s: no valid rule was found", search_mode)
                 continue
             candidates_by_rule_name[rule_name] = [genome for genome, _ in evolution.candidates]
-            evolution_summaries[rule_name] = {
-                "search_mode": search_mode,
-                "genomes_evaluated": config.pop_size * args.generations,
-                "distinct_rules_run": evaluator.rules_run - rules_run_before,
-                "seconds": seconds[f"evolution_{rule_name}"],
-                "history": evolution.history,
-            }
+            method_by_rule_name[rule_name] = ("evolution", None)
 
-    # Selection: the same rule for every method.
+    # Selection: the same procedure for every method.
+    stage_start_time = time.perf_counter()
+    selection_problem_set = "selection" if problem_sets["selection"].problems else "meta_training"
+    selection_problems = problem_sets[selection_problem_set].problems
     rules: Dict[str, object] = {}
-    selection_records: Dict[str, Dict] = {}
-    start = time.perf_counter()
-    if selection_problems:
-        with RuleEvaluator(selection_problems, args.steps, args.workers) as selection_evaluator:
-            for rule_name, rule_candidates in candidates_by_rule_name.items():
-                rules[rule_name], selection_records[rule_name] = select_on_problems(
-                    rule_candidates, selection_evaluator, args.selection_objective, standardization
-                )
-    else:
+    method_records: Dict[str, Dict] = {}
+    with RuleEvaluator(selection_problems, args.steps, args.workers) as selection_evaluator:
         for rule_name, rule_candidates in candidates_by_rule_name.items():
-            rules[rule_name], selection_records[rule_name] = select_on_problems(rule_candidates, None)
-    seconds["selection"] = time.perf_counter() - start
-    for rule_name, evolution_summary in evolution_summaries.items():
-        selected_genome = rules[rule_name]
-        evolution_summary["rule"] = describe_update_rule(selected_genome)
-        evolution_summary["rule_is_structurally_new"] = structure_signature(selected_genome) not in seed_signatures
-        evolution_summary["rule_complexity"] = rule_complexity(selected_genome)
-        pickle_name = "best_genome.pkl" if rule_name == "evolved" else f"best_genome_{rule_name}.pkl"
-        with open(os.path.join(args.output_dir, pickle_name), "wb") as handle:
-            pickle.dump(selected_genome, handle)
-
-    candidate_names = [name for name in RULE_NAME_BY_SEARCH_MODE.values() if name in rules]
-    start = time.perf_counter()
-    comparison = {
-        f"held_out_{horizon_steps}_steps": compare_on_held_out(
-            rules, held_out_problems, horizon_steps, candidate_names, args.workers, standardization
-        )
-        for horizon_steps in dict.fromkeys((args.steps, args.long_horizon_steps))
+            rules[rule_name], selection_record = select_on_problems(
+                rule_candidates, selection_evaluator, args.selection_objective, standardization
+            )
+            method, seed_rule = method_by_rule_name[rule_name]
+            method_records[rule_name] = {
+                **_selected_rule_record(rule_name, rules[rule_name], method, seed_rule, seed_signatures, seed_tuning),
+                "search_mode": evolution_records.get(rule_name, {}).get("search_mode"),
+                **selection_record,
+            }
+    best_tuned_seed = resolve_best_tuned_seed(method_records)
+    long_horizon_check = None
+    if args.long_horizon_steps != args.steps:
+        long_horizon_check = {
+            **check_rules_at_horizon(rules, selection_problems, args.long_horizon_steps, args.workers),
+            "problem_set": selection_problem_set,
+        }
+        if long_horizon_check["rules_not_valid"]:
+            logger.warning(
+                "not valid at %d steps on the %s problems: %s",
+                args.long_horizon_steps,
+                selection_problem_set,
+                ", ".join(long_horizon_check["rules_not_valid"]),
+            )
+    elapsed_seconds_by_stage["selection"] = time.perf_counter() - stage_start_time
+    selection = {
+        "selection_problem_set": selection_problem_set,
+        "selection_objective": args.selection_objective,
+        "score_field": selection_field,
+        "fixed_weighting": {"center": standardization.center, "scale": standardization.scale},
+        "methods": method_records,
+        "best_tuned_seed": best_tuned_seed,
+        "primary_candidate": {
+            "rule": PRIMARY_CANDIDATE,
+            "available": PRIMARY_CANDIDATE in rules,
+            "valid_on_selection_problems": (
+                not method_records[PRIMARY_CANDIDATE]["no_candidate_valid"] if PRIMARY_CANDIDATE in rules else None
+            ),
+        },
+        "long_horizon_check": long_horizon_check,
     }
-    seconds["held_out_comparison"] = time.perf_counter() - start
+    write_json(os.path.join(args.output_dir, SELECTION_FILE_NAME), selection)
+    with open(os.path.join(args.output_dir, RULES_FILE_NAME), "wb") as handle:
+        pickle.dump(rules, handle)
+    for rule_name, evolution_record in evolution_records.items():
+        if rule_name in rules:
+            evolution_record["rule"] = method_records[rule_name]["rule"]
+            evolution_record["rule_is_structurally_new"] = method_records[rule_name]["is_structurally_new"]
+            evolution_record["rule_complexity"] = method_records[rule_name]["complexity"]
+
+    # Held-out problems: nothing above this line has seen them.
+    candidate_names = [name for name in RULE_NAME_BY_SEARCH_MODE.values() if name in rules]
+    tuned_seed_names = [name for name in tuned_seed_rule_names() if name in rules]
+    stage_start_time = time.perf_counter()
+    comparison = _comparisons_at_both_horizons(
+        args, rules, problem_sets["held_out"].problems, candidate_names, tuned_seed_names, args.training_families
+    )
+    mark_rules_not_valid_before_held_out_scoring(
+        comparison[f"held_out_{args.steps}_steps"],
+        [name for name, record in method_records.items() if record["no_candidate_valid"]],
+        f"selection at {args.steps} steps on the {selection_problem_set} problems",
+    )
+    if long_horizon_check is not None:
+        mark_rules_not_valid_before_held_out_scoring(
+            comparison[f"held_out_{args.long_horizon_steps}_steps"],
+            long_horizon_check["rules_not_valid"],
+            f"check at {args.long_horizon_steps} steps on the {selection_problem_set} problems",
+        )
+    elapsed_seconds_by_stage["held_out_comparison"] = time.perf_counter() - stage_start_time
 
     # Held-out families a second time, with an update scale retuned for every rule on that family.
-    start = time.perf_counter()
-    retuned_comparison: Dict[str, Dict] = {}
-    retuning_tables: Dict[str, Dict] = {}
+    stage_start_time = time.perf_counter()
+    comparison_update_scale_retuned: Dict[str, Dict] = {}
+    update_scale_retuning: Dict[str, Dict] = {}
     for family in args.held_out_families:
-        retuning_problems = make_problem_suite([family], args.retuning_tasks, RETUNING_SEED_BASE + task_seed)
+        retuning_problems = problem_sets["retuning"].problems_of_family(family)
         if not retuning_problems:
             continue
         with RuleEvaluator(retuning_problems, args.steps, args.workers) as retuning_evaluator:
-            retuned_rules, retuning_tables[family] = retune_update_scales(
+            retuned_rules, retuning_record_by_rule = retune_update_scales(
                 rules, retuning_evaluator, args.selection_objective
             )
-        family_problems = [problem for problem in held_out_problems if problem.family == family]
-        retuned_comparison[family] = {
-            f"held_out_{horizon_steps}_steps": compare_on_held_out(
-                retuned_rules, family_problems, horizon_steps, candidate_names, args.workers
-            )
-            for horizon_steps in dict.fromkeys((args.steps, args.long_horizon_steps))
+        retuned_long_horizon_check = None
+        if args.long_horizon_steps != args.steps:
+            retuned_long_horizon_check = {
+                **check_rules_at_horizon(retuned_rules, retuning_problems, args.long_horizon_steps, args.workers),
+                "problem_set": "retuning",
+            }
+        update_scale_retuning[family] = {
+            "rules": retuning_record_by_rule,
+            "rules_with_best_factor_at_grid_edge": [
+                name for name, record in retuning_record_by_rule.items() if record["best_factor_is_at_grid_edge"]
+            ],
+            "long_horizon_check": retuned_long_horizon_check,
         }
-    seconds["retuned_comparison"] = time.perf_counter() - start
+        comparison_update_scale_retuned[family] = _comparisons_at_both_horizons(
+            args,
+            retuned_rules,
+            problem_sets["held_out"].problems_of_family(family),
+            candidate_names,
+            tuned_seed_names,
+            [family],
+        )
+        mark_rules_not_valid_before_held_out_scoring(
+            comparison_update_scale_retuned[family][f"held_out_{args.steps}_steps"],
+            [name for name, record in retuning_record_by_rule.items() if not record["has_valid_factor"]],
+            f"update-scale retuning at {args.steps} steps on the retuning problems of {family}",
+        )
+        if retuned_long_horizon_check is not None:
+            mark_rules_not_valid_before_held_out_scoring(
+                comparison_update_scale_retuned[family][f"held_out_{args.long_horizon_steps}_steps"],
+                retuned_long_horizon_check["rules_not_valid"],
+                f"check at {args.long_horizon_steps} steps on the retuning problems of {family}",
+            )
+    elapsed_seconds_by_stage["retuned_comparison"] = time.perf_counter() - stage_start_time
 
     all_comparisons = list(comparison.values()) + [
         horizon_comparison
-        for family_comparison in retuned_comparison.values()
+        for family_comparison in comparison_update_scale_retuned.values()
         for horizon_comparison in family_comparison.values()
     ]
     largest_holm_family_size = add_holm_adjustment(all_comparisons)
-    seconds["total"] = time.perf_counter() - run_start
+    primary_analysis = primary_analysis_result(
+        protocol["primary_analysis"],
+        comparison.get(protocol["primary_analysis"]["comparison"]),
+        best_tuned_seed["rule"],
+        method_records,
+    )
+    code_at_end = code_state(args.config_file, source_files)
+    differences = code_differences(protocol["code"], code_at_end)
+    if differences:
+        logger.warning("the code changed during the run: %s", ", ".join(differences))
+    elapsed_seconds_by_stage["total"] = time.perf_counter() - run_start
 
-    # The per-problem values go to their own compressed file; summary.json stays small enough to read.
     per_problem = {
-        "as_selected": {
-            horizon_name: {
-                key: horizon_comparison.pop(key)
-                for key in ("problem_families", "per_problem_log_ratios", "per_problem_diverged")
-            }
-            for horizon_name, horizon_comparison in comparison.items()
-        },
-        "update_scale_retuned": {
-            family: {
-                horizon_name: {
-                    key: horizon_comparison.pop(key)
-                    for key in ("problem_families", "per_problem_log_ratios", "per_problem_diverged")
-                }
-                for horizon_name, horizon_comparison in family_comparison.items()
-            }
-            for family, family_comparison in retuned_comparison.items()
+        "comparison": _split_off_per_problem_values(comparison),
+        "comparison_update_scale_retuned": {
+            family: _split_off_per_problem_values(family_comparison)
+            for family, family_comparison in comparison_update_scale_retuned.items()
         },
     }
-    with gzip.open(os.path.join(args.output_dir, "per_problem_log_ratios.json.gz"), "wt") as handle:
-        json.dump(json_ready(per_problem), handle, separators=(",", ":"))
-
-    selection_field = SCORE_FIELD_BY_SELECTION_OBJECTIVE[args.selection_objective]
+    with gzip.open(os.path.join(args.output_dir, PER_PROBLEM_FILE_NAME), "wt") as handle:
+        json.dump(json_ready(per_problem), handle, separators=(",", ":"), allow_nan=False)
     summary = {
-        "arguments": {**vars(args), "task_seed": task_seed, "search_seed": search_seed},
-        "hyperparameter_trials_per_seed": hyperparameter_trials,
-        "environment": environment_description(),
-        "problem_seeds": {
-            "meta_train": META_TRAIN_SEED_BASE + task_seed,
-            "selection": SELECTION_SEED_BASE + task_seed,
-            "held_out": HELD_OUT_SEED_BASE + task_seed,
-            "retuning": RETUNING_SEED_BASE + task_seed,
+        "protocol": protocol,
+        "selection": selection,
+        "code_at_end": code_at_end,
+        "code_changed_during_run": bool(differences),
+        "code_differences": differences,
+        "seed_rule_tuning": seed_tuning.tuning_record_by_seed_rule,
+        "seed_rule_tuning_rules_run": seed_tuning.rules_run,
+        "random_search": {
+            "rule_budget": random_search.budget,
+            "rules_run": random_search.rules_run,
+            "rules_run_on_the_shared_evaluator": random_search.rules_run_on_the_shared_evaluator,
+            "seconds": elapsed_seconds_by_stage["random_search"],
+            "by_seed_rule": random_search.record_by_seed_rule,
         },
-        "primary_endpoint": {
-            "candidate": "evolved",
-            "comparison": f"held_out_{args.steps}_steps",
-            "group": STANDARDIZED_GROUP if len(args.task_families) >= 2 else args.task_families[0],
-            "score_field": selection_field,
-        },
-        "standardization": {"center": standardization.center, "scale": standardization.scale},
-        "seed_tuning": seed_tuning.table,
-        "hyperparameter_search": hyperparameter_table,
-        "evolutions": evolution_summaries,
-        "selection": selection_records,
-        "rules": {name: describe_update_rule(genome) for name, genome in rules.items()},
-        "largest_holm_family_size": largest_holm_family_size,
+        "evolutions": evolution_records,
         "comparison": comparison,
-        "update_scale_retuning": retuning_tables,
-        "comparison_update_scale_retuned": retuned_comparison,
-        "seconds": seconds,
+        "update_scale_retuning": update_scale_retuning,
+        "comparison_update_scale_retuned": comparison_update_scale_retuned,
+        "primary_analysis": primary_analysis,
+        "largest_holm_family_size": largest_holm_family_size,
+        "seconds": elapsed_seconds_by_stage,
     }
-    with open(os.path.join(args.output_dir, "summary.json"), "w") as handle:
-        json.dump(json_ready(summary), handle, indent=1)
-    with open(os.path.join(args.output_dir, "rules.pkl"), "wb") as handle:
-        pickle.dump(rules, handle)
+    # Every paired test is kept here: about 2.6 MB with the default families and search modes, a size set by the
+    # number of rules, families and score fields, not by the problem counts. The per-problem values behind the
+    # tests are in PER_PROBLEM_FILE_NAME.
+    write_json(os.path.join(args.output_dir, SUMMARY_FILE_NAME), summary)
 
-    for rule_name, evolution_summary in evolution_summaries.items():
+    for rule_name, evolution_record in evolution_records.items():
         print(
-            f"\n{rule_name} ({evolution_summary['search_mode']}; structurally new: "
-            f"{evolution_summary['rule_is_structurally_new']}; {evolution_summary['distinct_rules_run']} distinct"
-            f" rules run of {evolution_summary['genomes_evaluated']} genomes evaluated):"
+            f"\n{rule_name} ({evolution_record['search_mode']}; {evolution_record['rules_run']} of"
+            f" {evolution_record['rule_budget']} rules run in {evolution_record['generation_count']} generations;"
+            f" structurally new: {evolution_record.get('rule_is_structurally_new', 'no rule')}):"
         )
-        print(evolution_summary["rule"])
+        print(evolution_record.get("rule", "no valid rule was found"))
+    print(
+        f"\nbest tuned seed rule on the {selection_problem_set} problems: {best_tuned_seed['rule']}"
+        f" (one of {len(best_tuned_seed['rules_considered'])} tuned seed rules)"
+    )
+    failed_selections = [name for name, record in method_records.items() if record["no_candidate_valid"]]
+    if failed_selections:
+        print(f"no candidate valid on the {selection_problem_set} problems: {', '.join(failed_selections)}")
+    if long_horizon_check is not None and long_horizon_check["rules_not_valid"]:
+        print(
+            f"not valid at {args.long_horizon_steps} steps on the {selection_problem_set} problems:"
+            f" {', '.join(long_horizon_check['rules_not_valid'])}"
+        )
     for horizon_name, horizon_comparison in comparison.items():
         _print_comparison(horizon_name, horizon_comparison, args.selection_objective, candidate_names)
-    for family, family_comparison in retuned_comparison.items():
+    for family, family_comparison in comparison_update_scale_retuned.items():
+        if update_scale_retuning[family]["rules_with_best_factor_at_grid_edge"]:
+            print(
+                f"\nupdate scale on {family} still at the end of the extended grid for:"
+                f" {', '.join(update_scale_retuning[family]['rules_with_best_factor_at_grid_edge'])}"
+            )
         for horizon_name, horizon_comparison in family_comparison.items():
             _print_comparison(
                 f"{horizon_name}, update scale retuned on {family}",
@@ -1224,8 +2737,30 @@ def main() -> None:
                 args.selection_objective,
                 candidate_names,
             )
-    print(f"\ntotal {seconds['total']:.0f}s; results in {args.output_dir}")
+    _print_primary_analysis(primary_analysis)
+    print(f"\ntotal {elapsed_seconds_by_stage['total']:.0f}s; results in {args.output_dir}")
+    return summary
+
+
+def main(argument_list: Optional[Sequence[str]] = None) -> Dict:
+    """Run from the command line, or from ``argument_list`` in place of ``sys.argv[1:]``; return the summary.
+
+    The run seeds the global generators of Python, NumPy and torch; their states are restored when it ends,
+    so a run inside another program leaves them as they were.
+    """
+    parser = build_argument_parser()
+    args = resolve_arguments(parser, parser.parse_args(argument_list))
+    python_state, numpy_state, torch_state = random.getstate(), np.random.get_state(), torch.get_rng_state()
+    try:
+        return run(args, parser)
+    finally:
+        random.setstate(python_state)
+        np.random.set_state(numpy_state)
+        torch.set_rng_state(torch_state)
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+    # The models have a few hundred parameters: more intra-op threads cannot make a step faster.
+    torch.set_num_threads(1)
     main()
