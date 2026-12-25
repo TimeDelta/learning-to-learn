@@ -281,9 +281,24 @@ def test_runs_whose_protocol_arguments_differ_are_refused_without_the_flag_and_l
     )
 
 
-@pytest.mark.parametrize(
-    "argument_name", sorted(set(summarize.ARGUMENTS_THAT_DO_NOT_DEFINE_THE_PROTOCOL) - {"task_seed", "search_seed"})
+ARGUMENTS_IN_WHICH_RUNS_MAY_DIFFER_BESIDE_THE_SEEDS = (
+    "random_seed",
+    "generations",
+    "workers",
+    "overwrite_output_dir",
+    "output_directory_name",
+    "config_file_name",
 )
+
+
+def test_the_arguments_that_do_not_define_the_protocol_are_the_two_seeds_and_six_arguments_of_a_run(smallest_runs):
+    protocol, _, _ = summarize.read_run(smallest_runs / "run_1")
+    expected_names = {"task_seed", "search_seed", *ARGUMENTS_IN_WHICH_RUNS_MAY_DIFFER_BESIDE_THE_SEEDS}
+    assert set(summarize.ARGUMENTS_THAT_DO_NOT_DEFINE_THE_PROTOCOL) == expected_names
+    assert expected_names <= set(protocol["arguments"])
+
+
+@pytest.mark.parametrize("argument_name", ARGUMENTS_IN_WHICH_RUNS_MAY_DIFFER_BESIDE_THE_SEEDS)
 def test_runs_may_differ_in_the_arguments_that_do_not_define_the_protocol(smallest_runs, tmp_path, argument_name):
     def change(protocol, selection, summary):
         protocol["arguments"][argument_name] = "another value"
@@ -314,6 +329,20 @@ def test_runs_whose_code_version_differs_are_refused_without_the_flag_and_listed
     extract = summarize.build_extract(directories, allow_differing_code=True)
     assert [difference["entry"] for difference in extract["analysis"]["differences"]["code"]] == [entry]
     assert f"  - {entry}: " in summarize.render_report(extract)
+
+
+def test_a_rerun_of_one_seed_pair_at_another_code_version_is_a_second_run_of_the_task_seed(smallest_runs, tmp_path):
+    def change(protocol, selection, summary):
+        protocol["environment"]["torch"] = "0.0.0"
+
+    directories = [smallest_runs / "run_1", copy_of_run(smallest_runs / "run_1", tmp_path / "rerun", change=change)]
+    with pytest.raises(summarize.RunsRefused, match="--allow-differing-code allows it"):
+        summarize.build_extract(directories)
+    extract = summarize.build_extract(directories, allow_differing_code=True)
+    assert [difference["entry"] for difference in extract["analysis"]["differences"]["code"]] == ["torch version"]
+    for claim in extract["analysis"]["primary_claims"].values():
+        for statistics in claim["by_family"].values():
+            assert (statistics["task_seed_count"], statistics["run_count"]) == (1, 2)
 
 
 def test_a_run_whose_code_changed_while_it_ran_is_refused_without_the_flag(smallest_runs, tmp_path):
@@ -366,6 +395,12 @@ def test_five_search_seeds_on_one_task_seed_enter_as_one_task_seed_with_their_me
             assert statistics["one_sided_sign_test_p_value"] == 0.5
             assert (statistics["task_seed_count"], statistics["run_count"]) == (1, 5)
     assert "- Runs: 5, of 1 task seed: 7 (search seeds 1, 2, 3, 4 and 5)." in summarize.render_report(extract)
+
+
+def test_a_task_seed_with_one_run_without_a_rule_is_without_a_rule_whatever_its_other_runs_give():
+    assert summarize.values_by_task_seed([(10, None), (10, 0.3), (11, 0.2)]) == {10: None, 11: 0.2}
+    assert summarize.values_by_task_seed([(10, 0.3), (10, None)]) == {10: None}
+    assert summarize.values_by_task_seed([(10, 0.3), (10, 0.1)]) == {10: pytest.approx(0.2)}
 
 
 def test_task_seeds_weigh_the_same_whatever_their_number_of_runs(smallest_run_record):
@@ -534,6 +569,23 @@ def test_a_claim_can_hold_at_level_five_percent_only_from_six_task_seeds_on(smal
         assert (sentence_end in summarize.render_report(extract)) is (not expected_holds)
 
 
+@pytest.mark.parametrize("level, claim_count", [(0.25, 1), (0.125, 2), (0.05, 2), (0.3, 3), (0.5, 1)])
+def test_the_smallest_task_seed_count_for_a_claim_reaches_the_level_and_one_task_seed_fewer_does_not(
+    level, claim_count
+):
+    """With every task seed lower, the one-sided sign test gives its smallest p-value, and Holm's adjustment
+    multiplies the smallest of ``claim_count`` p-values by ``claim_count``; a level that is reached exactly
+    counts as reached."""
+
+    def smallest_holm_adjusted_p_value(task_seed_count):
+        all_lower = binomtest(task_seed_count, task_seed_count, 0.5, alternative="greater").pvalue
+        return min(1.0, claim_count * all_lower)
+
+    task_seed_count = summarize.smallest_task_seed_count_for_a_claim(level, claim_count)
+    assert smallest_holm_adjusted_p_value(task_seed_count) <= level
+    assert task_seed_count == 1 or smallest_holm_adjusted_p_value(task_seed_count - 1) > level
+
+
 @pytest.mark.parametrize("task_seed_count", range(1, 7))
 def test_the_smallest_reachable_p_values_equal_a_brute_force_over_all_patterns_of_task_seeds(
     smallest_run_record, task_seed_count
@@ -553,7 +605,7 @@ def test_the_smallest_reachable_p_values_equal_a_brute_force_over_all_patterns_o
     assert analysis["smallest_task_seed_count_for_an_interval"] == 6
 
 
-def test_failure_counts_beside_the_estimates_are_summed_over_the_runs(smallest_run_record):
+def test_failure_counts_beside_the_estimates_are_summed_over_the_runs(smallest_runs, smallest_run_record):
     counts_of_runs = [
         {"candidate_diverged_problem_count": 1, "candidate_problem_count_ending_above_initial_validation_loss": 2},
         {"comparator_diverged_problem_count": 2, "comparator_problem_count_ending_above_initial_validation_loss": 3},
@@ -577,6 +629,11 @@ def test_failure_counts_beside_the_estimates_are_summed_over_the_runs(smallest_r
             for family_record in claim["by_family"].values():
                 family_record.update(counts, problem_count=3)
         runs.append(run)
+    # a run without the candidate has no counts and is not one of the runs behind them
+    run_without_the_candidate = synthetic_run(smallest_run_record, 3)
+    run_without_the_candidate["primary"] = record_of(smallest_runs / "run_3")["primary"]
+    assert all(claim["by_family"] is None for claim in run_without_the_candidate["primary"]["claims"].values())
+    runs.append(run_without_the_candidate)
     extract = combined(runs)
     for claim in extract["analysis"]["primary_claims"].values():
         for statistics in claim["by_family"].values():
@@ -595,6 +652,115 @@ def test_failure_counts_beside_the_estimates_are_summed_over_the_runs(smallest_r
         "6 problems of 2 runs; diverged: candidate 1, comparator 2; ended above the initial validation loss:"
         " candidate 3, comparator 4, only the candidate 1, only the comparator 2"
     }
+
+
+def test_failure_counts_and_validity_marks_of_a_run_keep_the_role_of_their_rule(smallest_runs, tmp_path):
+    """In least_squares the candidate ends above its initial validation loss on the held-out problem, the best
+    tuned seed diverges on it and is not valid before held-out scoring; in teacher_student_streaming the
+    constants_only rule is not valid. Each count and mark stays with its rule, and a row is marked when either of
+    its two rules is not valid."""
+    best_tuned_seed = summarize.read_run(smallest_runs / "run_1")[1]["best_tuned_seed"]["rule"]
+    marked_rule_by_family = {"least_squares": best_tuned_seed, "teacher_student_streaming": "constants_only"}
+
+    def change(protocol, selection, summary):
+        specification = protocol["primary_analysis"]
+        rule_rows = summary["comparison"][specification["comparison"]]["rules"]
+        candidate_row = rule_rows[specification["candidate"]]["by_family"]["least_squares"]
+        candidate_row.update(diverged_problem_count=0, problem_count_ending_above_initial_validation_loss=1)
+        best_tuned_seed_row = rule_rows[best_tuned_seed]["by_family"]["least_squares"]
+        best_tuned_seed_row.update(diverged_problem_count=1, problem_count_ending_above_initial_validation_loss=0)
+        for family, rule in marked_rule_by_family.items():
+            rule_rows[rule]["by_family"][family]["valid_before_held_out_scoring"] = False
+
+    run = record_of(copy_of_run(smallest_runs / "run_1", tmp_path / "run", change=change))
+    record = run["primary"]["claims"][BEST_TUNED_SEED_CLAIM]["by_family"]["least_squares"]
+    assert {key: record[key] for key in summarize.FAILURE_COUNT_KEYS[1:5]} == {
+        "candidate_diverged_problem_count": 0,
+        "candidate_problem_count_ending_above_initial_validation_loss": 1,
+        "comparator_diverged_problem_count": 1,
+        "comparator_problem_count_ending_above_initial_validation_loss": 0,
+    }
+    for claim_name, claim in run["primary"]["claims"].items():
+        for family, family_record in claim["by_family"].items():
+            assert family_record["candidate_valid_before_held_out_scoring"] is True, (claim_name, family)
+            comparator_is_marked = claim["comparator"] == marked_rule_by_family[family]
+            assert family_record["comparator_valid_before_held_out_scoring"] is not comparator_is_marked
+    marked_row_count = 0
+    for row in run["secondary_rows"]:
+        row_is_marked = marked_rule_by_family[row["family"]] in (row["candidate"], row["comparator"])
+        assert row["a_rule_not_valid_before_held_out_scoring"] is row_is_marked, row
+        marked_row_count += row_is_marked
+    # four rows of other_score_fields through their comparator and both rows of
+    # constants_only_against_the_best_tuned_seed: through the comparator in least_squares and through the
+    # candidate in teacher_student_streaming
+    assert marked_row_count == 6
+    report = summarize.render_report(combined([run]))
+    rows = table_after(report, "### By training family over task seeds")
+    least_squares_row = next(
+        row for row in rows if row["claim"] == f"`{BEST_TUNED_SEED_CLAIM}`" and row["family"] == "least_squares"
+    )
+    assert (
+        "diverged: candidate 0, comparator 1; ended above the initial validation loss: candidate 1, comparator 0,"
+        in least_squares_row["failure counts of the held-out problems behind the numbers"]
+    )
+    tables_of_the_run = {row["table"] for row in run["secondary_rows"]}
+    assert tables_of_the_run == {"other_score_fields", "constants_only_against_the_best_tuned_seed"}
+    for table in sorted(tables_of_the_run):
+        heading = f"### Secondary, not adjusted across tables: {summarize.SECONDARY_TABLES[table]}"
+        for row in table_after(report, heading):
+            # the comparator cell holds the role and, for the best tuned seed, the rule in parentheses
+            row_is_marked = any(
+                marked_rule_by_family[row["family"]] in row[cell] for cell in ("candidate", "comparator")
+            )
+            assert row["runs in which a rule was not valid before held-out scoring"] == str(int(row_is_marked)), row
+
+
+def test_each_family_counts_the_runs_whose_comparator_was_not_valid_on_the_selection_problems(smallest_run_record):
+    runs = [synthetic_run(smallest_run_record, task_seed, estimate=-1.0) for task_seed in (1, 2, 3)]
+    for run in runs:
+        assert all(claim["comparator_valid_on_selection_problems"] for claim in run["primary"]["claims"].values())
+    runs[1]["primary"]["claims"][BEST_TUNED_SEED_CLAIM]["comparator_valid_on_selection_problems"] = False
+    extract = combined(runs)
+    expected_count_by_claim = {BEST_TUNED_SEED_CLAIM: 1, CONSTANTS_ONLY_CLAIM: 0}
+    for claim_name, claim in extract["analysis"]["primary_claims"].items():
+        for statistics in claim["by_family"].values():
+            assert statistics["runs_with_a_comparator_not_valid_on_the_selection_problems"] == (
+                expected_count_by_claim[claim_name]
+            )
+    rows = table_after(summarize.render_report(extract), "### By training family over task seeds")
+    assert len(rows) == 4
+    for row in rows:
+        expected_count = expected_count_by_claim[row["claim"].strip("`")]
+        assert row["runs whose comparator was not valid on the selection problems"] == str(expected_count), row
+
+
+def test_a_paired_record_takes_the_mark_of_the_family_and_else_the_mark_of_the_rule():
+    """A family row without a mark (a run that marked rules only as a whole) takes the mark of the rule; a
+    family that the check did not cover has the mark None."""
+    numbers = {key: 0 for key in summarize.PAIRED_TEST_KEYS}
+    numbers["hodges_lehmann"] = {"estimate": -0.1}
+    comparison = {
+        "rules": {
+            "candidate_rule": {
+                "valid_before_held_out_scoring": True,
+                "by_family": {"marked": {"valid_before_held_out_scoring": False}, "not_marked": {}},
+            },
+            "comparator_rule": {
+                "valid_before_held_out_scoring": False,
+                "by_family": {"marked": {"valid_before_held_out_scoring": None}, "not_marked": {}},
+            },
+        }
+    }
+    marks = {
+        family: [
+            summarize._paired_record(comparison, "candidate_rule", "comparator_rule", family, numbers)[
+                f"{role}_valid_before_held_out_scoring"
+            ]
+            for role in ("candidate", "comparator")
+        ]
+        for family in ("marked", "not_marked")
+    }
+    assert marks == {"marked": [False, None], "not_marked": [True, False]}
 
 
 def test_the_best_tuned_seed_is_the_rule_that_selection_json_names_and_not_the_alphabetically_first(
