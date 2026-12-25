@@ -8,7 +8,9 @@ graph computes the same arithmetic and not the rounding of single precision.
 import math
 import random
 
+import numpy as np
 import pytest
+import scipy.stats
 import torch
 from update_rule_test_helpers import load_update_rule_config, quadratic_loss, run_rule, run_torch_optimizer
 
@@ -344,6 +346,23 @@ def test_every_seed_takes_the_steps_of_its_reference_over_its_hyperparameter_ran
 def test_the_epsilon_of_adabelief_can_be_searched_down_to_1e_16():
     scale, low, high = SEED_HYPERPARAMETER_RANGES["adabelief"]["epsilon"]
     assert scale == "log" and low <= 1e-16 <= high
+
+
+@pytest.mark.parametrize("seed_name", sorted(name for name, ranges in SEED_HYPERPARAMETER_RANGES.items() if ranges))
+def test_sampled_hyperparameters_are_log_uniform_over_their_ranges(seed_name):
+    """The logarithm of a drawn value (of one minus it on the one_minus_log scale) is uniform on the logarithm
+    of its range: half of the draws lie below the geometric midpoint of the range, and the Kolmogorov-Smirnov
+    test of scipy against that uniform distribution does not reject."""
+    random_generator = random.Random(sorted(SEED_HYPERPARAMETER_RANGES).index(seed_name))
+    draws = [sample_seed_hyperparameters(seed_name, random_generator) for _ in range(2000)]
+    for name, (scale, low, high) in SEED_HYPERPARAMETER_RANGES[seed_name].items():
+        values = np.array([1.0 - draw[name] if scale == "one_minus_log" else draw[name] for draw in draws])
+        log_values, log_low, log_high = np.log(values), math.log(low), math.log(high)
+        assert log_values.min() >= log_low - 1e-9 and log_values.max() <= log_high + 1e-9, name
+        share_below_geometric_midpoint = float(np.mean(log_values < (log_low + log_high) / 2.0))
+        assert abs(share_below_geometric_midpoint - 0.5) < 0.04, (name, share_below_geometric_midpoint)
+        test = scipy.stats.kstest(log_values, "uniform", args=(log_low, log_high - log_low))
+        assert test.pvalue > 0.001, (name, test)
 
 
 def test_an_unknown_seed_name_is_an_error(neat_config):
