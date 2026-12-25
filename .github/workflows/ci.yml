@@ -2,7 +2,8 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    # claude/** are the development branches; without them a change is first checked when a pull request opens
+    branches: [main, "claude/**"]
   pull_request:
   schedule:
     # Mondays 05:17 UTC: the job `newest-dependencies` below
