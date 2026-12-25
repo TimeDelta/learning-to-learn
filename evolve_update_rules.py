@@ -2619,7 +2619,7 @@ def _split_off_per_problem_values(comparisons_by_name: Dict[str, Dict]) -> Dict[
     }
 
 
-def _selected_rule_record(name: str, genome, method: str, seed_rule: Optional[str], seed_signatures, seed_tuning):
+def _selected_rule_record(genome, method: str, seed_rule: Optional[str], seed_signatures, seed_tuning):
     hyperparameters = getattr(genome, "hyperparameters", None) if seed_rule is not None else None
     record = {
         "method": method,
@@ -2802,7 +2802,7 @@ def _select_rules(
             )
             method, seed_rule = searches.method_by_rule_name[rule_name]
             method_records[rule_name] = {
-                **_selected_rule_record(rule_name, rules[rule_name], method, seed_rule, seed_signatures, seed_tuning),
+                **_selected_rule_record(rules[rule_name], method, seed_rule, seed_signatures, seed_tuning),
                 "search_mode": searches.evolution_records.get(rule_name, {}).get("search_mode"),
                 **selection_record,
             }
