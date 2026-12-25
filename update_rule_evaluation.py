@@ -40,6 +40,7 @@ from __future__ import annotations
 import contextlib
 import math
 import multiprocessing
+import warnings
 from dataclasses import dataclass, field
 from typing import Dict, Hashable, Iterator, List, Optional, Sequence, Tuple
 
@@ -227,10 +228,13 @@ def score_rule(genome, genome_config, problems: Sequence[EvaluationProblem], ste
     """
     try:
         optimizer = UpdateRuleOptimizer(genome, genome_config)
-    except ValueError:  # the graph has a cycle
+        with one_intra_op_thread():
+            outcomes = [run_rule_on_problem(optimizer, problem, steps) for problem in problems]
+    except (ValueError, KeyError, RuntimeError) as error:
+        # A graph with a cycle, a genome without the parameter_update node or a rule that cannot be applied
+        # to a parameter must not end a search that has scored thousands of other rules.
+        warnings.warn(f"an update rule could not be run and is scored as not valid: {error!r}", RuntimeWarning)
         return INVALID_SCORE
-    with one_intra_op_thread():
-        outcomes = [run_rule_on_problem(optimizer, problem, steps) for problem in problems]
     per_problem = {field_name: [getattr(outcome, field_name) for outcome in outcomes] for field_name in SCORE_FIELDS}
     per_problem_diverged = [outcome.diverged for outcome in outcomes]
     family_means = {

@@ -108,6 +108,38 @@ def run_rule(
     return parameters_after_each_step
 
 
+def run_torch_optimizer(
+    make_optimizer: Callable,
+    initial_values: Sequence[torch.Tensor],
+    step_count: int,
+    loss_function: Callable = quadratic_loss,
+) -> List[List[torch.Tensor]]:
+    """Train ``initial_values`` with a ``torch.optim`` optimizer; return the parameters after every step."""
+    parameters = [torch.nn.Parameter(value.clone()) for value in initial_values]
+    optimizer = make_optimizer(parameters)
+    parameters_after_each_step = []
+    for _ in range(step_count):
+        optimizer.zero_grad()
+        loss_function(parameters).backward()
+        optimizer.step()
+        parameters_after_each_step.append([parameter.detach().clone() for parameter in parameters])
+    return parameters_after_each_step
+
+
+def largest_difference_over_all_steps(
+    first_run: Sequence[Sequence[torch.Tensor]], second_run: Sequence[Sequence[torch.Tensor]]
+) -> float:
+    """Largest absolute difference between two runs, over every step, tensor and element."""
+    assert len(first_run) == len(second_run)
+    largest = 0.0
+    for first_step, second_step in zip(first_run, second_run):
+        assert len(first_step) == len(second_step)
+        for first_value, second_value in zip(first_step, second_step):
+            assert first_value.shape == second_value.shape
+            largest = max(largest, float((first_value - second_value).abs().max()))
+    return largest
+
+
 def tensors_are_identical(first: torch.Tensor, second: torch.Tensor) -> bool:
     """Equal shapes and equal elements, where a NaN equals a NaN in the same place."""
     if first.shape != second.shape:

@@ -317,13 +317,21 @@ def structure_signature(genome) -> Tuple:
 class UpdateRuleOptimizer:
     """Runs one genome as an optimizer over a list of named parameter tensors.
 
-    Only the live part of the genome is evaluated (``live_node_keys``). An output that is not live has no
-    value: without a live ``parameter_update`` node the update is zero, and a state slot whose
-    ``next_state`` output is not live keeps its value, which is the zero it starts with. A live node
-    without an enabled input is the constant ``activation(bias)``.
+    Only the live part of the genome is evaluated (``live_node_keys``). A state slot whose ``next_state``
+    output is not live keeps its value, which is the zero it starts with. A live node without an enabled
+    input is the constant ``activation(bias)``.
+
+    The step count, the two losses and every constant are used with the data type and on the device of the
+    parameter they update, so the new value of a parameter has the parameter's data type and device.
+
+    As in ``torch.optim``, a parameter whose gradient is None is left alone: it is returned unchanged, its
+    state slots keep their values and its step count does not advance. The ``step`` input of a parameter is
+    the number of updates that parameter has received, this one included.
     """
 
     def __init__(self, genome, genome_config):
+        if OUTPUT_KEY_BY_NAME["parameter_update"] not in genome.nodes:
+            raise ValueError("the genome has no parameter_update node")
         incoming = live_incoming_connections(genome)
         self.evaluation_order = self._topological_order(incoming)
         self.node_specifications = []
@@ -341,7 +349,7 @@ class UpdateRuleOptimizer:
             )
         self.update_scale = float(getattr(genome, UPDATE_SCALE_ATTRIBUTE, 1.0))
         self.state_by_parameter_name: Dict[str, List[torch.Tensor]] = {}
-        self.step_count = 0
+        self.update_count_by_parameter_name: Dict[str, int] = {}
 
     @staticmethod
     def _topological_order(incoming: Dict[int, List[Tuple[int, float]]]) -> List[int]:
@@ -365,18 +373,21 @@ class UpdateRuleOptimizer:
 
     def reset(self) -> None:
         self.state_by_parameter_name = {}
-        self.step_count = 0
+        self.update_count_by_parameter_name = {}
 
     def evaluate_graph(self, input_values: Dict[int, torch.Tensor]) -> Dict[int, torch.Tensor]:
-        """Return the value of every live node, given the value of every input pin."""
+        """Return the value of every live node, given the value of every input pin.
+
+        A constant gets the data type and the device of the ``parameter`` input.
+        """
         values = dict(input_values)
+        parameter = input_values[INPUT_KEY_BY_NAME["parameter"]]
         for node_key, activation, aggregation, bias, response, node_inputs in self.node_specifications:
             if node_inputs:
                 aggregated = aggregation([values[source] * weight for source, weight in node_inputs])
                 values[node_key] = activation(bias + response * aggregated)
             else:
-                # A node with no enabled input is the constant activation(bias).
-                values[node_key] = activation(torch.as_tensor(bias, dtype=torch.float32))
+                values[node_key] = activation(torch.as_tensor(bias, dtype=parameter.dtype, device=parameter.device))
         return values
 
     @torch.no_grad()
@@ -387,30 +398,31 @@ class UpdateRuleOptimizer:
         named_parameters: Sequence[Tuple[str, torch.Tensor]],
         gradients: Sequence[torch.Tensor | None],
     ) -> Dict[str, torch.Tensor]:
-        """Return the new value of every parameter and advance the state slots by one step."""
-        self.step_count += 1
-        step_value = torch.tensor(float(self.step_count))
+        """Return the new value of every parameter and advance the state slots of those with a gradient."""
+        if len(named_parameters) != len(gradients):
+            raise ValueError(f"{len(named_parameters)} parameters were given with {len(gradients)} gradients")
         new_parameters: Dict[str, torch.Tensor] = {}
         for (parameter_name, parameter), gradient in zip(named_parameters, gradients):
             if gradient is None:
-                gradient = torch.zeros_like(parameter)
+                new_parameters[parameter_name] = parameter
+                continue
+            update_count = self.update_count_by_parameter_name.get(parameter_name, 0) + 1
+            self.update_count_by_parameter_name[parameter_name] = update_count
             state = self.state_by_parameter_name.get(parameter_name)
             if state is None:
                 state = [torch.zeros_like(parameter) for _ in range(STATE_SLOT_COUNT)]
+            scalar_inputs = {"loss": loss, "previous_loss": previous_loss, "step": float(update_count)}
             input_values = {
-                INPUT_KEY_BY_NAME["gradient"]: gradient,
-                INPUT_KEY_BY_NAME["parameter"]: parameter,
-                INPUT_KEY_BY_NAME["loss"]: loss,
-                INPUT_KEY_BY_NAME["previous_loss"]: previous_loss,
-                INPUT_KEY_BY_NAME["step"]: step_value,
+                INPUT_KEY_BY_NAME[input_name]: torch.as_tensor(value, dtype=parameter.dtype, device=parameter.device)
+                for input_name, value in scalar_inputs.items()
             }
+            input_values[INPUT_KEY_BY_NAME["gradient"]] = gradient
+            input_values[INPUT_KEY_BY_NAME["parameter"]] = parameter
             for slot_index in range(STATE_SLOT_COUNT):
                 input_values[INPUT_KEY_BY_NAME[f"state_{slot_index}"]] = state[slot_index]
             values = self.evaluate_graph(input_values)
 
-            update = values.get(OUTPUT_KEY_BY_NAME["parameter_update"])
-            if update is None:  # the genome has no parameter_update node
-                update = torch.zeros_like(parameter)
+            update = values[OUTPUT_KEY_BY_NAME["parameter_update"]]
             if self.update_scale != 1.0:
                 update = update * self.update_scale
             new_parameters[parameter_name] = parameter + update.expand_as(parameter)
@@ -715,7 +727,7 @@ def build_seed_genomes(
     learning_rates: Optional[Dict[str, float]] = None,
     hyperparameters: Optional[Dict[str, Dict[str, float]]] = None,
 ) -> Dict[str, UpdateRuleGenome]:
-    """Return one genome per entry of SEED_RULES and point the config's node counter past their keys.
+    """Return one genome per entry of SEED_RULES and move the config's node counter past their keys.
 
     ``learning_rates[name]`` replaces the default learning rate of a seed and ``hyperparameters[name]``
     its other hyperparameters (keyword arguments of the seed's builder). The node keys of a seed do not
@@ -732,7 +744,13 @@ def build_seed_genomes(
         genome.seed_name = name
         genome.hyperparameters = {"learning_rate": float(learning_rate), **seed_hyperparameters}
         genomes[name] = genome
-    genome_config.node_indexer = itertools.count(next(hidden_key_counter))
+    # The counter never moves backwards: nodes that were added to other genomes since an earlier call keep
+    # keys that no later node gets.
+    next_free_node_key = next(hidden_key_counter)
+    earlier_node_indexer = getattr(genome_config, "node_indexer", None)
+    if earlier_node_indexer is not None:
+        next_free_node_key = max(next_free_node_key, next(earlier_node_indexer))
+    genome_config.node_indexer = itertools.count(next_free_node_key)
     return genomes
 
 
