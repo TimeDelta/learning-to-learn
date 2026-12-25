@@ -37,12 +37,11 @@ two problems took 3.9 s with four threads and 0.017 s with one on a loaded four-
 
 from __future__ import annotations
 
-import contextlib
 import math
 import multiprocessing
 import warnings
 from dataclasses import dataclass, field
-from typing import Dict, Hashable, Iterator, List, Optional, Sequence, Tuple
+from typing import Dict, Hashable, List, Optional, Sequence, Tuple
 
 import numpy as np
 import torch
@@ -54,7 +53,7 @@ from update_rule_graph import (
     live_incoming_connections,
     update_scale_of,
 )
-from update_rule_problems import EvaluationProblem, problem_indices_by_family
+from update_rule_problems import EvaluationProblem, one_intra_op_thread, problem_indices_by_family
 
 # The logarithm of a loss ratio is kept inside [LOG_RATIO_FLOOR, LOG_RATIO_CAP].
 LOG_RATIO_CAP = math.log(1.0e3)
@@ -205,19 +204,6 @@ def run_rule_on_problem(optimizer: UpdateRuleOptimizer, problem: EvaluationProbl
         ),
         final_training_log_ratio=final_training_log_ratio,
     )
-
-
-@contextlib.contextmanager
-def one_intra_op_thread() -> Iterator[None]:
-    """Run the enclosed code with one torch intra-op thread and restore the previous setting afterwards."""
-    previous_thread_count = torch.get_num_threads()
-    if previous_thread_count != 1:
-        torch.set_num_threads(1)
-    try:
-        yield
-    finally:
-        if previous_thread_count != 1:
-            torch.set_num_threads(previous_thread_count)
 
 
 def score_rule(genome, genome_config, problems: Sequence[EvaluationProblem], steps: int) -> RuleScore:
