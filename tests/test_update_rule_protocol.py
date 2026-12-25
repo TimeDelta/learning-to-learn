@@ -685,7 +685,7 @@ def test_git_state_lists_changed_tracked_files_and_untracked_files(tmp_path):
     changed = git_state(str(repository))
     assert changed["git_changed_tracked_files"] == ["tracked.py"]
     assert changed["git_untracked_files"] == ["new_module.py"]
-    assert code_differences(clean, changed) == ["git_changed_tracked_files", "git_untracked_files"]
+    assert code_differences(clean, changed) == ["git_changed_tracked_files"]
     outside = tmp_path / "not_a_repository"
     outside.mkdir()
     assert git_state(str(outside)) == {"git_commit": None, "git_changed_tracked_files": [], "git_untracked_files": []}
@@ -702,6 +702,44 @@ def test_code_state_holds_the_sha256_of_the_named_source_files_and_of_the_config
     (tmp_path / "module.py").write_text("value = 2\n")
     later = code_state(str(config_file), ["module.py", "missing.py"], repository_directory=str(tmp_path))
     assert code_differences(state, later) == ["source_file_sha256: module.py"]
+
+
+def test_new_untracked_files_alone_are_not_a_change_of_the_code():
+    start = {
+        "git_commit": "0" * 40,
+        "git_changed_tracked_files": [],
+        "git_untracked_files": [],
+        "source_file_sha256": {"evolve_update_rules.py": "1" * 64},
+        "config_file_sha256": "2" * 64,
+    }
+    end = dict(start, git_untracked_files=["results/run_1/protocol.json", "results/run_1/rules.pkl"])
+    assert code_differences(start, end) == []
+    assert code_differences(start, dict(end, git_commit="3" * 40)) == ["git_commit"]
+
+
+# The smallest run of the script: one family, no held-out family, no selection or retuning problems.
+SMALLEST_RUN_ARGUMENTS = ["--population-size", "10", "--generations", "1", "--steps", "3", "--long-horizon-steps"]
+SMALLEST_RUN_ARGUMENTS += ["3", "--training-families", "least_squares", "--meta-training-problems", "1"]
+SMALLEST_RUN_ARGUMENTS += ["--selection-problems", "0", "--held-out-problems", "1", "--retuning-problems", "0"]
+SMALLEST_RUN_ARGUMENTS += ["--held-out-families", "--selection-candidates", "1", "--workers", "1"]
+
+
+def test_a_run_whose_checkout_only_gains_untracked_files_reports_that_its_code_did_not_change(tmp_path, monkeypatch):
+    """A run with --output-dir inside the checkout adds its own files to the untracked files of git."""
+    untracked_files_at_start_and_at_end = iter([[], ["results/run_1/protocol.json", "results/run_1/rules.pkl"]])
+
+    def git_state_of_a_checkout_that_gains_the_run_files(repository_directory=None):
+        return {
+            "git_commit": "0" * 40,
+            "git_changed_tracked_files": [],
+            "git_untracked_files": next(untracked_files_at_start_and_at_end),
+        }
+
+    monkeypatch.setattr(evolve_update_rules, "git_state", git_state_of_a_checkout_that_gains_the_run_files)
+    summary = main(SMALLEST_RUN_ARGUMENTS + ["--output-dir", str(tmp_path / "run_1")])
+    assert summary["protocol"]["code"]["git_untracked_files"] == []
+    assert summary["code_at_end"]["git_untracked_files"] == ["results/run_1/protocol.json", "results/run_1/rules.pkl"]
+    assert summary["code_changed_during_run"] is False and summary["code_differences"] == []
 
 
 def test_loaded_source_files_are_the_repository_modules_of_this_process_without_the_tests():

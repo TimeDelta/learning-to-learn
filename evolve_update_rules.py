@@ -161,7 +161,8 @@ removes them first. All JSON files write a missing number (NaN, infinity) as nul
 ``summary.json``, written at the end:
     ``protocol`` and ``selection``: the contents of the two files above.
     ``code_at_end``: ``code`` read again; ``code_changed_during_run`` and ``code_differences`` say whether
-    and where it differs from ``protocol["code"]``.
+    and where it differs from ``protocol["code"]`` in the commit, the changed tracked files or a SHA-256; the
+    untracked files are not compared, since the run's own files can be among them.
     ``seed_rule_tuning``: by seed rule, ``default_learning_rate``, ``best_factor``,
     ``best_factor_is_at_grid_edge``, ``has_valid_factor``, ``candidate_count_handed_to_selection``,
     ``selection_value_by_factor``, ``family_mean_by_factor`` and ``diverged_problem_count_by_factor``;
@@ -1934,9 +1935,14 @@ def code_state(config_file: str, source_files: Sequence[str], repository_directo
 
 
 def code_differences(start: Dict, end: Dict) -> List[str]:
-    """The entries of two ``code_state`` records that differ, as short descriptions."""
+    """The entries of two ``code_state`` records that differ in what defines the code, as short descriptions.
+
+    These are the commit, the changed tracked files, the SHA-256 of the config and the SHA-256 of every source
+    file. The untracked files are recorded but not compared: the files of the run itself are among them when
+    ``--output-dir`` lies inside the checkout, and an untracked source file that the run loaded is compared
+    through its SHA-256."""
     differences = []
-    for key in ("git_commit", "git_changed_tracked_files", "git_untracked_files", "config_file_sha256"):
+    for key in ("git_commit", "git_changed_tracked_files", "config_file_sha256"):
         if start.get(key) != end.get(key):
             differences.append(key)
     for relative_path in sorted(set(start.get("source_file_sha256", {})) | set(end.get("source_file_sha256", {}))):
