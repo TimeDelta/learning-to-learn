@@ -91,15 +91,7 @@ from update_rule_problems import (
     make_problems,
     problem_indices_by_family,
 )
-from update_rule_statistics import (
-    bootstrap_mean_interval,
-    compare_candidate_with_baseline,
-    holm_adjusted_p_values,
-    largest_p_value,
-    paired_comparison,
-    sign_test_two_sided_p_value,
-    wilcoxon_test,
-)
+from update_rule_statistics import bootstrap_mean_interval, compare_candidate_with_baseline, holm_adjusted_p_values
 
 TRAINING_FAMILIES = ["teacher_student_streaming", "least_squares"]
 
@@ -1525,56 +1517,6 @@ def test_holm_adjustment_matches_a_hand_computed_family():
     assert holm_adjusted_p_values([0.5, 0.6]) == pytest.approx([1.0, 1.0])
     assert holm_adjusted_p_values([0.6, 0.7]) == pytest.approx([1.0, 1.0])  # 1.2 without the cap
     assert holm_adjusted_p_values([]) == []
-
-
-def test_paired_comparison_reports_direction_counts_and_an_interval_around_the_mean():
-    candidate_values = [-0.1, -0.2, -0.3, -0.4, -0.5, -0.6, -0.7, -0.8]  # eight distinct differences
-    baseline_values = [0.0] * 8
-    result = paired_comparison(candidate_values, baseline_values)
-    assert result["problems"] == 8 and result["candidate_better_on_problems"] == 8
-    assert result["candidate_worse_on_problems"] == 0
-    lower, upper = result["bootstrap_95_interval"]
-    assert lower <= result["mean_difference"] <= upper < 0.0
-    assert result["median_difference"] == pytest.approx(-0.45)
-    assert result["wilcoxon_two_sided_p"] == pytest.approx(2 / 2**8)
-    assert result["wilcoxon_method"] == "exact"
-    unchanged = paired_comparison(baseline_values, baseline_values)
-    assert unchanged["wilcoxon_two_sided_p"] == 1.0 and unchanged["wilcoxon_method"] == "no nonzero difference"
-    with pytest.raises(ValueError):
-        paired_comparison([0.0, 1.0], [0.0])
-    with pytest.raises(ValueError):
-        paired_comparison([0.0, float("nan")], [0.0, 1.0])
-
-
-def test_wilcoxon_test_uses_pratt_zero_handling_when_differences_are_zero_or_tied():
-    from scipy.stats import wilcoxon
-
-    with_zeros = [0.0, 0.0, 0.0, -0.1, -0.2, -0.3, -0.4, -0.5, -0.6, -0.7]
-    p_value, method = wilcoxon_test(with_zeros, [0.0] * 10)
-    assert method == "normal approximation, Pratt zeros"
-    expected = wilcoxon(with_zeros, zero_method="pratt", correction=False, method="approx").pvalue
-    assert p_value == pytest.approx(float(expected))
-    # dropping the zeros (the default of scipy) would give the exact p-value of seven differences of one sign
-    assert p_value != pytest.approx(2 / 2**7)
-    with_ties = [-0.1, -0.1, -0.2, -0.3, 0.4, -0.5]
-    assert wilcoxon_test(with_ties, [0.0] * 6)[1] == "normal approximation, Pratt zeros"
-    many_distinct = [(-1) ** index * (index + 1) * 0.01 for index in range(60)]
-    assert wilcoxon_test(many_distinct, [0.0] * 60)[1] == "normal approximation, Pratt zeros"
-    assert wilcoxon_test([0.1, -0.2, 0.3], [0.0] * 3)[1] == "exact"
-
-
-def test_sign_test_is_the_exact_binomial_test_on_nonzero_differences():
-    # 9 negative and 1 positive of 10: 2 * (1 + 10) / 2^10
-    assert sign_test_two_sided_p_value([-1.0] * 9 + [1.0]) == pytest.approx(22 / 1024)
-    assert sign_test_two_sided_p_value([-1.0] * 9 + [1.0, 0.0, 0.0]) == pytest.approx(22 / 1024)
-    assert sign_test_two_sided_p_value([-0.5] * 10) == pytest.approx(2 / 1024)
-    assert sign_test_two_sided_p_value([0.0, 0.0]) == 1.0
-    assert sign_test_two_sided_p_value([]) == 1.0
-
-
-def test_largest_p_value_is_the_p_value_of_differing_from_every_baseline():
-    assert largest_p_value([0.001, 0.2, 0.03]) == 0.2
-    assert math.isnan(largest_p_value([]))
 
 
 def test_bootstrap_interval_is_reproducible_and_covers_a_constant():

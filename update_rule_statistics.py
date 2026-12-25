@@ -47,29 +47,9 @@ Several runs, with one value for each task seed as the unit.
   confidence level that the interval reaches. A sample too small for the requested level gets no interval: at
   0.95 that is every sample of fewer than 6 values.
 
-Old functions. ``paired_comparison``, ``wilcoxon_test``, ``wilcoxon_two_sided_p_value``,
-``sign_test_two_sided_p_value`` and ``largest_p_value`` are kept unchanged until their callers have moved to
-the functions above; then they are removed. Today ``evolve_update_rules.py`` imports ``paired_comparison``
-and ``largest_p_value`` and ``scripts/summarize_update_rule_runs.py`` imports ``wilcoxon_test`` and
-``sign_test_two_sided_p_value``; nothing imports ``wilcoxon_two_sided_p_value``. Their weaknesses are the
-reason for the new functions. ``paired_comparison`` puts a mean difference next to a signed-rank p-value
-although the two can point in opposite directions. ``wilcoxon_test`` uses the exact null distribution only for
-at most ``LARGEST_SAMPLE_FOR_EXACT_WILCOXON`` pairs without zeros and ties. Otherwise it uses the normal
-approximation of scipy without continuity correction, with mean and variance adjusted for the dropped ranks of
-the zeros (Cureton 1967); with few nonzero differences that approximation gives p-values that are too small.
-It also asks scipy for that approximation under the old name ``"approx"``. ``sign_test_two_sided_p_value``
-has no one-sided p-value. ``largest_p_value`` ignores a NaN unless it comes first.
-
-``holm_adjusted_p_values`` and ``bootstrap_mean_interval`` are imported by those callers too and stay, because
-the new functions use them. ``holm_adjusted_p_values`` now refuses a NaN and a value outside the range from 0
-to 1; its result for every other input is the same as before.
-
 References
 
 Berger, R. L. (1982). Multiparameter Hypothesis Testing and Acceptance Sampling. Technometrics 24(4), 295-300.
-
-Cureton, E. E. (1967). The Normal Approximation to the Signed-Rank Sampling Distribution When Zero Differences
-are Present. Journal of the American Statistical Association 62(319), 1068-1069.
 
 Hodges, J. L. and Lehmann, E. L. (1963). Estimates of Location Based on Rank Tests. The Annals of Mathematical
 Statistics 34(2), 598-611.
@@ -95,7 +75,6 @@ from fractions import Fraction
 from typing import Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
 import numpy as np
-from scipy.stats import binomtest, wilcoxon
 
 DEFAULT_CONFIDENCE = 0.95
 BOOTSTRAP_RESAMPLE_COUNT = 10_000
@@ -105,8 +84,6 @@ BOOTSTRAP_CONFIDENCE = 0.95
 # therefore grow about with the cube of n. For 1000 differences with ties the test takes about half a minute and
 # 400 megabytes, so larger samples are refused. No approximation takes their place.
 LARGEST_SAMPLE_SIZE_FOR_EXACT_DISTRIBUTION = 1000
-# Only the old ``wilcoxon_test`` uses this limit.
-LARGEST_SAMPLE_FOR_EXACT_WILCOXON = 50
 
 
 # --------------------------------------------------------------------------------------------------
@@ -623,62 +600,3 @@ def median_with_order_statistic_interval(
         achieved_confidence=achieved_confidence,
         requested_confidence=confidence,
     )
-
-
-# --------------------------------------------------------------------------------------------------
-# Old functions, removed once evolve_update_rules.py and scripts/summarize_update_rule_runs.py have moved
-# --------------------------------------------------------------------------------------------------
-def wilcoxon_test(candidate_values: Sequence[float], baseline_values: Sequence[float]) -> Tuple[float, str]:
-    """Old: two-sided Wilcoxon signed-rank p-value and the method's name; ``exact_signed_rank_test`` replaces it."""
-    difference = np.asarray(candidate_values, dtype=float) - np.asarray(baseline_values, dtype=float)
-    if difference.size == 0 or not np.any(difference != 0.0):
-        return 1.0, "no nonzero difference"
-    has_zero = bool(np.any(difference == 0.0))
-    has_tie = np.unique(np.abs(difference)).size < difference.size
-    if not has_zero and not has_tie and difference.size <= LARGEST_SAMPLE_FOR_EXACT_WILCOXON:
-        return float(wilcoxon(difference, zero_method="wilcox", method="exact").pvalue), "exact"
-    p_value = float(wilcoxon(difference, zero_method="pratt", correction=False, method="approx").pvalue)
-    return p_value, "normal approximation, Pratt zeros"
-
-
-def wilcoxon_two_sided_p_value(candidate_values: Sequence[float], baseline_values: Sequence[float]) -> float:
-    """Old: two-sided p-value of ``wilcoxon_test``; 1.0 when no pair differs."""
-    return wilcoxon_test(candidate_values, baseline_values)[0]
-
-
-def sign_test_two_sided_p_value(differences: Sequence[float]) -> float:
-    """Old: exact two-sided sign test; ``exact_sign_test`` replaces it and adds both one-sided p-values."""
-    difference = np.asarray(differences, dtype=float)
-    negative_count = int((difference < 0.0).sum())
-    nonzero_count = int((difference != 0.0).sum())
-    if nonzero_count == 0:
-        return 1.0
-    return float(binomtest(negative_count, nonzero_count, 0.5, alternative="two-sided").pvalue)
-
-
-def paired_comparison(candidate_values: Sequence[float], baseline_values: Sequence[float]) -> Dict:
-    """Old: compare two rules on the same problems; ``compare_candidate_with_baseline`` replaces it."""
-    candidate = np.asarray(candidate_values, dtype=float)
-    baseline = np.asarray(baseline_values, dtype=float)
-    if candidate.shape != baseline.shape:
-        raise ValueError("the two rules were not scored on the same problems")
-    if np.isnan(candidate).any() or np.isnan(baseline).any():
-        raise ValueError("a paired comparison needs a value for every problem")
-    difference = candidate - baseline
-    interval_lower, interval_upper = bootstrap_mean_interval(difference)
-    p_value, method = wilcoxon_test(candidate, baseline)
-    return {
-        "mean_difference": float(difference.mean()) if difference.size else float("nan"),
-        "median_difference": float(np.median(difference)) if difference.size else float("nan"),
-        "bootstrap_95_interval": [interval_lower, interval_upper],
-        "candidate_better_on_problems": int((difference < 0).sum()),
-        "candidate_worse_on_problems": int((difference > 0).sum()),
-        "problems": int(difference.size),
-        "wilcoxon_two_sided_p": p_value,
-        "wilcoxon_method": method,
-    }
-
-
-def largest_p_value(p_values: Sequence[float]) -> float:
-    """Old: the largest of the p-values, NaN for an empty sequence; ``intersection_union_p_value`` replaces it."""
-    return float(max(p_values)) if len(p_values) else float("nan")
