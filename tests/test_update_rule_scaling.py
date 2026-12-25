@@ -99,6 +99,19 @@ def test_scaling_a_rule_whose_update_is_read_by_a_state_slot_leaves_the_state_un
     assert updates == pytest.approx([-0.03, -0.045, -0.0525, -0.05625], rel=1e-12)
 
 
+def test_scaling_a_plain_sum_update_scales_its_bias_and_its_weights(neat_config):
+    """parameter_update = 0.01 - 0.1 * gradient: both terms scale, and no node is added."""
+    genome = empty_rule()
+    set_node(genome, "parameter_update", bias=0.01)
+    connect(genome, "gradient", "parameter_update", -0.1)
+    scaled = scale_learning_rate(genome, 3.0)
+    assert set(scaled.nodes) == set(genome.nodes)
+    assert scaled.nodes[UPDATE_KEY].bias == pytest.approx(0.03, rel=1e-12)
+    _assert_updates_are_scaled(
+        _updates(scaled, neat_config.genome_config), _updates(genome, neat_config.genome_config), 3.0
+    )
+
+
 def test_scaling_a_rule_whose_update_node_is_not_a_plain_sum_moves_its_function_into_a_new_node(neat_config):
     genome = empty_rule()
     set_node(genome, "parameter_update", activation="tanh", aggregation="product", bias=0.2, response=2.0)

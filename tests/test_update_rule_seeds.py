@@ -263,6 +263,25 @@ def test_adabelief_adds_epsilon_to_the_second_moment_at_every_step(neat_config):
         assert torch.equal(parameter, torch.ones(2, dtype=torch.float64))
 
 
+def test_lion_stores_its_momentum_with_beta2_and_steps_with_beta1(neat_config):
+    """The state is m_t = beta2 * m_(t-1) + (1 - beta2) * g_t, the step -lr * sign(beta1 * m_(t-1) + (1 - beta1) * g_t).
+
+    On smooth problems the sign rarely depends on beta2, so the steps alone would not show which decay the
+    stored momentum uses; the gradients here change sign."""
+    learning_rate, beta1, beta2 = 0.1, 0.6, 0.95
+    genome = _seed_with(neat_config, "lion", learning_rate, {"beta1": beta1, "beta2": beta2})
+    optimizer = UpdateRuleOptimizer(genome, neat_config.genome_config)
+    parameter = torch.zeros(3, dtype=torch.float64)
+    momentum = torch.zeros(3, dtype=torch.float64)
+    for step in range(1, 9):
+        gradient = torch.tensor([1.0, -2.0, 0.5], dtype=torch.float64) * (-1.0) ** step + 0.3
+        expected_parameter = parameter - learning_rate * torch.sign(beta1 * momentum + (1.0 - beta1) * gradient)
+        momentum = beta2 * momentum + (1.0 - beta2) * gradient
+        parameter = optimizer.step(torch.tensor(1.0), torch.tensor(1.0), [("weight", parameter)], [gradient])["weight"]
+        assert torch.allclose(optimizer.state_by_parameter_name["weight"][0], momentum, rtol=1e-12, atol=1e-15)
+        assert torch.allclose(parameter, expected_parameter, rtol=1e-12, atol=1e-15)
+
+
 def test_the_adabelief_seed_is_not_the_rule_without_epsilon_in_the_second_moment(neat_config):
     """The reference of the earlier seed differs from Algorithm 2 where the gradient varies little."""
     learning_rate, beta1, beta2, epsilon = 0.01, 0.9, 0.999, 1e-8
