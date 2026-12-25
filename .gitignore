@@ -9,3 +9,5 @@ mlflow.db
 debug_guided_offspring/
 *.mmd
 artifacts/
+# the environment that the README creates
+.venv/
