@@ -1441,6 +1441,19 @@ def test_check_rules_at_horizon_reports_the_rules_that_fail_there_with_their_fai
     }
 
 
+def test_a_problem_that_ends_exactly_at_its_initial_loss_is_not_counted_as_ending_above_it(seeds):
+    assert evolve_update_rules._ends_above_initial([0.0, -0.1, 0.2, 1e-12]) == [False, False, True, True]
+    problems = make_problems(3, random_seed=17, family="least_squares")
+    # an update scale of 0 leaves every parameter where it started
+    score = score_rule(scale_update(seeds["sgd"], 0.0), load_neat_config().genome_config, problems, 5)
+    assert score.per_problem_final_validation_log_ratio == [0.0, 0.0, 0.0]
+    assert evolve_update_rules._failure_counts(score, range(3)) == {
+        "problem_count": 3,
+        "diverged_problem_count": 0,
+        "problem_count_ending_above_initial_validation_loss": 0,
+    }
+
+
 def test_check_rules_at_horizon_decides_validity_family_by_family_as_score_rule_does_on_each_family(seeds):
     problems = make_problem_suite(HELD_OUT_TEST_FAMILIES, problems_per_family=3, random_seed=13)
     # sgd at 10 times its learning rate diverges in teacher_student_streaming and nowhere else

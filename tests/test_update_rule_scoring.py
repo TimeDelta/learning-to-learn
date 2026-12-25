@@ -10,10 +10,12 @@ import pytest
 import torch
 from update_rule_test_helpers import connect, empty_rule, load_update_rule_config, run_rule, set_node
 
+import update_rule_evaluation
 from update_rule_evaluation import (
     LOG_RATIO_CAP,
     SCORE_FIELDS,
     FamilyStandardization,
+    ProblemOutcome,
     RuleEvaluator,
     mean_of_defined,
     rule_content_key,
@@ -79,6 +81,25 @@ def test_a_rule_that_ends_one_problem_above_its_initial_loss_is_not_valid(neat_c
     assert score.family_means["least_squares"]["final_validation_log_ratio"] < 0.0
     assert not score.valid
     assert score_rule(sgd, neat_config.genome_config, converging, steps=3).valid
+
+
+@pytest.mark.parametrize("final_log_ratio_of_one_problem, expected_validity", [(0.0, True), (1e-9, False)])
+def test_a_problem_that_ends_exactly_at_its_initial_loss_leaves_a_rule_valid_and_one_just_above_it_does_not(
+    monkeypatch, seeds, neat_config, final_log_ratio_of_one_problem, expected_validity
+):
+    problems = make_problem_suite(["least_squares", "mixture_classification_streaming"], 2, random_seed=5)
+    final_log_ratios = [-0.5, final_log_ratio_of_one_problem, -0.3, -0.4]  # the family means stay below zero
+    outcome_by_problem = {
+        id(problem): ProblemOutcome(final_log_ratio, -0.2, -0.2, -0.2)
+        for problem, final_log_ratio in zip(problems, final_log_ratios)
+    }
+    monkeypatch.setattr(
+        update_rule_evaluation, "run_rule_on_problem", lambda optimizer, problem, steps: outcome_by_problem[id(problem)]
+    )
+    score = score_rule(seeds["sgd"], neat_config.genome_config, problems, steps=4)
+    assert score.per_problem_final_validation_log_ratio == final_log_ratios
+    assert all(means["final_validation_log_ratio"] < 0.0 for means in score.family_means.values())
+    assert score.valid is expected_validity
 
 
 def test_a_rule_that_changes_no_parameter_is_not_valid(seeds, neat_config):
