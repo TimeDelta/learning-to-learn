@@ -145,11 +145,24 @@ def _all_comparisons(summary):
 
 
 def _all_tests(comparison):
-    for candidate_name, candidate_tests in comparison["tests"].items():
-        for family, family_tests in candidate_tests.items():
-            for field_name, tests_of_field in family_tests.items():
-                for other_name, test in tests_of_field.items():
-                    yield candidate_name, family, field_name, other_name, test
+    """Every test of the comparison, those reported separately included."""
+    for key in ("tests", "tests_reported_separately"):
+        for candidate_name, candidate_tests in comparison[key].items():
+            for family, family_tests in candidate_tests.items():
+                for field_name, tests_of_field in family_tests.items():
+                    for other_name, test in tests_of_field.items():
+                        yield candidate_name, family, field_name, other_name, test
+
+
+def _holm_families(comparison):
+    """(key, candidate, family, score field) -> the tests of that Holm family, for both kinds of tests."""
+    families = {}
+    for key in ("tests", "tests_reported_separately"):
+        for candidate_name, candidate_tests in comparison[key].items():
+            for family, family_tests in candidate_tests.items():
+                for field_name, tests_of_field in family_tests.items():
+                    families[(key, candidate_name, family, field_name)] = tests_of_field
+    return families
 
 
 # --------------------------------------------------------------------------------------------------
@@ -315,7 +328,9 @@ def test_each_stage_scores_the_problem_set_and_the_horizon_that_the_protocol_ass
     assert stages == [
         ("meta_training", STEPS),  # seed-rule tuning, random search and both evolutions
         ("selection", STEPS),  # selection
-        ("selection", LONG_HORIZON_STEPS),  # the check of the selected rules at the long horizon
+        # the check of the selected rules at the long horizon: training families, then held-out families
+        ("selection", LONG_HORIZON_STEPS),
+        ("retuning", LONG_HORIZON_STEPS),
         ("held_out", STEPS),
         ("held_out", LONG_HORIZON_STEPS),
         *held_out_family_stages,
@@ -415,12 +430,18 @@ def test_the_best_tuned_seed_rule_is_the_tuned_rule_with_the_lowest_selection_va
 def test_the_selected_rules_are_checked_at_the_long_horizon_before_the_held_out_problems(run_files):
     check = run_files["selection"]["long_horizon_check"]
     assert check["steps"] == LONG_HORIZON_STEPS and check["problem_set"] == "selection"
-    assert set(check["rules"]) == ALL_RULE_NAMES
+    assert set(check["rules"]) == ALL_RULE_NAMES and check["families"] == TRAINING_FAMILIES
     assert check["rules_not_valid"] == [name for name, record in check["rules"].items() if not record["valid"]]
+    for name, record in check["rules"].items():
+        assert record["valid"] is all(record["valid_by_family"].values())
+    rules_not_valid = set(check["rules_not_valid"])
+    rules_not_valid |= set(run_files["selection"]["long_horizon_check_on_retuning_problems"]["rules_not_valid"])
     long_comparison = run_files["summary"]["comparison"][f"held_out_{LONG_HORIZON_STEPS}_steps"]
-    assert long_comparison["rules_not_valid_before_held_out_scoring"] == check["rules_not_valid"]
+    assert long_comparison["rules_not_valid_before_held_out_scoring"] == [
+        name for name in long_comparison["rules"] if name in rules_not_valid
+    ]
     for name, rule_row in long_comparison["rules"].items():
-        assert rule_row["valid_before_held_out_scoring"] == (name not in check["rules_not_valid"])
+        assert rule_row["valid_before_held_out_scoring"] == (name not in rules_not_valid)
     short_comparison = run_files["summary"]["comparison"][f"held_out_{STEPS}_steps"]
     assert short_comparison["rules_not_valid_before_held_out_scoring"] == [
         name for name, record in run_files["selection"]["methods"].items() if record["no_candidate_valid"]
@@ -477,20 +498,77 @@ def test_the_tests_are_those_of_the_per_problem_values_in_the_compressed_file(ru
         assert stored == recomputed
 
 
-def test_every_test_carries_its_holm_adjustment_over_the_other_rules(run_files):
+def test_every_test_carries_its_holm_adjustment_over_the_other_rules_of_its_kind(run_files):
     for comparison_name, comparison in _all_comparisons(run_files["summary"]).items():
-        for candidate_name, family_tests in comparison["tests"].items():
-            for family, tests_of_family in family_tests.items():
-                for field_name, tests_of_field in tests_of_family.items():
-                    tests = list(tests_of_field.values())
-                    assert len(tests) == len(ALL_RULE_NAMES) - 1, (comparison_name, candidate_name, family, field_name)
-                    expected = holm_adjusted_p_values(
-                        [test["signed_rank_test"]["one_sided_p_candidate_lower"] for test in tests]
-                    )
-                    assert [test["holm_adjusted_one_sided_p_candidate_lower"] for test in tests] == pytest.approx(
-                        expected
-                    )
-                    assert all(test["holm_family_size"] == len(tests) for test in tests)
+        other_rules_by_test_family = {}
+        for (key, candidate_name, family, field_name), tests_of_field in _holm_families(comparison).items():
+            tests = list(tests_of_field.values())
+            expected = holm_adjusted_p_values(
+                [test["signed_rank_test"]["one_sided_p_candidate_lower"] for test in tests]
+            )
+            assert [test["holm_adjusted_one_sided_p_candidate_lower"] for test in tests] == pytest.approx(expected)
+            assert all(test["holm_family_size"] == len(tests) for test in tests)
+            other_rules = other_rules_by_test_family.setdefault((candidate_name, family, field_name), [])
+            other_rules += list(tests_of_field)
+        # the tests and those reported separately together hold every other rule once
+        for (candidate_name, family, field_name), other_rules in other_rules_by_test_family.items():
+            assert sorted(other_rules) == sorted(ALL_RULE_NAMES - {candidate_name}), (
+                comparison_name,
+                family,
+                field_name,
+            )
+
+
+def test_at_the_long_horizon_the_rules_that_failed_the_check_in_a_family_are_tested_apart_there(run_files):
+    summary = run_files["summary"]
+    separately_reported_test_count = 0
+    for comparison_name, comparison in _all_comparisons(summary).items():
+        if comparison["steps"] != LONG_HORIZON_STEPS:
+            # at the training horizon rules are only marked
+            assert comparison["tests_reported_separately"] == {} and comparison["claims_not_made"] == {}
+            continue
+        for candidate_name, family, field_name, other_name, test in _all_tests(comparison):
+            rule_rows = comparison["rules"]
+            failed_here = [
+                rule_rows[name]["by_family"][family]["valid_before_held_out_scoring"] is False
+                for name in (candidate_name, other_name)
+            ]
+            in_tests = other_name in comparison["tests"][candidate_name].get(family, {}).get(field_name, {})
+            assert in_tests is not any(failed_here), (comparison_name, candidate_name, family, other_name)
+            separately_reported_test_count += not in_tests
+        for candidate_name, claims in comparison["claims_over_families"].items():
+            for field_name, claims_of_field in claims.items():
+                for other_name in claims_of_field:
+                    for family in comparison["claim_families"]:
+                        assert comparison["rules"][other_name]["by_family"][family]["valid_before_held_out_scoring"]
+            for field_name, claim in comparison["every_tuned_seed"][candidate_name].items():
+                assert set(claim["tuned_seeds"]) <= set(claims[field_name])
+        for candidate_name, reason in comparison["claims_not_made"].items():
+            assert comparison["claims_over_families"][candidate_name] == {}
+            assert any(family in reason for family in comparison["claim_families"])
+    # the small run has rules that fail the check at the long horizon, so the test above is not empty
+    assert separately_reported_test_count > 0
+
+
+def test_the_as_selected_rules_are_checked_at_the_long_horizon_in_the_held_out_families_too(run_files):
+    selection, summary = run_files["selection"], run_files["summary"]
+    check = selection["long_horizon_check_on_retuning_problems"]
+    assert check["steps"] == LONG_HORIZON_STEPS and check["problem_set"] == "retuning"
+    assert check["families"] == HELD_OUT_FAMILIES and set(check["rules"]) == ALL_RULE_NAMES
+    long_comparison = summary["comparison"][f"held_out_{LONG_HORIZON_STEPS}_steps"]
+    assert long_comparison["families_not_checked_before_held_out_scoring"] == []
+    rules_not_valid_by_family = {
+        **selection["long_horizon_check"]["rules_not_valid_by_family"],
+        **check["rules_not_valid_by_family"],
+    }
+    for name, rule_row in long_comparison["rules"].items():
+        for family, family_row in rule_row["by_family"].items():
+            assert family_row["valid_before_held_out_scoring"] is (name not in rules_not_valid_by_family[family])
+    short_comparison = summary["comparison"][f"held_out_{STEPS}_steps"]
+    assert short_comparison["families_not_checked_before_held_out_scoring"] == HELD_OUT_FAMILIES
+    for rule_row in short_comparison["rules"].values():
+        for family in HELD_OUT_FAMILIES:
+            assert rule_row["by_family"][family]["valid_before_held_out_scoring"] is None
 
 
 def test_the_printed_comparison_names_the_hodges_lehmann_flag_with_the_smallest_share_of_problems_lower(

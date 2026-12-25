@@ -1431,12 +1431,40 @@ def test_check_rules_at_horizon_reports_the_rules_that_fail_there_with_their_fai
     rules = {"sgd": seeds["sgd"], "diverging": scale_learning_rate(seeds["sgd"], 1.0e12)}
     check = check_rules_at_horizon(rules, problems, steps=5)
     assert check["steps"] == 5 and check["rules_not_valid"] == ["diverging"]
+    assert check["families"] == ["least_squares"]
+    assert check["rules_not_valid_by_family"] == {"least_squares": ["diverging"]}
     assert check["rules"]["sgd"]["valid"] is True
     assert check["rules"]["diverging"]["by_family"]["least_squares"] == {
         "problem_count": 2,
         "diverged_problem_count": 2,
         "problem_count_ending_above_initial_validation_loss": 2,
     }
+
+
+def test_check_rules_at_horizon_decides_validity_family_by_family_as_score_rule_does_on_each_family(seeds):
+    problems = make_problem_suite(HELD_OUT_TEST_FAMILIES, problems_per_family=3, random_seed=13)
+    # sgd at 10 times its learning rate diverges in teacher_student_streaming and nowhere else
+    rules = {"sgd": seeds["sgd"], "fast_sgd": scale_learning_rate(seeds["sgd"], 10.0)}
+    check = check_rules_at_horizon(rules, problems, steps=6)
+    genome_config = load_neat_config().genome_config
+    for name, rule in rules.items():
+        for family in HELD_OUT_TEST_FAMILIES:
+            family_problems = [problem for problem in problems if problem.family == family]
+            expected_validity = score_rule(rule, genome_config, family_problems, 6).valid
+            assert check["rules"][name]["valid_by_family"][family] is expected_validity, (name, family)
+        assert check["rules"][name]["valid"] is score_rule(rule, genome_config, problems, 6).valid
+    assert check["rules"]["fast_sgd"]["valid_by_family"] == {
+        "teacher_student_streaming": False,
+        "least_squares": True,
+        "mixture_classification_streaming": True,
+    }
+    assert check["rules_not_valid"] == ["fast_sgd"]
+    assert check["rules_not_valid_by_family"] == {
+        "teacher_student_streaming": ["fast_sgd"],
+        "least_squares": [],
+        "mixture_classification_streaming": [],
+    }
+    assert check["rules"]["fast_sgd"]["by_family"]["teacher_student_streaming"]["diverged_problem_count"] == 3
 
 
 # --------------------------------------------------------------------------------------------------
@@ -1665,17 +1693,107 @@ def test_add_holm_adjustment_adjusts_the_one_sided_p_values_of_a_candidate_again
                 assert all(test["holm_family_size"] == 4 for test in tests)
 
 
-def test_rules_not_valid_before_held_out_scoring_are_marked_in_the_comparison(held_out_comparison):
+def test_rules_not_valid_before_held_out_scoring_are_marked_by_family_and_unchecked_families_are_null(
+    held_out_comparison,
+):
     comparison = copy.deepcopy(held_out_comparison[2])
-    mark_rules_not_valid_before_held_out_scoring(comparison, ["adam", "no_such_rule"], "check at 6 steps")
+    mark_rules_not_valid_before_held_out_scoring(
+        comparison,
+        {"teacher_student_streaming": ["adam", "no_such_rule"], "least_squares": []},
+        "check at 6 steps",
+    )
     assert comparison["check_before_held_out_scoring"] == "check at 6 steps"
     assert comparison["rules_not_valid_before_held_out_scoring"] == ["adam"]
+    assert comparison["families_not_checked_before_held_out_scoring"] == ["mixture_classification_streaming"]
     assert {name: row["valid_before_held_out_scoring"] for name, row in comparison["rules"].items()} == {
         "sgd": True,
         "adam": False,
         "diverging": True,
         "evolved": True,
         "constants_only": True,
+    }
+    assert {
+        family: row["valid_before_held_out_scoring"] for family, row in comparison["rules"]["adam"]["by_family"].items()
+    } == {"teacher_student_streaming": False, "least_squares": True, "mixture_classification_streaming": None}
+    assert {
+        family: row["valid_before_held_out_scoring"] for family, row in comparison["rules"]["sgd"]["by_family"].items()
+    } == {"teacher_student_streaming": True, "least_squares": True, "mixture_classification_streaming": None}
+
+
+def _comparison_with_rules_reported_separately(rules_reported_separately_by_family):
+    seeds = build_seed_genomes(load_neat_config().genome_config)
+    problems = make_problem_suite(HELD_OUT_TEST_FAMILIES, problems_per_family=3, random_seed=13)
+    rules = {
+        "sgd": seeds["sgd"],
+        "adam": scale_learning_rate(seeds["adam"], 10.0),
+        "fast_sgd": scale_learning_rate(seeds["sgd"], 10.0),
+        "evolved": scale_learning_rate(seeds["sgd"], 0.5),
+        "constants_only": scale_learning_rate(seeds["adam"], 20.0),
+    }
+    comparison = compare_on_held_out(
+        rules,
+        problems,
+        steps=6,
+        candidate_names=("evolved", "constants_only"),
+        tuned_seed_names=["sgd", "adam", "fast_sgd"],
+        claim_families=TRAINING_FAMILIES,
+        rules_reported_separately_by_family=rules_reported_separately_by_family,
+    )
+    add_holm_adjustment([comparison])
+    return comparison
+
+
+def test_a_rule_that_failed_the_check_in_a_family_is_tested_there_apart_from_the_claims_and_holm_families():
+    # fast_sgd fails in teacher_student_streaming only (sgd at 10 times the learning rate diverges there)
+    comparison = _comparison_with_rules_reported_separately(
+        {"teacher_student_streaming": ["fast_sgd"], "least_squares": [], "mixture_classification_streaming": []}
+    )
+    field_name = "final_validation_log_ratio"
+    for candidate_name in ("evolved", "constants_only"):
+        tests = comparison["tests"][candidate_name]
+        separate = comparison["tests_reported_separately"][candidate_name]
+        assert "fast_sgd" not in tests["teacher_student_streaming"][field_name]
+        assert set(separate) == {"teacher_student_streaming"}
+        assert set(separate["teacher_student_streaming"][field_name]) == {"fast_sgd"}
+        # in the other families fast_sgd passed and is tested as usual
+        assert "fast_sgd" in tests["least_squares"][field_name]
+        assert "fast_sgd" in tests["mixture_classification_streaming"][field_name]
+        # no claim over the training families against fast_sgd, and it is no part of the every-tuned-seed claim
+        assert "fast_sgd" not in comparison["claims_over_families"][candidate_name][field_name]
+        assert comparison["every_tuned_seed"][candidate_name][field_name]["tuned_seeds"] == ["sgd", "adam"]
+        # the Holm family of the tests holds the other three rules, the separate one is a family of one
+        assert {test["holm_family_size"] for test in tests["teacher_student_streaming"][field_name].values()} == {3}
+        assert separate["teacher_student_streaming"][field_name]["fast_sgd"]["holm_family_size"] == 1
+    assert comparison["claims_not_made"] == {}
+
+
+def test_a_candidate_that_failed_the_check_in_a_claim_family_makes_no_claim_and_says_why():
+    comparison = _comparison_with_rules_reported_separately(
+        {"teacher_student_streaming": ["evolved"], "least_squares": [], "mixture_classification_streaming": []}
+    )
+    field_name = "final_validation_log_ratio"
+    assert comparison["tests"]["evolved"]["teacher_student_streaming"] == {}
+    separate = comparison["tests_reported_separately"]["evolved"]["teacher_student_streaming"][field_name]
+    assert set(separate) == {"sgd", "adam", "fast_sgd", "constants_only"}
+    assert set(comparison["tests"]["evolved"]["least_squares"][field_name]) == set(separate)
+    assert comparison["claims_over_families"]["evolved"] == {} and comparison["every_tuned_seed"]["evolved"] == {}
+    assert "teacher_student_streaming" in comparison["claims_not_made"]["evolved"]
+    # the other candidate is tested against evolved apart from its other tests, and still makes its claims
+    assert set(comparison["tests_reported_separately"]["constants_only"]["teacher_student_streaming"][field_name]) == {
+        "evolved"
+    }
+    assert "constants_only" not in comparison["claims_not_made"]
+    assert set(comparison["claims_over_families"]["constants_only"][field_name]) == {"sgd", "adam", "fast_sgd"}
+
+
+def test_a_comparison_without_rules_reported_separately_tests_every_pair_in_the_claims():
+    comparison = _comparison_with_rules_reported_separately(None)
+    assert comparison["tests_reported_separately"] == {} and comparison["claims_not_made"] == {}
+    assert set(comparison["claims_over_families"]["evolved"]["final_validation_log_ratio"]) == {
+        "sgd",
+        "adam",
+        "fast_sgd",
+        "constants_only",
     }
 
 

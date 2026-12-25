@@ -59,14 +59,20 @@ What a run does
    among those valid there is the method's rule; when none is valid there, the first candidate is, and the
    record says so. With ``--selection-problems 0`` the meta-training problems take the place of the selection
    problems. The best tuned seed rule of the primary analysis is resolved here (``resolve_best_tuned_seed``).
-   Every selected rule is then checked at ``--long-horizon-steps`` on the selection problems
-   (``check_rules_at_horizon``). ``selection.json`` and ``rules.pkl`` are written before any held-out problem
-   is scored.
+   Every selected rule is then checked at ``--long-horizon-steps`` (``check_rules_at_horizon``, family by
+   family): on the selection problems for the training families and, as it is, on the retuning problems for
+   the held-out families. ``selection.json`` and ``rules.pkl`` are written before any held-out problem is
+   scored.
 5. Scores every selected rule on the held-out problems at ``--steps`` and at ``--long-horizon-steps`` and
    compares each evolved rule with every other rule within each family. On a held-out family the rules are
    compared twice: as they are and after an update scale is retuned for each rule on that family's retuning
    problems (``retune_update_scales``). The retuned rules are also checked at ``--long-horizon-steps`` on the
-   retuning problems before their long-horizon comparison.
+   retuning problems before their long-horizon comparison. At ``--long-horizon-steps``, a rule that failed the
+   check in a family is reported separately there: its tests in that family are kept apart
+   from the others (``tests_reported_separately``), enter no claim and form Holm families of their own, and a
+   candidate that failed in a claim family makes no claim. A family that no check covered (a held-out family
+   without retuning problems) is marked as not checked. At ``--steps`` the rules whose selection or retuning
+   failed are only marked, so that the primary analysis keeps both of its comparators.
 
 Validity: a rule is valid on a set of problems when it diverges on none of them, ends on none of them with a
 final validation loss above the initial one and lowers the validation loss on average in every family
@@ -160,10 +166,13 @@ logs their names (``files_of_an_earlier_run``). All JSON files write a missing n
     ``best_tuned_seed``: ``rule``, ``selection_value``, ``valid_on_selection_problems``, ``rules_considered``,
     ``valid_rules``.
     ``primary_candidate``: ``rule``, ``available``, ``valid_on_selection_problems``.
-    ``long_horizon_check``: ``steps``, ``problem_set``, ``rules`` (for each: ``valid`` and ``by_family`` with
-    ``problem_count``, ``diverged_problem_count`` and
-    ``problem_count_ending_above_initial_validation_loss``) and
-    ``rules_not_valid``; null when ``--long-horizon-steps`` equals ``--steps``.
+    ``long_horizon_check``: the selected rules at ``--long-horizon-steps`` on the selection problems
+    (``check_rules_at_horizon``): ``steps``, ``problem_set``, ``families``, ``rules`` (for each: ``valid``,
+    ``valid_by_family`` and ``by_family`` with ``problem_count``, ``diverged_problem_count`` and
+    ``problem_count_ending_above_initial_validation_loss``), ``rules_not_valid`` and
+    ``rules_not_valid_by_family``; null when ``--long-horizon-steps`` equals ``--steps``.
+    ``long_horizon_check_on_retuning_problems``: the same on the retuning problems of the held-out families,
+    with the update scales as selected; null also without retuning problems.
 
 ``rules.pkl``, written with ``selection.json``: a dict from rule name to the selected genome.
 
@@ -196,9 +205,9 @@ logs their names (``files_of_an_earlier_run``). All JSON files write a missing n
     ``steps``, ``families`` and ``claim_families`` (the training families);
     ``rules``: by rule, ``complexity``, ``update_scale``, ``valid_before_held_out_scoring`` and ``by_family``
     with ``problem_count``, ``diverged_problem_count``, ``problem_count_ending_above_initial_validation_loss``
-    (a diverged problem counts as both) and, by score field, ``median`` and ``mean_depends_on_cap`` (null
-    where the field is not defined); ``could_not_be_scored`` in place of ``by_family`` for a rule whose graph
-    could not be run;
+    (a diverged problem counts as both), ``valid_before_held_out_scoring`` (null in a family that the check
+    did not cover) and, by score field, ``median`` and ``mean_depends_on_cap`` (null where the field is not
+    defined); ``could_not_be_scored`` in place of ``by_family`` for a rule whose graph could not be run;
     ``tests``: by candidate, family, score field and other rule, ``problems``, ``candidate_lower_on_problems``,
     ``candidate_higher_on_problems``, ``candidate_equal_on_problems``, ``share_of_problems_candidate_lower``,
     ``signed_rank_test`` (``rank_sum_candidate_lower``, ``rank_sum_candidate_higher``,
@@ -210,6 +219,10 @@ logs their names (``files_of_an_earlier_run``). All JSON files write a missing n
     ``discordant_count_candidate_ends_above_initial``,
     ``discordant_count_other_ends_above_initial``, ``holm_adjusted_one_sided_p_candidate_lower`` and
     ``holm_family_size``; a field that is not defined on every problem of a family is not tested there;
+    ``tests_reported_separately``: the same, at ``--long-horizon-steps``, for the tests in a family where the
+    candidate or the other rule failed the check before held-out scoring; they are in no claim, and each
+    candidate, family and score field is a Holm family of its own; ``claims_not_made``: by candidate, why it
+    makes no claim (it failed that check in a claim family);
     ``claims_over_families``: by candidate, score field and other rule, ``one_sided_p_candidate_lower_by_family``,
     ``intersection_union_p_value`` and ``hodges_lehmann_estimate_below_zero_in_every_family`` (the
     Hodges-Lehmann estimate is below zero in every family of ``claim_families``);
@@ -217,10 +230,11 @@ logs their names (``files_of_an_earlier_run``). All JSON files write a missing n
     ``intersection_union_p_value`` and ``hodges_lehmann_estimate_below_zero_against_every_tuned_seed_in_every_family``
     (a Hodges-Lehmann estimate below zero says that the pseudo-median of the differences is below zero, not
     that the candidate is lower on most problems; ``share_of_problems_candidate_lower`` says that);
-    ``check_before_held_out_scoring`` and ``rules_not_valid_before_held_out_scoring``
-    (``mark_rules_not_valid_before_held_out_scoring``): at ``--steps`` the rules whose selection found no
-    candidate valid on the selection problems, at ``--long-horizon-steps`` the rules that failed
-    ``long_horizon_check``.
+    ``check_before_held_out_scoring``, ``families_not_checked_before_held_out_scoring`` and
+    ``rules_not_valid_before_held_out_scoring`` (``mark_rules_not_valid_before_held_out_scoring``): at
+    ``--steps`` the rules whose selection found no candidate valid on the selection problems, in the training
+    families; at ``--long-horizon-steps`` the rules that failed ``long_horizon_check`` (training families) or
+    ``long_horizon_check_on_retuning_problems`` (held-out families).
     ``update_scale_retuning``: by held-out family, ``rules`` (by rule: ``best_update_scale_factor``,
     ``best_factor_is_at_grid_edge``, ``grid_was_extended``, ``has_valid_factor``, ``selection_value`` and
     ``selection_value_by_factor``), ``rules_with_best_factor_at_grid_edge`` and ``long_horizon_check`` (as in
@@ -461,6 +475,7 @@ SELECTION_KEYS = (
     "best_tuned_seed",
     "primary_candidate",
     "long_horizon_check",
+    "long_horizon_check_on_retuning_problems",
 )
 SUMMARY_KEYS = (
     "protocol",
@@ -1337,27 +1352,44 @@ def _failure_counts(score: RuleScore, problem_indices: Sequence[int]) -> Dict[st
 def check_rules_at_horizon(
     rules: Dict[str, object], problems: Sequence[EvaluationProblem], steps: int, worker_count: int = 1
 ) -> Dict:
-    """Score every rule on ``problems`` at ``steps`` steps and report which rules are valid there, with the
-    failure counts of every family; ``rules_not_valid`` lists the others."""
+    """Score every rule on ``problems`` at ``steps`` steps and report in which families it is valid.
+
+    Each family is scored on its own, so ``valid_by_family[family]`` is the validity of ``score_rule`` on the
+    problems of that family; ``valid`` holds when the rule is valid in every family, which is its validity on
+    all of ``problems``. ``by_family`` gives the failure counts (empty for a rule whose graph could not be
+    run). ``rules_not_valid`` lists the rules not valid in some family and ``rules_not_valid_by_family`` the
+    rules not valid in each family.
+    """
     names = list(rules)
-    with RuleEvaluator(problems, steps, worker_count) as evaluator:
-        scores = dict(zip(names, evaluator.score_many([rules[name] for name in names])))
-    indices_by_family = problem_indices_by_family(problems)
+    problems_by_family: Dict[str, List[EvaluationProblem]] = {}
+    for problem in problems:
+        problems_by_family.setdefault(problem.family, []).append(problem)
+    scores_by_family: Dict[str, Dict[str, RuleScore]] = {}
+    for family, family_problems in problems_by_family.items():
+        with RuleEvaluator(family_problems, steps, worker_count) as evaluator:
+            scores_by_family[family] = dict(zip(names, evaluator.score_many([rules[name] for name in names])))
     record_by_rule: Dict[str, Dict] = {}
     for name in names:
-        score = scores[name]
+        valid_by_family = {family: bool(scores[name].valid) for family, scores in scores_by_family.items()}
+        by_family = {
+            family: _failure_counts(scores[name], range(len(problems_by_family[family])))
+            for family, scores in scores_by_family.items()
+            if scores[name].per_problem_final_validation_log_ratio
+        }
         record_by_rule[name] = {
-            "valid": bool(score.valid),
-            "by_family": (
-                {family: _failure_counts(score, indices) for family, indices in indices_by_family.items()}
-                if score.per_problem_final_validation_log_ratio
-                else {}
-            ),
+            "valid": all(valid_by_family.values()),
+            "valid_by_family": valid_by_family,
+            "by_family": by_family,
         }
     return {
         "steps": steps,
+        "families": list(problems_by_family),
         "rules": record_by_rule,
         "rules_not_valid": [name for name in names if not record_by_rule[name]["valid"]],
+        "rules_not_valid_by_family": {
+            family: [name for name in names if not record_by_rule[name]["valid_by_family"][family]]
+            for family in problems_by_family
+        },
     }
 
 
@@ -1380,8 +1412,15 @@ def compare_on_held_out(
     tuned_seed_names: Optional[Sequence[str]] = None,
     claim_families: Optional[Sequence[str]] = None,
     worker_count: int = 1,
+    rules_reported_separately_by_family: Optional[Dict[str, Sequence[str]]] = None,
 ) -> Dict:
     """Score every named rule on ``problems`` and compare each candidate with every other rule, family by family.
+
+    ``rules_reported_separately_by_family`` maps a family to the rules that were not valid in a check made
+    before any held-out problem was scored at this horizon. In that family a test of such a rule, as
+    candidate or as other rule, goes to ``tests_reported_separately`` instead of ``tests``: it enters no claim
+    and no Holm family of ``tests``. A candidate that is reported separately in a family of ``claim_families``
+    makes no claim; ``claims_not_made[candidate]`` says why.
 
     The result has these parts.
 
@@ -1396,6 +1435,11 @@ def compare_on_held_out(
     ``discordant_count_candidate_ends_above_initial`` and ``discordant_count_other_ends_above_initial``.
     A field that is not defined on every problem of the family (the final training loss of a streaming
     family) is not tested there. ``add_holm_adjustment`` adds the Holm-adjusted p-values.
+
+    ``tests_reported_separately[candidate][family][score field][other rule]``: the same, for the tests in
+    which the candidate or the other rule is reported separately in the family; levels without a test are left
+    out. ``claims_not_made[candidate]``: why a candidate makes no claim over families, for the candidates that
+    are reported separately in a claim family.
 
     ``claims_over_families[candidate][score field][other rule]``: the intersection-union claim that the
     candidate is lower than the other rule in every family of ``claim_families`` (default: every family of
@@ -1456,18 +1500,25 @@ def compare_on_held_out(
         all_values = getattr(scores[name], f"per_problem_{field_name}")
         return [all_values[index] for index in indices_by_family[family]]
 
+    reported_separately_by_family = {
+        family: set(rule_names) for family, rule_names in (rules_reported_separately_by_family or {}).items()
+    }
     tests: Dict[str, Dict] = {}
+    tests_reported_separately: Dict[str, Dict] = {}
+    claims_not_made: Dict[str, str] = {}
     claims_over_families: Dict[str, Dict] = {}
     every_tuned_seed: Dict[str, Dict] = {}
     for candidate_name in present_candidates:
         tests[candidate_name] = {family: {} for family in families}
         for family in families:
+            reported_separately = reported_separately_by_family.get(family, set())
             for field_name in SCORE_FIELDS:
                 candidate_values = family_values(candidate_name, field_name, family)
                 if _has_missing_value(candidate_values):
                     continue
                 candidate_final_values = family_values(candidate_name, "final_validation_log_ratio", family)
                 tests_of_field: Dict[str, Dict] = {}
+                separate_tests_of_field: Dict[str, Dict] = {}
                 for other_name in scored_names:
                     if other_name == candidate_name:
                         continue
@@ -1483,11 +1534,28 @@ def compare_on_held_out(
                     test["discordant_count_other_ends_above_initial"] = sum(
                         1 for first, second in zip(candidate_above, other_above) if second and not first
                     )
-                    tests_of_field[other_name] = test
-                tests[candidate_name][family][field_name] = tests_of_field
+                    if candidate_name in reported_separately or other_name in reported_separately:
+                        separate_tests_of_field[other_name] = test
+                    else:
+                        tests_of_field[other_name] = test
+                if candidate_name not in reported_separately:
+                    tests[candidate_name][family][field_name] = tests_of_field
+                if separate_tests_of_field:
+                    tests_reported_separately.setdefault(candidate_name, {}).setdefault(family, {})[
+                        field_name
+                    ] = separate_tests_of_field
 
         claims_over_families[candidate_name] = {}
         every_tuned_seed[candidate_name] = {}
+        families_reported_separately = [
+            family for family in claim_families if candidate_name in reported_separately_by_family.get(family, set())
+        ]
+        if families_reported_separately:
+            claims_not_made[candidate_name] = (
+                f"{candidate_name} was not valid in the check before held-out scoring in"
+                f" {', '.join(families_reported_separately)}; its tests there are reported separately"
+            )
+            continue
         for field_name in SCORE_FIELDS:
             if not claim_families or any(field_name not in tests[candidate_name][family] for family in claim_families):
                 continue
@@ -1533,6 +1601,8 @@ def compare_on_held_out(
         "problem_families": [problem.family for problem in problems],
         "rules": rule_table,
         "tests": tests,
+        "tests_reported_separately": tests_reported_separately,
+        "claims_not_made": claims_not_made,
         "claims_over_families": claims_over_families,
         "every_tuned_seed": every_tuned_seed,
         "per_problem_log_ratios": {
@@ -1551,35 +1621,56 @@ def add_holm_adjustment(comparisons: Sequence[Dict]) -> int:
 
     One family is ``tests[candidate][family][score field]`` of one comparison: the one-sided p-values (the
     candidate is lower) of one candidate against every other rule on the problems of one family in one score
-    field. These are secondary tests; the primary analysis has its own adjustment (``primary_analysis_result``).
+    field. ``tests_reported_separately[candidate][family][score field]`` is a family of its own. These are
+    secondary tests; the primary analysis has its own adjustment (``primary_analysis_result``).
     """
     largest_family_size = 0
     for comparison in comparisons:
-        for candidate_tests in comparison["tests"].values():
-            for family_tests in candidate_tests.values():
-                for tests_of_field in family_tests.values():
-                    tests_of_one_holm_family = list(tests_of_field.values())
-                    adjusted_p_values = holm_adjusted_p_values(
-                        [test["signed_rank_test"]["one_sided_p_candidate_lower"] for test in tests_of_one_holm_family]
-                    )
-                    for test, adjusted_p_value in zip(tests_of_one_holm_family, adjusted_p_values):
-                        test["holm_adjusted_one_sided_p_candidate_lower"] = adjusted_p_value
-                        test["holm_family_size"] = len(tests_of_one_holm_family)
-                    largest_family_size = max(largest_family_size, len(tests_of_one_holm_family))
+        for key in ("tests", "tests_reported_separately"):
+            for candidate_tests in comparison[key].values():
+                for family_tests in candidate_tests.values():
+                    for tests_of_field in family_tests.values():
+                        tests_of_one_holm_family = list(tests_of_field.values())
+                        adjusted_p_values = holm_adjusted_p_values(
+                            [
+                                test["signed_rank_test"]["one_sided_p_candidate_lower"]
+                                for test in tests_of_one_holm_family
+                            ]
+                        )
+                        for test, adjusted_p_value in zip(tests_of_one_holm_family, adjusted_p_values):
+                            test["holm_adjusted_one_sided_p_candidate_lower"] = adjusted_p_value
+                            test["holm_family_size"] = len(tests_of_one_holm_family)
+                        largest_family_size = max(largest_family_size, len(tests_of_one_holm_family))
     return largest_family_size
 
 
-def mark_rules_not_valid_before_held_out_scoring(comparison: Dict, rules_not_valid: Iterable[str], check: str) -> None:
+def mark_rules_not_valid_before_held_out_scoring(
+    comparison: Dict, rules_not_valid_by_family: Dict[str, Iterable[str]], check: str
+) -> None:
     """Record in ``comparison`` which rules were not valid in the check made before any held-out problem was
-    scored at its horizon: ``check`` says which check, ``rules_not_valid_before_held_out_scoring`` lists the
-    rules and ``rules[name]["valid_before_held_out_scoring"]`` marks every rule."""
-    rules_not_valid = set(rules_not_valid)
+    scored at its horizon.
+
+    ``rules_not_valid_by_family`` maps every family that the check covered to the rules not valid there.
+    ``check`` says which check. ``families_not_checked_before_held_out_scoring`` lists the families of the
+    comparison that it did not cover, ``rules_not_valid_before_held_out_scoring`` the rules not valid in some
+    family. ``rules[name]["by_family"][family]["valid_before_held_out_scoring"]`` is true or false in a
+    covered family and null in the others; ``rules[name]["valid_before_held_out_scoring"]`` is false for a rule
+    not valid in some family."""
+    not_valid_by_family = {family: set(rule_names) for family, rule_names in rules_not_valid_by_family.items()}
+    rules_not_valid = set().union(*not_valid_by_family.values())
     comparison["check_before_held_out_scoring"] = check
+    comparison["families_not_checked_before_held_out_scoring"] = [
+        family for family in comparison["families"] if family not in not_valid_by_family
+    ]
     comparison["rules_not_valid_before_held_out_scoring"] = [
         name for name in comparison["rules"] if name in rules_not_valid
     ]
     for name, rule_row in comparison["rules"].items():
         rule_row["valid_before_held_out_scoring"] = name not in rules_not_valid
+        for family, family_row in rule_row.get("by_family", {}).items():
+            family_row["valid_before_held_out_scoring"] = (
+                None if family not in not_valid_by_family else name not in not_valid_by_family[family]
+            )
 
 
 # --------------------------------------------------------------------------------------------------
@@ -2046,8 +2137,14 @@ SECONDARY_ANALYSES_TEXT = (
     " each evolved rule with every other rule in each family and score field. For one comparison, candidate,"
     " family and score field, the one-sided p-values (candidate lower) against all other rules are one family"
     " for Holm's adjustment (holm_adjusted_one_sided_p_candidate_lower). Claims over the training families and"
-    " over every tuned seed rule are intersection-union claims with the largest one-sided p-value. Every one of"
-    " these is secondary."
+    " over every tuned seed rule are intersection-union claims with the largest one-sided p-value. At the long"
+    " horizon the selected rules are checked before any held-out problem is scored, family by family: on the"
+    " selection problems for the training families and on the retuning problems for the held-out families (the"
+    " retuned rules on the retuning problems of their family). In a family where the candidate or the other"
+    " rule failed that check, the test is reported separately (tests_reported_separately): it enters no claim"
+    " and its own Holm family, and a candidate that failed in a claim family makes no claim (claims_not_made)."
+    " At the training horizon a rule whose selection or retuning failed is only marked. Every one of these is"
+    " secondary."
 )
 COMBINING_RUNS = {
     "unit": (
@@ -2097,8 +2194,13 @@ def _print_comparison(title: str, comparison: Dict, selection_objective: str, ca
     print(f"\n{title}: median log ratio of {selection_field.replace('_log_ratio', '')} per family (lower is better;")
     print("  in brackets: problems that diverged / problems that end above their initial validation loss)")
     if comparison.get("rules_not_valid_before_held_out_scoring"):
-        print(f"  ! = not valid in the {comparison['check_before_held_out_scoring']}")
-    print(f"  {'rule':28s}" + "".join(f" {family[:26]:>34s}" for family in families))
+        print(
+            f"  ! = not valid in the {comparison['check_before_held_out_scoring']}: before a rule, in some family;"
+            " after the counts of a family, in that family"
+        )
+    if comparison.get("families_not_checked_before_held_out_scoring"):
+        print("  not covered by that check: " + ", ".join(comparison["families_not_checked_before_held_out_scoring"]))
+    print(f"  {'rule':28s}" + "".join(f" {family[:26]:>35s}" for family in families))
 
     def median_in_first_family(item) -> float:
         rule_row = item[1]
@@ -2120,9 +2222,23 @@ def _print_comparison(title: str, comparison: Dict, selection_objective: str, ca
             diverged_count = family_row["diverged_problem_count"]
             above_initial_count = family_row["problem_count_ending_above_initial_validation_loss"]
             failures = f"({diverged_count}/{above_initial_count})"
-            line += f" {median_text:>24s} {failures:>9s}"
+            family_marker = "!" if family_row.get("valid_before_held_out_scoring") is False else " "
+            line += f" {median_text:>24s} {failures:>9s}{family_marker}"
         print(line)
     for candidate_name in candidate_names:
+        if candidate_name in comparison.get("claims_not_made", {}):
+            print(f"  {candidate_name}: no claim over families; {comparison['claims_not_made'][candidate_name]}")
+        separate_test_count = sum(
+            len(tests_of_field)
+            for family_tests in comparison.get("tests_reported_separately", {}).get(candidate_name, {}).values()
+            for field_name, tests_of_field in family_tests.items()
+            if field_name == selection_field
+        )
+        if separate_test_count:
+            print(
+                f"  {candidate_name}: {separate_test_count} tests in {selection_field} with a rule not valid in that"
+                " check are reported separately (tests_reported_separately) and are in no claim"
+            )
         claim = comparison["every_tuned_seed"].get(candidate_name, {}).get(selection_field)
         if claim is not None:
             below_zero_everywhere = claim["hodges_lehmann_estimate_below_zero_against_every_tuned_seed_in_every_family"]
@@ -2441,9 +2557,23 @@ def prepare_output_directory(output_dir: str) -> None:
         logger.warning("removed %s of an earlier run from %s", ", ".join(earlier_run_files), output_dir)
 
 
-def _comparisons_at_both_horizons(args, rules, problems, candidate_names, tuned_seed_names, claim_families) -> Dict:
-    return {
-        f"held_out_{horizon_steps}_steps": compare_on_held_out(
+def _comparisons_at_both_horizons(
+    args,
+    rules,
+    problems,
+    candidate_names,
+    tuned_seed_names,
+    claim_families,
+    rules_not_valid_by_family_at_each_horizon: Dict[int, Tuple[Dict[str, List[str]], str]],
+) -> Dict:
+    """``compare_on_held_out`` at ``--steps`` and at ``--long-horizon-steps``, each marked with the result of the
+    check before held-out scoring at its horizon (rules not valid by family, and what the check was). At the
+    long horizon the rules that failed the check are reported separately."""
+    comparisons = {}
+    for horizon_steps in dict.fromkeys((args.steps, args.long_horizon_steps)):
+        rules_not_valid_by_family, check = rules_not_valid_by_family_at_each_horizon[horizon_steps]
+        is_long_horizon = horizon_steps == args.long_horizon_steps != args.steps
+        comparison = compare_on_held_out(
             rules,
             problems,
             horizon_steps,
@@ -2451,9 +2581,15 @@ def _comparisons_at_both_horizons(args, rules, problems, candidate_names, tuned_
             tuned_seed_names=tuned_seed_names,
             claim_families=claim_families,
             worker_count=args.workers,
+            rules_reported_separately_by_family=rules_not_valid_by_family if is_long_horizon else None,
         )
-        for horizon_steps in dict.fromkeys((args.steps, args.long_horizon_steps))
-    }
+        mark_rules_not_valid_before_held_out_scoring(
+            comparison,
+            {family: names for family, names in rules_not_valid_by_family.items() if family in comparison["families"]},
+            check,
+        )
+        comparisons[f"held_out_{horizon_steps}_steps"] = comparison
+    return comparisons
 
 
 def _split_off_per_problem_values(comparisons_by_name: Dict[str, Dict]) -> Dict[str, Dict]:
@@ -2652,18 +2788,26 @@ def _select_rules(
             }
     best_tuned_seed = resolve_best_tuned_seed(method_records)
     long_horizon_check = None
+    long_horizon_check_on_retuning_problems = None
     if args.long_horizon_steps != args.steps:
         long_horizon_check = {
             **check_rules_at_horizon(rules, selection_problems, args.long_horizon_steps, args.workers),
             "problem_set": selection_problem_set,
         }
-        if long_horizon_check["rules_not_valid"]:
-            logger.warning(
-                "not valid at %d steps on the %s problems: %s",
-                args.long_horizon_steps,
-                selection_problem_set,
-                ", ".join(long_horizon_check["rules_not_valid"]),
-            )
+        retuning_problems = problem_sets["retuning"].problems
+        if retuning_problems:
+            long_horizon_check_on_retuning_problems = {
+                **check_rules_at_horizon(rules, retuning_problems, args.long_horizon_steps, args.workers),
+                "problem_set": "retuning",
+            }
+        for check in (long_horizon_check, long_horizon_check_on_retuning_problems):
+            if check is not None and check["rules_not_valid"]:
+                logger.warning(
+                    "not valid at %d steps on the %s problems: %s",
+                    args.long_horizon_steps,
+                    check["problem_set"],
+                    ", ".join(check["rules_not_valid"]),
+                )
     elapsed_seconds_by_stage["selection"] = time.perf_counter() - stage_start_time
     selection = {
         "selection_problem_set": selection_problem_set,
@@ -2680,6 +2824,7 @@ def _select_rules(
             ),
         },
         "long_horizon_check": long_horizon_check,
+        "long_horizon_check_on_retuning_problems": long_horizon_check_on_retuning_problems,
     }
     write_json(os.path.join(args.output_dir, SELECTION_FILE_NAME), selection)
     with open(os.path.join(args.output_dir, RULES_FILE_NAME), "wb") as handle:
@@ -2701,24 +2846,38 @@ def _compare_selected_rules(
     tuned_seed_names: List[str],
 ) -> Dict[str, Dict]:
     """The first comparison of step 5 of the module docstring: every selected rule as it is, on all held-out
-    problems at both horizons, with the rules marked that failed a check before held-out scoring."""
+    problems at both horizons, with the rules marked that failed a check before held-out scoring. At
+    ``--steps`` the check is the selection, on the training families; at ``--long-horizon-steps`` it is
+    ``long_horizon_check`` on the training families and ``long_horizon_check_on_retuning_problems`` on the
+    held-out families."""
     selection_problem_set = selection["selection_problem_set"]
-    long_horizon_check = selection["long_horizon_check"]
-    comparison = _comparisons_at_both_horizons(
-        args, rules, problem_sets["held_out"].problems, candidate_names, tuned_seed_names, args.training_families
-    )
-    mark_rules_not_valid_before_held_out_scoring(
-        comparison[f"held_out_{args.steps}_steps"],
-        [name for name, record in selection["methods"].items() if record["no_candidate_valid"]],
-        f"selection at {args.steps} steps on the {selection_problem_set} problems",
-    )
-    if long_horizon_check is not None:
-        mark_rules_not_valid_before_held_out_scoring(
-            comparison[f"held_out_{args.long_horizon_steps}_steps"],
-            long_horizon_check["rules_not_valid"],
-            f"check at {args.long_horizon_steps} steps on the {selection_problem_set} problems",
+    failed_selections = [name for name, record in selection["methods"].items() if record["no_candidate_valid"]]
+    check_at_each_horizon = {
+        args.steps: (
+            {family: failed_selections for family in args.training_families},
+            f"selection at {args.steps} steps on the {selection_problem_set} problems",
         )
-    return comparison
+    }
+    if args.long_horizon_steps != args.steps:
+        rules_not_valid_by_family: Dict[str, List[str]] = {}
+        problem_set_texts = []
+        for check in (selection["long_horizon_check"], selection["long_horizon_check_on_retuning_problems"]):
+            if check is not None:
+                rules_not_valid_by_family.update(check["rules_not_valid_by_family"])
+                problem_set_texts.append(f"the {check['problem_set']} problems ({', '.join(check['families'])})")
+        check_at_each_horizon[args.long_horizon_steps] = (
+            rules_not_valid_by_family,
+            f"check at {args.long_horizon_steps} steps on {' and on '.join(problem_set_texts)}",
+        )
+    return _comparisons_at_both_horizons(
+        args,
+        rules,
+        problem_sets["held_out"].problems,
+        candidate_names,
+        tuned_seed_names,
+        args.training_families,
+        check_at_each_horizon,
+    )
 
 
 def _compare_with_retuned_update_scales(
@@ -2755,6 +2914,17 @@ def _compare_with_retuned_update_scales(
             ],
             "long_horizon_check": retuned_long_horizon_check,
         }
+        check_at_each_horizon = {
+            args.steps: (
+                {family: [name for name, record in retuning_record_by_rule.items() if not record["has_valid_factor"]]},
+                f"update-scale retuning at {args.steps} steps on the retuning problems of {family}",
+            )
+        }
+        if retuned_long_horizon_check is not None:
+            check_at_each_horizon[args.long_horizon_steps] = (
+                retuned_long_horizon_check["rules_not_valid_by_family"],
+                f"check at {args.long_horizon_steps} steps on the retuning problems of {family}",
+            )
         comparison_update_scale_retuned[family] = _comparisons_at_both_horizons(
             args,
             retuned_rules,
@@ -2762,18 +2932,8 @@ def _compare_with_retuned_update_scales(
             candidate_names,
             tuned_seed_names,
             [family],
+            check_at_each_horizon,
         )
-        mark_rules_not_valid_before_held_out_scoring(
-            comparison_update_scale_retuned[family][f"held_out_{args.steps}_steps"],
-            [name for name, record in retuning_record_by_rule.items() if not record["has_valid_factor"]],
-            f"update-scale retuning at {args.steps} steps on the retuning problems of {family}",
-        )
-        if retuned_long_horizon_check is not None:
-            mark_rules_not_valid_before_held_out_scoring(
-                comparison_update_scale_retuned[family][f"held_out_{args.long_horizon_steps}_steps"],
-                retuned_long_horizon_check["rules_not_valid"],
-                f"check at {args.long_horizon_steps} steps on the retuning problems of {family}",
-            )
     return update_scale_retuning, comparison_update_scale_retuned
 
 
@@ -2781,7 +2941,6 @@ def _print_run_results(args: argparse.Namespace, summary: Dict, candidate_names:
     """Print the selected evolved rules, the selection failures, the comparisons and the primary analysis."""
     selection = summary["selection"]
     selection_problem_set = selection["selection_problem_set"]
-    long_horizon_check = selection["long_horizon_check"]
     for rule_name, evolution_record in summary["evolutions"].items():
         print(
             f"\n{rule_name} ({evolution_record['search_mode']}; {evolution_record['rules_run']} of"
@@ -2796,11 +2955,13 @@ def _print_run_results(args: argparse.Namespace, summary: Dict, candidate_names:
     failed_selections = [name for name, record in selection["methods"].items() if record["no_candidate_valid"]]
     if failed_selections:
         print(f"no candidate valid on the {selection_problem_set} problems: {', '.join(failed_selections)}")
-    if long_horizon_check is not None and long_horizon_check["rules_not_valid"]:
-        print(
-            f"not valid at {args.long_horizon_steps} steps on the {selection_problem_set} problems:"
-            f" {', '.join(long_horizon_check['rules_not_valid'])}"
-        )
+    for check in (selection["long_horizon_check"], selection["long_horizon_check_on_retuning_problems"]):
+        for family, rules_not_valid in ({} if check is None else check["rules_not_valid_by_family"]).items():
+            if rules_not_valid:
+                print(
+                    f"not valid at {args.long_horizon_steps} steps on the {check['problem_set']} problems of {family}:"
+                    f" {', '.join(rules_not_valid)}"
+                )
     for horizon_name, horizon_comparison in summary["comparison"].items():
         _print_comparison(horizon_name, horizon_comparison, args.selection_objective, candidate_names)
     for family, family_comparison in summary["comparison_update_scale_retuned"].items():

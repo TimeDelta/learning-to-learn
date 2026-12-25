@@ -647,7 +647,9 @@ def test_a_best_tuned_seed_chosen_on_the_meta_training_problems_is_marked_in_the
 # Secondary tables and the number of runs behind every row
 # --------------------------------------------------------------------------------------------------
 def test_every_secondary_row_holds_the_stored_test_of_its_run(small_update_rule_run, small_run_record):
-    _, selection, summary = summarize.read_run(small_update_rule_run.output_directory)
+    protocol, selection, summary = summarize.read_run(small_update_rule_run.output_directory)
+    comparison_steps_long = protocol["arguments"]["long_horizon_steps"]
+    rows_with_a_test_reported_separately = 0
     row_counts = {}
     for row in small_run_record["secondary_rows"]:
         row_counts[row["table"]] = row_counts.get(row["table"], 0) + 1
@@ -656,11 +658,24 @@ def test_every_secondary_row_holds_the_stored_test_of_its_run(small_update_rule_
             comparison = summary["comparison_update_scale_retuned"][row["family"]][comparison_name]
         else:
             comparison = summary["comparison"][comparison_name]
-        test = comparison["tests"][row["candidate"]][row["family"]][row["score_field"]][row["comparator"]]
+        rule_rows = comparison["rules"]
+        marks = [
+            rule_rows[name]["by_family"][row["family"]]["valid_before_held_out_scoring"]
+            for name in (row["candidate"], row["comparator"])
+        ]
+        # a test with a rule not valid before held-out scoring in the family is stored apart at the long horizon
+        key = "tests"
+        if row["horizon_steps"] == comparison_steps_long and False in marks:
+            key = "tests_reported_separately"
+            rows_with_a_test_reported_separately += 1
+        test = comparison[key][row["candidate"]][row["family"]][row["score_field"]][row["comparator"]]
         assert row["hodges_lehmann_estimate"] == test["hodges_lehmann"]["estimate"]
         assert row["problem_count"] == test["problems"]
+        assert row["a_rule_not_valid_before_held_out_scoring"] is (False in marks)
         if row["comparator_role"] == "best_tuned_seed":
             assert row["comparator"] == selection["best_tuned_seed"]["rule"]
+    # in the small run both candidates fail the check of the retuned rules at the long horizon on one family
+    assert rows_with_a_test_reported_separately > 0
     # two claims, two training families, two horizons, two other score fields, two held-out families
     assert row_counts == {
         "long_horizon": 4,

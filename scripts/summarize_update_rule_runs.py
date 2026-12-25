@@ -68,7 +68,8 @@ the two primary comparisons at the long horizon, in the score fields of the two 
 the held-out families with the rules as selected and with retuned update scales, and the ``constants_only`` rule
 against the best tuned seed. Each table is one family for Holm's adjustment over its rows; nothing is adjusted
 across tables. A row rests on the runs that define it, and the number of runs in which one of its two rules was
-not valid before held-out scoring is given beside it.
+not valid before held-out scoring in the family of the row is given beside it. Such a test is still used here,
+also where its run reports it separately (``tests_reported_separately``, at the long horizon).
 
 Extract and README table
 ------------------------
@@ -255,7 +256,10 @@ def _numbers_of_test(test: Dict) -> Dict:
 
 
 def _paired_record(comparison: Dict, candidate: str, comparator: str, family: str, numbers: Dict) -> Dict:
-    """The numbers of one paired test and the failure counts of its two rules in the family."""
+    """The numbers of one paired test and the failure counts of its two rules in the family.
+
+    ``<role>_valid_before_held_out_scoring`` is the mark of the rule in the family (null where the check
+    before held-out scoring did not cover the family); runs that mark rules only as a whole give that mark."""
     record = {key: numbers[key] for key in PAIRED_TEST_KEYS}
     record["hodges_lehmann_estimate"] = numbers["hodges_lehmann"]["estimate"]
     for role, rule in (("candidate", candidate), ("comparator", comparator)):
@@ -265,8 +269,20 @@ def _paired_record(comparison: Dict, candidate: str, comparator: str, family: st
         record[f"{role}_problem_count_ending_above_initial_validation_loss"] = family_row.get(
             "problem_count_ending_above_initial_validation_loss"
         )
-        record[f"{role}_valid_before_held_out_scoring"] = rule_row.get("valid_before_held_out_scoring")
+        record[f"{role}_valid_before_held_out_scoring"] = family_row.get(
+            "valid_before_held_out_scoring", rule_row.get("valid_before_held_out_scoring")
+        )
     return record
+
+
+def stored_test(comparison: Dict, candidate: str, family: str, score_field: str, comparator: str) -> Optional[Dict]:
+    """The stored test of candidate against comparator, among the tests of the comparison or among those that
+    the run reports separately (a rule not valid in the check before held-out scoring); None without one."""
+    for key in ("tests", "tests_reported_separately"):
+        test = comparison.get(key, {}).get(candidate, {}).get(family, {}).get(score_field, {}).get(comparator)
+        if test is not None:
+            return test
+    return None
 
 
 def _primary_analysis_of_run(protocol: Dict, summary: Dict) -> Dict:
@@ -314,7 +330,7 @@ def _secondary_row(
     selection: Dict,
 ) -> Dict:
     candidate_record = selection["methods"].get(candidate)
-    test = comparison["tests"].get(candidate, {}).get(family, {}).get(score_field, {}).get(comparator)
+    test = stored_test(comparison, candidate, family, score_field, comparator)
     record = None if test is None else _paired_record(comparison, candidate, comparator, family, _numbers_of_test(test))
     return {
         "table": table,
@@ -1188,9 +1204,9 @@ def _secondary_lines(analysis: Dict) -> List[str]:
         " adjustment over its rows, and nothing is adjusted across tables. Values are formed as in the primary"
         " analysis: the Hodges-Lehmann estimate of each run, the mean over the runs of a task seed, the median over"
         " task seeds and the one-sided sign test in which a task seed without a rule counts as higher. A rule that"
-        " was not valid before held-out scoring (for example at the long horizon on the selection or retuning"
-        " problems) is still compared; the last column counts the runs in which one of the two rules of a row was"
-        " not valid.",
+        " was not valid before held-out scoring in the family of a row (for example at the long horizon on the"
+        " selection or retuning problems) is still compared here, although its run reports that test separately;"
+        " the last column counts the runs in which one of the two rules of a row was not valid.",
     ]
     for table, title in SECONDARY_TABLES.items():
         rows = analysis["secondary_tables"][table]
