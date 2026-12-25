@@ -4,6 +4,7 @@ import torch
 from torch_geometric.data import Batch, Data
 
 import genes
+import search_space_compression
 from metrics import AreaUnderTaskMetrics
 from search_space_compression import (
     GraphDecoder,
@@ -13,6 +14,7 @@ from search_space_compression import (
     _weisfeiler_lehman_histograms,
     build_teacher_attr_targets,
     build_teacher_attr_value_targets,
+    teacher_forced_decision_rates,
 )
 
 
@@ -825,3 +827,353 @@ def test_graph_decoder_invokes_pin_enforcement_once(monkeypatch):
     node_attrs_len = len(graphs[0]["node_attributes"])
     assert call_counts[0] == node_attrs_len
     assert node_attrs_len >= expected_nodes
+
+
+# --------------------------------------------------------------------------------------------------
+# Decoder defects found by training the decoder on single update rules
+# --------------------------------------------------------------------------------------------------
+def _decoder_with_one_attribute_type(attribute_names, hidden_dim=16, latent_dim=4):
+    """A decoder whose node type 0 owns ``attribute_names`` and whose type head always predicts type 0.
+
+    Call inside ``_AttrRegistryGuard``.
+    """
+    node_type = genes.NODE_TYPE_OPTIONS[0]
+    for attribute_name in attribute_names:
+        genes.register_attribute_name(node_type, attribute_name)
+    vocab = SharedAttributeVocab([], embedding_dim=8)
+    vocab.set_allowed_names(genes.ATTRIBUTE_NAMES)
+    vocab.add_names(sorted(genes.ATTRIBUTE_NAMES))
+    decoder = GraphDecoder(
+        len(genes.NODE_TYPE_OPTIONS),
+        latent_dim=latent_dim,
+        shared_attr_vocab=vocab,
+        hidden_dim=hidden_dim,
+        min_pin_nodes=0,
+    )
+    with torch.no_grad():
+        decoder.type_head.weight.zero_()
+        decoder.type_head.bias.fill_(-10.0)
+        decoder.type_head.bias[0] = 10.0
+    return decoder, vocab
+
+
+def test_graph_decoder_returns_one_graph_per_latent():
+    vocab = SharedAttributeVocab([], embedding_dim=4)
+    decoder = GraphDecoder(num_node_types=3, latent_dim=8, shared_attr_vocab=vocab, hidden_dim=4)
+    decoder.eval()
+    torch.manual_seed(0)
+    graphs = decoder(torch.randn(5, decoder.latent_dim))
+    assert len(graphs) == 5
+    for graph in graphs:
+        assert graph["node_types"].numel() == len(graph["node_attributes"]) >= 1
+
+
+def test_teacher_forcing_supervises_the_attributes_of_every_graph_in_a_batch():
+    with _AttrRegistryGuard():
+        decoder, vocab = _decoder_with_one_attribute_type(["foo"])
+        decoder.train()
+        foo_index = vocab.name_to_index["foo"]
+        node_counts = [1, 2, 3]
+        teacher_attr_targets = [[[foo_index, vocab.eos_index] for _ in range(count)] for count in node_counts]
+        teacher_attr_value_targets = [[[torch.tensor([1.0])] for _ in range(count)] for count in node_counts]
+        teacher_node_types = [torch.zeros(count, dtype=torch.long) for count in node_counts]
+        graphs, decoder_aux = decoder(
+            torch.zeros(len(node_counts), decoder.latent_dim),
+            teacher_attr_targets=teacher_attr_targets,
+            teacher_attr_value_targets=teacher_attr_value_targets,
+            teacher_node_types=teacher_node_types,
+        )
+    assert [len(graph["node_attributes"]) for graph in graphs] == node_counts
+    total_nodes = sum(node_counts)
+    assert decoder_aux["node_type_tokens"] == total_nodes
+    assert decoder_aux["attribute_tokens"] == 2 * total_nodes  # the name and the end-of-sequence token per node
+    assert decoder_aux["attr_value_tokens"] == total_nodes
+    assert all("foo" in attributes for graph in graphs for attributes in graph["node_attributes"])
+
+
+def test_attribute_values_of_one_node_can_differ_by_attribute_name():
+    with _AttrRegistryGuard():
+        decoder, vocab = _decoder_with_one_attribute_type(["alpha", "beta"])
+        decoder.train()
+        target_values = {"alpha": 0.0, "beta": 3.0}
+        names_in_order = ["alpha", "beta"]
+        teacher_attr_targets = [[[vocab.name_to_index[name] for name in names_in_order] + [vocab.eos_index]]]
+        teacher_attr_value_targets = [[[torch.tensor([target_values[name]]) for name in names_in_order]]]
+        teacher_node_types = [torch.zeros(1, dtype=torch.long)]
+        latent = torch.zeros(1, decoder.latent_dim)
+        torch.manual_seed(0)
+        optimizer = torch.optim.Adam(decoder.parameters(), lr=1e-2)
+        for _ in range(300):
+            optimizer.zero_grad()
+            _, decoder_aux = decoder(
+                latent,
+                teacher_attr_targets=teacher_attr_targets,
+                teacher_attr_value_targets=teacher_attr_value_targets,
+                teacher_node_types=teacher_node_types,
+            )
+            loss = decoder_aux["attr_value_loss"] / decoder_aux["attr_value_tokens"]
+            loss = loss + decoder_aux["loss"] / decoder_aux["attribute_tokens"]
+            loss = loss + decoder_aux["attr_dim_loss"] / decoder_aux["attr_dim_tokens"]
+            loss.backward()
+            optimizer.step()
+        decoder.eval()
+        with torch.no_grad():
+            decoder.stop_head.weight.zero_()
+            decoder.stop_head.bias.fill_(20.0)  # one node, as in the target
+            graphs = decoder(latent, sample=False)
+    attributes = graphs[0]["node_attributes"][0]
+    for name, target_value in target_values.items():
+        assert float(attributes[name].reshape(-1)[0]) == pytest.approx(target_value, abs=0.1)
+
+
+def test_graph_deconvolution_keeps_each_node_own_embedding():
+    from search_space_compression import GraphDeconvNet
+
+    torch.manual_seed(0)
+    layer = GraphDeconvNet(6, 6)
+    edge_index = torch.tensor([[0, 1], [1, 2]], dtype=torch.long)  # 0 -> 1 -> 2
+    node_embeddings = torch.randn(3, 6)
+    reference = layer(edge_index, node_embeddings)
+    for changed_node in range(3):
+        changed_embeddings = node_embeddings.clone()
+        changed_embeddings[changed_node] += 1.0
+        changed = layer(edge_index, changed_embeddings)
+        assert not torch.allclose(changed[changed_node], reference[changed_node])
+    # a message still reaches the target of an edge, also from a node without predecessors
+    changed_embeddings = node_embeddings.clone()
+    changed_embeddings[0] += 1.0
+    assert not torch.allclose(layer(edge_index, changed_embeddings)[1], reference[1])
+    # and the layer is the same function with and without edges for an isolated node
+    without_edges = layer(torch.empty((2, 0), dtype=torch.long), node_embeddings)
+    with_other_edges = layer(torch.tensor([[1], [2]], dtype=torch.long), node_embeddings)
+    assert torch.allclose(without_edges[0], with_other_edges[0])
+
+
+def test_graph_deconvolution_normalizes_messages_by_degree():
+    from search_space_compression import GraphDeconvNet
+
+    layer = GraphDeconvNet(1, 1)
+    with torch.no_grad():
+        layer.lin.weight.fill_(1.0)
+        layer.lin.bias.zero_()
+        layer.bias.zero_()
+    # Nodes 0..3 all send to node 4, whose in-degree is 4; the senders have no predecessor, so their degree
+    # is clamped at 1. Four unit messages add up to 4 / sqrt(4 * 1) = 2. The refinement of node 4 is
+    # relu(own 1 + received 2) = 3 and the residual layer returns 1 + 3; a sender gets 1 + relu(1).
+    edge_index = torch.tensor([[0, 1, 2, 3], [4, 4, 4, 4]], dtype=torch.long)
+    refined = layer(edge_index, torch.ones(5, 1))
+    assert refined[4].item() == pytest.approx(1.0 + 3.0)
+    assert refined[0].item() == pytest.approx(1.0 + 1.0)
+    # a layer that changes the embedding size cannot be residual and returns the refinement alone
+    widening_layer = GraphDeconvNet(1, 2)
+    with torch.no_grad():
+        widening_layer.lin.weight.fill_(1.0)
+        widening_layer.lin.bias.zero_()
+    assert widening_layer(edge_index, torch.ones(5, 1))[4].tolist() == pytest.approx([3.0, 3.0])
+
+
+def test_decoding_without_sampling_gives_the_same_graph_every_time():
+    vocab = SharedAttributeVocab([], embedding_dim=4)
+    decoder = GraphDecoder(num_node_types=3, latent_dim=8, shared_attr_vocab=vocab, hidden_dim=8, min_pin_nodes=0)
+    decoder.eval()
+    decoder.max_nodes = 12
+    with torch.no_grad():
+        decoder.stop_head.weight.zero_()
+        decoder.stop_head.bias.fill_(-0.2)  # stop probability 0.45: a sampled decode stops at a random node
+        decoder.edge_head.weight.zero_()
+        decoder.edge_head.bias.fill_(0.2)  # edge probability 0.55
+    torch.manual_seed(0)
+    latent = torch.randn(1, decoder.latent_dim)
+    first = decoder(latent, sample=False)[0]
+    second = decoder(latent, sample=False)[0]
+    assert first["node_types"].tolist() == second["node_types"].tolist()
+    assert first["edge_index"].tolist() == second["edge_index"].tolist()
+    # every edge has probability above one half, so the thresholded decode holds all of them
+    node_count = first["node_types"].numel()
+    assert first["edge_index"].size(1) == node_count * (node_count - 1) // 2
+    sampled_node_counts = {decoder(latent)[0]["node_types"].numel() for _ in range(20)}
+    assert len(sampled_node_counts) > 1
+
+
+def test_teacher_forced_refinement_reads_the_teacher_edges():
+    """With a target adjacency the attribute heads must see the target graph, not the decoder's own guess."""
+    with _AttrRegistryGuard():
+        decoder, vocab = _decoder_with_one_attribute_type(["foo"])
+        decoder.train()
+        foo_index = vocab.name_to_index["foo"]
+        with torch.no_grad():
+            decoder.edge_head.weight.zero_()
+            decoder.edge_head.bias.fill_(-20.0)  # the decoder itself predicts no edge
+        teacher_arguments = dict(
+            teacher_attr_targets=[[[foo_index, vocab.eos_index] for _ in range(2)]],
+            teacher_attr_value_targets=[[[torch.tensor([1.0])] for _ in range(2)]],
+            teacher_node_types=[torch.zeros(2, dtype=torch.long)],
+        )
+        latent = torch.zeros(1, decoder.latent_dim)
+        with_edge = torch.tensor([[0.0, 1.0], [0.0, 0.0]])
+        without_edge = torch.zeros(2, 2)
+        _, aux_with_edge = decoder(latent, teacher_adj_targets=[with_edge], **teacher_arguments)
+        _, aux_without_edge = decoder(latent, teacher_adj_targets=[without_edge], **teacher_arguments)
+    # the value loss of node 1 depends on whether the refinement saw the edge 0 -> 1
+    assert aux_with_edge["attr_value_loss"].item() != pytest.approx(aux_without_edge["attr_value_loss"].item())
+
+
+def test_teacher_structure_losses_are_not_divided_by_the_number_of_graphs():
+    model = MinimalGuide()
+    optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
+    trainer = OnlineTrainer(model, optimizer, metric_keys=[AreaUnderTaskMetrics])
+    batch = Batch.from_data_list([_make_graph(1, []) for _ in range(4)])
+    decoded_graphs = [
+        {
+            "edge_index": torch.empty((2, 0), dtype=torch.long),
+            "node_attributes": [{}],
+            "node_types": torch.tensor([0], dtype=torch.long),
+        }
+        for _ in range(4)
+    ]
+    target_graph_attrs = [[{}] for _ in range(4)]
+    decoder_aux = {
+        "node_loss": torch.tensor(8.0),
+        "node_tokens": 8,  # mean stop loss 1.0
+        "edge_loss": torch.tensor(6.0),
+        "edge_tokens": 12,  # mean edge loss 0.5
+    }
+    loss_adj, _loss_feat = trainer._compute_reconstruction_losses(
+        batch=batch, decoded_graphs=decoded_graphs, decoder_aux=decoder_aux, target_graph_attrs=target_graph_attrs
+    )
+    assert loss_adj.item() == pytest.approx(1.5)
+
+
+def _decoder_that_never_stops():
+    vocab = SharedAttributeVocab([], embedding_dim=4)
+    decoder = GraphDecoder(num_node_types=3, latent_dim=8, shared_attr_vocab=vocab, hidden_dim=4)
+    with torch.no_grad():
+        decoder.stop_head.weight.zero_()
+        decoder.stop_head.bias.fill_(-20.0)
+    decoder.eval()
+    return decoder
+
+
+def test_decoding_stops_at_the_node_budget_of_the_caller():
+    decoder = _decoder_that_never_stops()
+    graph = decoder(torch.zeros(1, decoder.latent_dim), sample=False, max_nodes=6)[0]
+    assert graph["node_types"].numel() == 6
+    assert graph["_max_nodes_hit"] is True
+    assert graph["_decoder_max_nodes"] == 6
+
+
+def test_node_budget_of_the_caller_cannot_exceed_the_limit_of_the_decoder():
+    decoder = _decoder_that_never_stops()
+    decoder.max_nodes = 3  # the decoder's own limit allows nodes 0 to 3; its soft stop may end the graph sooner
+    graph = decoder(torch.zeros(1, decoder.latent_dim), sample=False, max_nodes=50)[0]
+    assert 1 <= graph["node_types"].numel() <= 4
+
+
+def test_decoder_can_drop_latent_dimensions():
+    vocab = SharedAttributeVocab([], embedding_dim=4)
+    decoder = GraphDecoder(num_node_types=3, latent_dim=8, shared_attr_vocab=vocab, hidden_dim=4)
+    weight_before = decoder.node_hidden_state_init.weight.detach().clone()
+    bias_before = decoder.node_hidden_state_init.bias.detach().clone()
+    kept_dimensions = torch.tensor([0, 2, 5])
+    decoder.prune_latent_dims(kept_dimensions)
+    assert decoder.latent_dim == 3
+    assert torch.equal(decoder.node_hidden_state_init.weight, weight_before[:, kept_dimensions])
+    assert torch.equal(decoder.node_hidden_state_init.bias, bias_before)
+    decoder.eval()
+    assert len(decoder(torch.zeros(2, 3), sample=False, max_nodes=3)) == 2
+
+
+def test_pin_debug_snapshot_is_written_only_on_request(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    vocab = SharedAttributeVocab([], embedding_dim=4)
+    decoder = GraphDecoder(num_node_types=3, latent_dim=8, shared_attr_vocab=vocab, hidden_dim=4)
+    decoder._emit_pin_debug_snapshot([{"pin_role": "input"}])
+    assert not (tmp_path / "debug_guided_offspring").exists()
+    monkeypatch.setattr(search_space_compression, "DEBUG_DECODER", True)
+    decoder._emit_pin_debug_snapshot([{"pin_role": "input"}])
+    assert len(list((tmp_path / "debug_guided_offspring" / "pin_debug").glob("pin_debug_*.json"))) == 1
+
+
+def test_optimizer_follows_the_embedding_when_the_vocabulary_grows():
+    model = MinimalGuide()
+    optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
+    trainer = OnlineTrainer(model, optimizer, metric_keys=[AreaUnderTaskMetrics])
+    first_weight = model.shared_attr_vocab.embedding.weight
+    optimizer_parameters = lambda: [parameter for group in optimizer.param_groups for parameter in group["params"]]
+    assert any(parameter is first_weight for parameter in optimizer_parameters())
+    first_weight.sum().backward()
+    optimizer.step()  # the optimizer now keeps a state for the first embedding
+    assert first_weight in optimizer.state
+
+    model.shared_attr_vocab.add_names(["foo", "bar"])
+    grown_weight = model.shared_attr_vocab.embedding.weight
+    assert grown_weight is not first_weight
+    trainer._follow_replaced_vocabulary_embedding()
+
+    assert any(parameter is grown_weight for parameter in optimizer_parameters())
+    assert not any(parameter is first_weight for parameter in optimizer_parameters())
+    assert first_weight not in optimizer.state
+    assert len(optimizer_parameters()) == len(list(model.parameters()))
+    rows_before = grown_weight.detach().clone()
+    optimizer.zero_grad()
+    grown_weight.sum().backward()
+    optimizer.step()
+    assert not torch.equal(grown_weight.detach(), rows_before)  # the embedding in use is trained
+
+
+def test_teacher_forced_decision_rates_from_counts():
+    rates = teacher_forced_decision_rates(
+        {
+            "node_tokens": 4,
+            "stop_correct": 3,
+            "node_type_tokens": 3,
+            "node_type_correct": 3,
+            "edge_tokens": 10,
+            "edge_correct": 9,
+            "edge_positive_targets": 2,
+            "edge_positive_found": 1,
+            "attribute_tokens": 0,
+            "attr_value_tokens": 5,
+            "attr_value_close": 4,
+            "attr_value_abs_error": 1.0,
+            "attr_type_mismatch_skips": 2,
+        }
+    )
+    assert rates["stop_accuracy"] == pytest.approx(0.75)
+    assert rates["node_type_accuracy"] == pytest.approx(1.0)
+    assert rates["edge_accuracy"] == pytest.approx(0.9)
+    assert rates["edge_recall"] == pytest.approx(0.5)
+    assert np.isnan(rates["attribute_name_accuracy"])  # no decision was made
+    assert rates["attribute_value_close"] == pytest.approx(0.8)
+    assert rates["attribute_value_mean_abs_error"] == pytest.approx(0.2)
+    assert rates["nodes_skipped_for_type_mismatch"] == 2
+    assert all(np.isnan(value) or value == 0 for value in teacher_forced_decision_rates(None).values())
+
+
+def test_decoder_counts_its_right_teacher_forced_decisions():
+    with _AttrRegistryGuard():
+        decoder, vocab = _decoder_with_one_attribute_type(["foo"])
+        decoder.train()
+        with torch.no_grad():
+            decoder.stop_head.weight.zero_()
+            decoder.stop_head.bias.fill_(-20.0)  # the decoder never wants to stop
+        foo_index = vocab.name_to_index["foo"]
+        node_count = 3
+        adjacency = torch.zeros(node_count, node_count)
+        adjacency[0, 1] = 1.0
+        graphs, decoder_aux = decoder(
+            torch.zeros(1, decoder.latent_dim),
+            teacher_attr_targets=[[[foo_index, vocab.eos_index] for _ in range(node_count)]],
+            teacher_attr_value_targets=[[[torch.tensor([1.0])] for _ in range(node_count)]],
+            teacher_adj_targets=[adjacency],
+            teacher_node_types=[torch.zeros(node_count, dtype=torch.long)],
+        )
+    rates = teacher_forced_decision_rates(decoder_aux)
+    # three decisions to continue are right, the decision to stop after the third node is wrong
+    assert decoder_aux["node_tokens"] == node_count + 1
+    assert rates["stop_accuracy"] == pytest.approx(node_count / (node_count + 1))
+    assert rates["node_type_accuracy"] == pytest.approx(1.0)  # the type head always predicts type 0
+    assert decoder_aux["edge_tokens"] == 3  # one decision for every pair of nodes
+    assert decoder_aux["edge_positive_targets"] == 1
+    assert 0.0 <= rates["edge_recall"] <= 1.0
+    assert rates["nodes_skipped_for_type_mismatch"] == 0
