@@ -7,16 +7,17 @@ computes the same numbers as the rule applied to each tensor in turn, with one g
 in place of one per tensor.
 
 Families (``PROBLEM_FAMILIES``). "Streaming" means that every step draws the next ``STREAMING_BATCH_SIZE``
-samples of a pool that is large enough for ``STREAMING_POOL_STEPS`` steps without reuse: a sample is used
-for at most one update, so the loss on a batch before the update estimates the loss on unseen data and a
-rule cannot gain by memorizing training samples.
+samples of a pool that holds samples for ``STREAMING_POOL_STEPS`` steps. Within that many steps a sample is
+used for at most one update, so the loss on a batch before the update estimates the loss on unseen data and
+a rule cannot gain by memorizing training samples; ``update_rule_evaluation`` refuses to score a rule over
+more steps (``steps_without_sample_reuse``).
 
 ``noisy_regression_full_batch``
     ``tasks.RegressionTask`` with ``models.ManyLossMinimaModel``; every step uses all training samples
     (50 to 700 of them). This is the benchmark of the first update-rule results in the README. Targets carry
     Gaussian noise and the model has more parameters than most problems have training samples, so a rule
-    that lowers training loss quickly fits noise: validation loss is lowest after about 10 steps and rises
-    afterwards. Kept as a diagnostic, not as a selection benchmark.
+    that lowers training loss quickly fits noise: validation loss can reach its lowest value long before
+    the last step and rise afterwards. Kept as a diagnostic, not as a selection benchmark.
 
 ``noisy_regression_streaming``
     The same data generator and model with streaming batches.
@@ -27,25 +28,30 @@ rule cannot gain by memorizing training samples.
     are differences in how fast they optimize.
 
 ``least_squares``
-    Linear least squares in 10 to 50 dimensions with a known optimum and a known Hessian whose condition
-    number is 10 to 1000, on the coordinate axes or rotated (see ``_least_squares_problem``). Validation
-    loss is the exact excess risk. Rules that adapt a step size per coordinate gain on the axis-aligned
-    problems only, and momentum gains on both.
+    Linear least squares in 10 to 50 dimensions with a known optimum. The inputs have a second-moment
+    matrix H whose condition number is 10 to 1000, with eigenvectors on the coordinate axes or rotated
+    (see ``_least_squares_problem``). Validation loss is the exact excess risk (w - w*)^T H (w - w*), whose
+    Hessian is 2H. The training loss is a mean over 4 * dimension samples: its Hessian is twice their sample
+    second moment, which is not diagonal on the axis-aligned problems either and in most draws has a larger
+    condition number than H.
 
 ``mixture_classification_streaming``
     Classification of samples from 2 to 5 Gaussian classes in 2 to 10 dimensions with cross-entropy loss, a
-    ``tanh`` network and streaming batches. The classes overlap, so the lowest reachable loss is above zero;
-    ``EvaluationProblem.details["bayes_cross_entropy"]`` holds its value on the validation samples.
+    ``tanh`` network and streaming batches. The classes overlap, so the lowest expected loss is above zero.
+    ``EvaluationProblem.details["bayes_cross_entropy"]`` holds the cross-entropy of the true class posterior
+    on the validation samples: an estimate of that lowest loss, with sampling error, below which a trained
+    model can still end on these samples.
 """
 
 from __future__ import annotations
 
+import collections
 import contextlib
 import math
 import random
 import warnings
 from dataclasses import dataclass, field
-from typing import Callable, Dict, Iterator, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 
 import numpy as np
 import torch
@@ -88,6 +94,9 @@ class EvaluationProblem:
     batch_size: Optional[int] = None
     # Numbers that describe how the problem was drawn (dimension, condition number, ...); not used in scoring.
     details: Dict[str, float] = field(default_factory=dict)
+    # What the data were drawn from, where a test can check the data against it (the teacher model of
+    # teacher_student_streaming, the class means of mixture_classification_streaming, ...); not used in scoring.
+    generating_parameters: Dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.parameter_names: List[str] = list(self.initial_parameters)
@@ -97,6 +106,19 @@ class EvaluationProblem:
             [self.initial_parameters[name].detach().reshape(-1) for name in self.parameter_names]
         ).clone()
         self._loss_function = LOSS_FUNCTIONS[self.loss_name]
+        # Scores are log ratios to these losses, so they must be positive and finite.
+        with torch.no_grad():
+            reference_losses = {
+                "validation loss": self.validation_loss(self.initial_flat_parameters),
+                "loss on the first training batch": float(
+                    self.loss(self.initial_flat_parameters, *self.training_batch(0))
+                ),
+            }
+        for loss_name, loss_value in reference_losses.items():
+            if not 0.0 < loss_value < math.inf:
+                raise ValueError(
+                    f"the {loss_name} at the initial parameters is {loss_value}; it must be positive and finite"
+                )
 
     @property
     def is_streaming(self) -> bool:
@@ -136,9 +158,29 @@ class EvaluationProblem:
             return float(self.loss(flat_parameters, self.validation_inputs, self.validation_targets))
 
 
+def steps_without_sample_reuse(problems: Sequence[EvaluationProblem]) -> Optional[int]:
+    """The largest number of steps in which no streaming problem of ``problems`` uses a training sample twice;
+    None when no problem streams."""
+    step_counts = [problem.steps_without_sample_reuse() for problem in problems if problem.is_streaming]
+    return min(step_counts) if step_counts else None
+
+
+@contextlib.contextmanager
+def one_intra_op_thread() -> Iterator[None]:
+    """Run the enclosed code with one torch intra-op thread and restore the previous setting afterwards."""
+    previous_thread_count = torch.get_num_threads()
+    if previous_thread_count != 1:
+        torch.set_num_threads(1)
+    try:
+        yield
+    finally:
+        if previous_thread_count != 1:
+            torch.set_num_threads(previous_thread_count)
+
+
 @contextlib.contextmanager
 def seeded_random_state(random_seed: int) -> Iterator[None]:
-    """Seed Python's, NumPy's and torch's global generators, and restore their states afterwards."""
+    """Seed Python's, NumPy's and torch's global generators and restore their states afterwards."""
     python_state, numpy_state, torch_state = random.getstate(), np.random.get_state(), torch.random.get_rng_state()
     random.seed(random_seed)
     np.random.seed(random_seed)
@@ -220,18 +262,29 @@ def _teacher_student_streaming_problem() -> EvaluationProblem:
         family="teacher_student_streaming",
         batch_size=STREAMING_BATCH_SIZE,
         details={"input_dimension": input_dimension},
+        generating_parameters={
+            "teacher": teacher,
+            "target_mean": float(output_mean),
+            "target_standard_deviation": float(output_standard_deviation),
+        },
     )
 
 
 def _least_squares_problem() -> EvaluationProblem:
-    """Least squares with Hessian H = Q diag(eigenvalues) Q^T and optimum w*.
+    """Least squares with inputs of second moment H = Q diag(eigenvalues) Q^T and optimum w*.
 
     The eigenvalues are spaced evenly on a logarithmic scale between ``largest / condition_number`` and
     ``largest``, with ``condition_number`` = 10^U(1, 3) and ``largest`` = 10^U(-0.5, 0.5). Q is the identity
-    (the problem is separable over coordinates) or, with probability 1/2, a random rotation. Training data:
-    4 * dimension inputs drawn from N(0, H) with targets ``inputs @ w*`` and no noise, so the training loss
-    is minimized by w* with value zero. Validation data: ``dimension`` inputs chosen so that the mean squared
-    error equals (w - w*)^T H (w - w*) exactly. The model is linear without a bias and starts at zero.
+    or, with probability 1/2, a random rotation. Training data: 4 * dimension inputs drawn from N(0, H) with
+    targets ``inputs @ w*`` and no noise, so the training loss is minimized by w* with value zero.
+    Validation data: ``dimension`` inputs chosen so that the mean squared error equals (w - w*)^T H (w - w*)
+    exactly. The model is linear without a bias and starts at zero.
+
+    ``details`` holds the condition number and the largest eigenvalue of H (the Hessian of the validation
+    loss, 2H, has the same condition number and twice the largest eigenvalue) and the condition number and
+    the largest eigenvalue of the Hessian of the training loss, 2 X^T X / n for the n training inputs X. The
+    training loss is the one a rule descends: gradient descent with a step size above 2 / its largest
+    eigenvalue diverges.
     """
     dimension = random.randint(10, 50)
     condition_number = 10.0 ** np.random.uniform(1.0, 3.0)
@@ -248,6 +301,7 @@ def _least_squares_problem() -> EvaluationProblem:
     model = torch.nn.Linear(dimension, 1, bias=False)
     with torch.no_grad():
         model.weight.zero_()
+    training_loss_hessian_eigenvalues = np.linalg.eigvalsh(2.0 * train_inputs.T @ train_inputs / len(train_inputs))
     return EvaluationProblem(
         train_inputs=_float_tensor(train_inputs),
         train_targets=_float_tensor(train_inputs @ optimum).unsqueeze(-1),
@@ -261,6 +315,14 @@ def _least_squares_problem() -> EvaluationProblem:
             "condition_number": float(condition_number),
             "largest_eigenvalue": float(largest_eigenvalue),
             "is_rotated": float(is_rotated),
+            "training_loss_condition_number": float(
+                training_loss_hessian_eigenvalues[-1] / training_loss_hessian_eigenvalues[0]
+            ),
+            "training_loss_largest_hessian_eigenvalue": float(training_loss_hessian_eigenvalues[-1]),
+        },
+        generating_parameters={
+            "second_moment": hessian_square_root @ hessian_square_root.T,
+            "optimum": optimum,
         },
     )
 
@@ -285,7 +347,8 @@ def _mixture_classification_streaming_problem() -> EvaluationProblem:
     pool_sample_count = STREAMING_BATCH_SIZE * STREAMING_POOL_STEPS
     train_inputs, train_labels = draw_samples(pool_sample_count)
     validation_inputs, validation_labels = draw_samples(STREAMING_VALIDATION_SAMPLES)
-    # Cross-entropy of the true class posterior on the validation samples: no model can be expected to do better.
+    # Cross-entropy of the true class posterior on the validation samples: an estimate of the lowest expected
+    # loss, with the sampling error of 1000 samples.
     standardized = (validation_inputs[:, None, :] - class_means[None]) / class_standard_deviations[None]
     log_density = -0.5 * (standardized**2).sum(axis=-1) - np.log(class_standard_deviations).sum(axis=-1)[None]
     log_posterior = log_density - np.logaddexp.reduce(log_density, axis=1, keepdims=True)
@@ -314,6 +377,7 @@ def _mixture_classification_streaming_problem() -> EvaluationProblem:
             "bayes_cross_entropy": bayes_cross_entropy,
             "bayes_error_rate": bayes_error_rate,
         },
+        generating_parameters={"class_means": class_means, "class_standard_deviations": class_standard_deviations},
     )
 
 
@@ -337,11 +401,15 @@ FAMILY_SEED_OFFSETS: Dict[str, int] = {
 def make_problems(
     problem_count: int, random_seed: int, family: str = DEFAULT_PROBLEM_FAMILY
 ) -> List[EvaluationProblem]:
-    """Draw ``problem_count`` problems of one family from one seed; the global random state is restored."""
+    """Draw ``problem_count`` problems of one family from one seed; the global random state is restored.
+
+    The problems are drawn with one intra-op thread, so that they do not depend on the thread count of
+    the calling process.
+    """
     if family not in PROBLEM_FAMILIES:
         raise ValueError(f"unknown problem family {family!r}; known: {sorted(PROBLEM_FAMILIES)}")
     draw_problem = PROBLEM_FAMILIES[family]
-    with seeded_random_state(random_seed), warnings.catch_warnings():
+    with seeded_random_state(random_seed), one_intra_op_thread(), warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return [draw_problem() for _ in range(problem_count)]
 
@@ -349,8 +417,12 @@ def make_problems(
 def make_problem_suite(families: Sequence[str], problems_per_family: int, random_seed: int) -> List[EvaluationProblem]:
     """Draw ``problems_per_family`` problems of every family in ``families``, family after family.
 
-    Family ``f`` is drawn from the seed ``random_seed + FAMILY_SEED_OFFSETS[f]``.
+    Family ``f`` is drawn from the seed ``random_seed + FAMILY_SEED_OFFSETS[f]``. A family named twice would
+    give the same problems twice and is an error.
     """
+    repeated_families = sorted(family for family, count in collections.Counter(families).items() if count > 1)
+    if repeated_families:
+        raise ValueError(f"the families {repeated_families} are named more than once")
     problems: List[EvaluationProblem] = []
     for family in families:
         if family not in PROBLEM_FAMILIES:

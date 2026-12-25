@@ -15,21 +15,30 @@ num_hidden              = 0
 feed_forward            = True
 initial_connection      = unconnected
 
-# A node added by splitting an edge starts as identity(sum(...)) with bias 0, so the split leaves the
-# rule's output unchanged until a later mutation changes the node.
+# Mutation (update_rule_graph.UpdateRuleGenome.mutate): every connection mutates its weight with
+# probability weight_mutate_rate; then a child gets at most one other change. The seven settings
+#     conn_add_prob node_add_prob activation_mutate_rate aggregation_mutate_rate bias_mutate_rate
+#     conn_delete_prob node_delete_prob
+# are the probabilities, per child, of a change of each kind. The kinds exclude each other, so the sum of
+# the seven (0.3) is the probability that a child gets such a change. They are not neat-python's rates per
+# gene, and the other node settings below (response, replace rates) are read but not used.
+#
+# A node is added on an enabled connection only. It is identity(sum(...)) with bias 0 and response 1,
+# whatever the defaults below say, so the rule computes what it computed before the change.
 activation_default      = identity
 activation_options      = identity square sqrt reciprocal sign abs exp log tanh clamp
-activation_mutate_rate  = 0.03
+activation_mutate_rate  = 0.06
 aggregation_default     = sum
 aggregation_options     = sum product max min
-aggregation_mutate_rate = 0.02
+aggregation_mutate_rate = 0.03
 
+# A bias change adds a normal step of standard deviation bias_mutate_power to the bias of one live node.
 bias_init_mean          = 0.0
 bias_init_stdev         = 0.0
 bias_max_value          = 10.0
 bias_min_value          = -10.0
 bias_mutate_power       = 0.01
-bias_mutate_rate        = 0.02
+bias_mutate_rate        = 0.03
 bias_replace_rate       = 0.0
 
 response_init_mean      = 1.0
@@ -41,7 +50,9 @@ response_mutate_rate    = 0.0
 response_replace_rate   = 0.0
 
 # Weight mutation is multiplicative (update_rule_graph.LogScaleConnectionGene); weight_mutate_power and
-# weight_replace_rate are read by neat-python but not used by that gene.
+# weight_replace_rate are read by neat-python but not used by that gene. A new connection gets a random sign
+# times 10 ** uniform(-4, -2) (UpdateRuleGenome.NEW_CONNECTION_LOG10_MAGNITUDE_RANGE), not a draw from
+# weight_init_mean and weight_init_stdev.
 weight_init_mean        = 0.0
 weight_init_stdev       = 0.1
 weight_max_value        = 30.0
@@ -50,19 +61,23 @@ weight_mutate_power     = 0.0
 weight_mutate_rate      = 0.15
 weight_replace_rate     = 0.0
 
-conn_add_prob           = 0.3
-conn_delete_prob        = 0.1
-node_add_prob           = 0.2
-node_delete_prob        = 0.05
+conn_add_prob           = 0.09
+conn_delete_prob        = 0.021
+node_add_prob           = 0.06
+node_delete_prob        = 0.009
 
+# A connection is disabled only when a node is added on it; no mutation flips the flag at random.
 enabled_default         = True
-enabled_mutate_rate     = 0.01
+enabled_mutate_rate     = 0.0
 
 compatibility_disjoint_coefficient = 1.0
 compatibility_weight_coefficient   = 0.5
 
 [DefaultSpeciesSet]
-compatibility_threshold = 3.0
+# The search is one population: every genome is closer than inf to every other, so no second species
+# forms. (With the weight and bias bounds above the distance of two genomes is at most 51.5, but the
+# learning-rate weights of a tuned seed can lie outside those bounds.)
+compatibility_threshold = inf
 
 [DefaultStagnation]
 species_fitness_func = max

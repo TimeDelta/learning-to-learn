@@ -5,6 +5,7 @@ import warnings
 import neat
 import pytest
 import torch
+from update_rule_test_helpers import connect, run_rule, run_torch_optimizer
 
 from evolve_update_rules import (
     INVALID_FITNESS,
@@ -69,16 +70,6 @@ def _run_seed_rule(genome, genome_config, initial_values, step_count):
     return list(values.values())
 
 
-def _run_torch_optimizer(make_optimizer, initial_values, step_count):
-    parameters = [torch.nn.Parameter(value.clone()) for value in initial_values]
-    optimizer = make_optimizer(parameters)
-    for _ in range(step_count):
-        optimizer.zero_grad()
-        _quadratic_loss(parameters).backward()
-        optimizer.step()
-    return [parameter.detach() for parameter in parameters]
-
-
 TORCH_REFERENCES = {
     "sgd": lambda parameters: torch.optim.SGD(parameters, lr=0.1),
     "momentum": lambda parameters: torch.optim.SGD(parameters, lr=0.01, momentum=0.9),
@@ -92,14 +83,20 @@ TORCH_REFERENCES = {
 }
 
 
+def _assert_close_after_every_step(expected_run, actual_run):
+    assert len(expected_run) == len(actual_run)
+    for step_index, (expected_step, actual_step) in enumerate(zip(expected_run, actual_run), start=1):
+        for expected_value, actual_value in zip(expected_step, actual_step):
+            assert torch.allclose(expected_value, actual_value, rtol=1e-4, atol=1e-6), f"after step {step_index}"
+
+
 @pytest.mark.parametrize("seed_name", sorted(TORCH_REFERENCES))
 def test_seed_rule_matches_the_torch_optimizer(seed_name, seeds, neat_config):
     torch.manual_seed(0)
     initial_values = [torch.randn(3, 2), torch.randn(4)]
-    expected = _run_torch_optimizer(TORCH_REFERENCES[seed_name], initial_values, step_count=12)
-    actual = _run_seed_rule(seeds[seed_name], neat_config.genome_config, initial_values, step_count=12)
-    for expected_value, actual_value in zip(expected, actual):
-        assert torch.allclose(expected_value, actual_value, rtol=1e-4, atol=1e-6)
+    expected = run_torch_optimizer(TORCH_REFERENCES[seed_name], initial_values, step_count=12)
+    actual = run_rule(seeds[seed_name], neat_config.genome_config, initial_values, step_count=12)
+    _assert_close_after_every_step(expected, actual)
 
 
 # name -> (learning rate, hyperparameters of the seed builder, the torch optimizer with the same settings)
@@ -140,10 +137,9 @@ def test_seed_rule_with_other_hyperparameters_matches_the_torch_optimizer(seed_n
     assert genome.hyperparameters == {"learning_rate": learning_rate, **hyperparameters}
     torch.manual_seed(0)
     initial_values = [torch.randn(3, 2), torch.randn(4)]
-    expected = _run_torch_optimizer(make_torch_optimizer, initial_values, step_count=12)
-    actual = _run_seed_rule(genome, neat_config.genome_config, initial_values, step_count=12)
-    for expected_value, actual_value in zip(expected, actual):
-        assert torch.allclose(expected_value, actual_value, rtol=1e-4, atol=1e-6)
+    expected = run_torch_optimizer(make_torch_optimizer, initial_values, step_count=12)
+    actual = run_rule(genome, neat_config.genome_config, initial_values, step_count=12)
+    _assert_close_after_every_step(expected, actual)
 
 
 def test_seed_hyperparameter_overrides_keep_node_keys_and_leave_other_seeds_alone(seeds, neat_config):
@@ -173,6 +169,7 @@ def test_sampled_seed_hyperparameters_stay_inside_their_ranges_and_build(neat_co
         genome = build_seed_genomes(neat_config.genome_config, hyperparameters={seed_name: sampled})[seed_name]
         final_values = _run_seed_rule(genome, neat_config.genome_config, [torch.ones(3)], step_count=2)
         assert final_values[0].shape == (3,)
+        assert torch.isfinite(final_values[0]).all()
 
 
 def test_scale_update_equals_a_learning_rate_change_for_seeds_and_works_for_any_rule(seeds, neat_config):
@@ -295,6 +292,45 @@ def test_every_seed_survives_the_round_trip_through_the_vae_graph_format(neat_co
         )
         assert not report.repairs, (seed_name, report.repairs)
         assert canonical_form(rebuilt_genome) == canonical_form(seed_genome), seed_name
+
+
+def _tiny_quadratic_loss(parameters):
+    """A quadratic whose gradients are about 1e-12: an epsilon of 1e-20 still changes the steps of an
+    adaptive rule, so a constant that the round trip lost would show."""
+    return sum((1e-12 * (parameter - 0.5) ** 2 * (index + 1)).sum() for index, parameter in enumerate(parameters))
+
+
+def _rebuilt_through_the_graph_format(genome, genome_config):
+    from update_rule_vae_bridge import genome_to_graph_data, graph_to_genome
+
+    graph = genome_to_graph_data(genome)
+    rebuilt_genome, report = graph_to_genome(
+        graph.node_types, graph.edge_index, graph.node_attributes, genome_config, genome_key=998
+    )
+    assert not report.repairs
+    return rebuilt_genome
+
+
+@pytest.mark.parametrize(
+    "seed_name, hyperparameters",
+    [(seed_name, {}) for seed_name in sorted(SEED_RULES)]
+    + [("adabelief", {"epsilon": SEED_HYPERPARAMETER_RANGES["adabelief"]["epsilon"][1]})],
+)
+def test_a_seed_takes_the_same_steps_after_the_round_trip_through_the_vae_graph_format(
+    seed_name, hyperparameters, neat_config
+):
+    seed_genome = build_seed_genomes(neat_config.genome_config, hyperparameters={seed_name: hyperparameters})[seed_name]
+    rebuilt_genome = _rebuilt_through_the_graph_format(seed_genome, neat_config.genome_config)
+    initial_values = [
+        torch.linspace(-1.0, 1.0, 6, dtype=torch.float64).reshape(2, 3),
+        torch.ones(4, dtype=torch.float64),
+    ]
+    for loss_function in (_quadratic_loss, _tiny_quadratic_loss):
+        expected_steps = run_rule(seed_genome, neat_config.genome_config, initial_values, 12, loss_function)
+        rebuilt_steps = run_rule(rebuilt_genome, neat_config.genome_config, initial_values, 12, loss_function)
+        for step_index, (expected_values, rebuilt_values) in enumerate(zip(expected_steps, rebuilt_steps)):
+            for expected_value, rebuilt_value in zip(expected_values, rebuilt_values):
+                assert torch.allclose(expected_value, rebuilt_value, rtol=1e-9, atol=0.0), (seed_name, step_index)
 
 
 def test_round_trip_preserves_what_a_mutated_rule_computes(neat_config):
@@ -434,15 +470,20 @@ def test_each_output_pin_follows_the_node_that_produces_it(neat_config):
             assert len(pin_indices) == expected_pins[seed_name], seed_name
 
 
-def test_a_state_output_that_is_a_constant_other_than_zero_is_kept(neat_config):
+def test_a_state_output_that_is_read_and_is_a_constant_other_than_zero_is_kept(neat_config):
     from update_rule_vae_bridge import canonical_form, genome_to_graph_data, graph_to_genome
 
     config = neat_config
     sgd = build_seed_genomes(config.genome_config)["sgd"]
-    with_constant_state = copy.deepcopy(sgd)
+    reading_the_slot = copy.deepcopy(sgd)
+    connect(reading_the_slot, "state_1", "parameter_update", 0.5)
+    # The slot is read and its output is the constant zero: one more weight node, no node and no pin.
+    graph_reading_the_slot = genome_to_graph_data(reading_the_slot)
+    assert graph_reading_the_slot.node_types.numel() == genome_to_graph_data(sgd).node_types.numel() + 1
+    with_constant_state = copy.deepcopy(reading_the_slot)
     with_constant_state.nodes[OUTPUT_KEY_BY_NAME["next_state_1"]].bias = 2.0
     graph = genome_to_graph_data(with_constant_state)
-    assert graph.node_types.numel() == genome_to_graph_data(sgd).node_types.numel() + 2  # the node and its pin
+    assert graph.node_types.numel() == graph_reading_the_slot.node_types.numel() + 2  # the node and its pin
     rebuilt_genome, report = graph_to_genome(
         graph.node_types, graph.edge_index, graph.node_attributes, config.genome_config, genome_key=3
     )
