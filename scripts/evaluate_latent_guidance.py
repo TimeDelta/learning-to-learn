@@ -166,7 +166,13 @@ def fitness_dictionary(genome, score: RuleScore, standardization: FamilyStandard
     }
 
 
-def build_vae(latent_dimension: int, learning_rate: float, gdn_layers: int = 2, edge_decoder: str = "pairwise"):
+def build_vae(
+    latent_dimension: int,
+    learning_rate: float,
+    gdn_layers: int = 2,
+    edge_decoder: str = "pairwise",
+    feed_node_types: bool = True,
+):
     """Build the VAE with the layer sizes population.GuidedPopulation uses."""
     register_update_rule_vocabulary()
     attribute_names = sorted(set(WEIGHT_ATTRIBUTE_NAMES) | set(COMPUTING_ATTRIBUTE_NAMES))
@@ -191,6 +197,7 @@ def build_vae(latent_dimension: int, learning_rate: float, gdn_layers: int = 2, 
         max_attr_value_dim=4,
         gdn_layers=gdn_layers,
         edge_decoder=edge_decoder,
+        feed_node_types=feed_node_types,
     )
     fitness_predictor = FitnessPredictor(
         latent_dim=latent_dimension, hidden_dim=64, fitness_dim=len(OBJECTIVES), icnn_hidden_dims=(64, 32)
@@ -529,7 +536,9 @@ def run_memorization_check(args, config) -> Dict:
     with RuleEvaluator(problems, args.steps, args.workers) as evaluator:
         standardization = tune_seeds(config.genome_config, evaluator, args.selection_objective).standardization
         scores = evaluator.score_many(rules)
-        model, trainer = build_vae(args.latent_dimension, args.learning_rate, args.gdn_layers, args.edge_decoder)
+        model, trainer = build_vae(
+            args.latent_dimension, args.learning_rate, args.gdn_layers, args.edge_decoder, args.feed_node_types
+        )
         trainer.add_data(
             [genome_to_graph_data(genome) for genome in rules],
             [fitness_dictionary(genome, score, standardization) for genome, score in zip(rules, scores)],
@@ -613,7 +622,9 @@ def run_evaluation(args, config) -> Dict:
         train_values = [values[index] for index in train_indices]
         test_values = [values[index] for index in test_indices]
 
-        model, trainer = build_vae(args.latent_dimension, args.learning_rate, args.gdn_layers, args.edge_decoder)
+        model, trainer = build_vae(
+            args.latent_dimension, args.learning_rate, args.gdn_layers, args.edge_decoder, args.feed_node_types
+        )
         trainer.add_data(
             [genome_to_graph_data(genome) for genome in train_rules],
             [fitness_dictionary(genome, score, standardization) for genome, score in zip(train_rules, train_scores)],
@@ -811,6 +822,12 @@ def main(argv: Optional[Sequence[str]] = None) -> Dict:
         choices=EDGE_DECODERS,
         default="pairwise",
         help="How the decoder decides the edges into a new node (see GraphDecoder).",
+    )
+    parser.add_argument(
+        "--feed-node-types",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Give the decoder's node GRU the type of the node before and the latent (see GraphDecoder).",
     )
     parser.add_argument("--prune-latent-dimensions", action="store_true", help="Let the trainer remove dimensions.")
     parser.add_argument("--proposals", type=int, default=100)

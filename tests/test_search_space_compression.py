@@ -1200,20 +1200,35 @@ def test_unknown_edge_decoder_is_refused():
         GraphDecoder(num_node_types=3, latent_dim=8, shared_attr_vocab=vocab, edge_decoder="attention")
 
 
-def test_pairwise_edge_scores_follow_the_earlier_nodes():
-    """Each score belongs to one earlier node: reordering those nodes reorders the scores."""
+def test_pairwise_edge_scores_follow_the_earlier_nodes_and_their_distance():
     torch.manual_seed(0)
     decoder = _pairwise_decoder()
     earlier_nodes = [torch.randn(8) for _ in range(4)]
-    state_of_new_node = torch.randn(1, 8)
-    logits = decoder._pairwise_edge_logits(earlier_nodes, state_of_new_node)
-    reversed_logits = decoder._pairwise_edge_logits(earlier_nodes[::-1], state_of_new_node)
+    new_node = torch.randn(8)
+    logits = decoder._pairwise_edge_logits(earlier_nodes, new_node)
     assert logits.shape == (4,)
     assert len({round(value, 6) for value in logits.tolist()}) == 4
+    # another new node gives other scores
+    assert decoder._pairwise_edge_logits(earlier_nodes, torch.randn(8)).tolist() != pytest.approx(logits.tolist())
+    # the same earlier node at another distance gets another score
+    same_node_twice = decoder._pairwise_edge_logits([earlier_nodes[0], earlier_nodes[0]], new_node)
+    assert same_node_twice[0].item() != pytest.approx(same_node_twice[1].item(), abs=1e-6)
+    # without the distance each score belongs to one earlier node: reordering the nodes reorders the scores
+    with torch.no_grad():
+        decoder.edge_distance_embedding.weight.zero_()
+    logits = decoder._pairwise_edge_logits(earlier_nodes, new_node)
+    reversed_logits = decoder._pairwise_edge_logits(earlier_nodes[::-1], new_node)
     assert reversed_logits.tolist() == pytest.approx(logits.flip(0).tolist(), abs=1e-6)
-    # and on the new node: another state gives other scores
-    other_logits = decoder._pairwise_edge_logits(earlier_nodes, torch.randn(1, 8))
-    assert other_logits.tolist() != pytest.approx(logits.tolist(), abs=1e-6)
+
+
+def test_distances_beyond_the_last_bucket_share_one_embedding():
+    decoder = _pairwise_decoder()
+    bucket_count = decoder.edge_distance_embedding.num_embeddings
+    same_node = torch.ones(8)
+    logits = decoder._pairwise_edge_logits([same_node] * (bucket_count + 3), torch.zeros(8))
+    # the four nodes farthest from the new one are in the last bucket
+    assert logits[:4].tolist() == pytest.approx([logits[0].item()] * 4, abs=1e-6)
+    assert logits[4].item() != pytest.approx(logits[3].item(), abs=1e-6)
 
 
 def test_pairwise_edge_decoder_supervises_every_pair_of_nodes():
@@ -1327,3 +1342,116 @@ def test_edge_loss_of_the_pairwise_decoder_trains_the_scorer_and_not_the_edge_gr
     assert decoder.node_rnn.weight_hh.grad.abs().sum().item() > 0  # the scores read the node states
     assert decoder.edge_rnn.weight_hh.grad is None
     assert decoder.edge_head.weight.grad is None
+
+
+def _decoder_that_feeds_node_types(**decoder_arguments):
+    vocab = SharedAttributeVocab([], embedding_dim=4)
+    settings = dict(num_node_types=3, latent_dim=8, shared_attr_vocab=vocab, hidden_dim=8, min_pin_nodes=0)
+    settings.update(decoder_arguments)
+    return GraphDecoder(edge_decoder="pairwise", feed_node_types=True, **settings)
+
+
+def _teacher_arguments(decoder, node_types):
+    node_count = len(node_types)
+    return dict(
+        teacher_adj_targets=[torch.zeros(node_count, node_count)],
+        teacher_attr_targets=[[[decoder.attr_eos_index] for _ in range(node_count)]],
+        teacher_node_types=[torch.tensor(node_types, dtype=torch.long)],
+    )
+
+
+def test_node_gru_without_type_feedback_reads_no_input():
+    decoder = _pairwise_decoder()
+    assert decoder.node_rnn.input_size == 0
+    assert not hasattr(decoder, "emitted_type_embedding")
+    assert decoder._node_rnn_input(0, torch.zeros(1, 8)).shape == (1, 0)
+
+
+def test_node_gru_with_type_feedback_reads_the_type_before_and_the_latent():
+    decoder = _decoder_that_feeds_node_types()
+    assert decoder.node_rnn.input_size == 16
+    assert decoder.emitted_type_embedding.num_embeddings == 4  # three types and "no node yet"
+    latent_state = torch.arange(8.0).reshape(1, 8)
+    node_input = decoder._node_rnn_input(2, latent_state)
+    assert node_input[0, :8].tolist() == decoder.emitted_type_embedding.weight[2].tolist()
+    assert node_input[0, 8:].tolist() == latent_state[0].tolist()
+
+
+def test_teacher_types_reach_the_next_type_decision():
+    """Under teacher forcing the type of node 1 depends on the teacher's type for node 0."""
+    torch.manual_seed(0)
+    decoder = _decoder_that_feeds_node_types()
+    decoder.train()
+    latent = torch.randn(1, decoder.latent_dim)
+    losses = {}
+    for first_type in (0, 2):
+        _, decoder_aux = decoder(latent, **_teacher_arguments(decoder, [first_type, 1, 1]))
+        losses[first_type] = decoder_aux
+    # the loss of node 0 differs because its target differs; compare a decoder that does not feed types back
+    without_feedback = _pairwise_decoder()
+    without_feedback.train()
+    type_logits = {}
+    for name, candidate in (("with", decoder), ("without", without_feedback)):
+        type_logits[name] = []
+        for first_type in (0, 2):
+            recorded = []
+            hook = candidate.type_head.register_forward_hook(lambda module, inputs, output: recorded.append(output))
+            candidate(latent, **_teacher_arguments(candidate, [first_type, 1, 1]))
+            hook.remove()
+            type_logits[name].append(recorded[1].detach().reshape(-1))  # the logits of node 1
+    assert not torch.allclose(type_logits["with"][0], type_logits["with"][1])
+    assert torch.allclose(type_logits["without"][0], type_logits["without"][1])
+
+
+def test_type_feedback_adds_the_type_to_the_node_embedding():
+    torch.manual_seed(0)
+    decoder = _decoder_that_feeds_node_types()
+    decoder.train()
+    latent = torch.randn(1, decoder.latent_dim)
+    edge_inputs = {}
+    for second_type in (0, 2):
+        recorded = []
+        hook = decoder.edge_scorer.register_forward_hook(lambda module, inputs, output: recorded.append(inputs[0]))
+        decoder(latent, **_teacher_arguments(decoder, [1, second_type]))
+        hook.remove()
+        edge_inputs[second_type] = recorded[0].detach()  # the edge decision of node 1: [node 0, node 1, distance]
+    difference = edge_inputs[2][0, 8:16] - edge_inputs[0][0, 8:16]
+    expected = decoder.emitted_type_embedding.weight[2] - decoder.emitted_type_embedding.weight[0]
+    assert difference.tolist() == pytest.approx(expected.tolist(), abs=1e-5)
+    assert edge_inputs[2][0, :8].tolist() == pytest.approx(edge_inputs[0][0, :8].tolist(), abs=1e-6)  # node 0
+
+
+def test_decoder_with_type_feedback_decodes_without_a_teacher():
+    torch.manual_seed(0)
+    decoder = _decoder_that_feeds_node_types()
+    decoder.eval()
+    with torch.no_grad():
+        decoder.stop_head.weight.zero_()
+        decoder.stop_head.bias.fill_(-20.0)  # never stops by itself
+    latent = torch.randn(1, decoder.latent_dim)
+    first = decoder(latent, sample=False, max_nodes=7)[0]
+    second = decoder(latent, sample=False, max_nodes=7)[0]
+    assert first["node_types"].numel() == 7
+    assert first["node_types"].tolist() == second["node_types"].tolist()
+    assert first["edge_index"].tolist() == second["edge_index"].tolist()
+    with torch.no_grad():
+        decoder.type_head.weight.zero_()
+        decoder.type_head.bias.zero_()  # every type is equally probable
+    sampled_type_sequences = {
+        tuple(decoder(latent, sample=True, max_nodes=7)[0]["node_types"].tolist()) for _ in range(20)
+    }
+    assert len(sampled_type_sequences) > 1
+    assert decoder(latent, sample=False, max_nodes=7)[0]["node_types"].tolist() == [0] * 7
+
+
+def test_type_feedback_trains_the_type_embedding():
+    torch.manual_seed(0)
+    decoder = _decoder_that_feeds_node_types()
+    decoder.train()
+    _, decoder_aux = decoder(torch.randn(1, decoder.latent_dim), **_teacher_arguments(decoder, [0, 1, 2]))
+    (decoder_aux["node_type_loss"] + decoder_aux["edge_loss"]).backward()
+    gradient = decoder.emitted_type_embedding.weight.grad
+    # "no node yet" and the types of nodes 0 and 1 were read by the node GRU before a later type decision
+    assert gradient[3].abs().sum().item() > 0
+    assert gradient[0].abs().sum().item() > 0
+    assert gradient[1].abs().sum().item() > 0

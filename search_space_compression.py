@@ -1030,6 +1030,9 @@ class GraphDeconvNet(MessagePassing):
 
 
 EDGE_DECODERS = ("recurrent", "pairwise")
+# The pairwise edge decoder reads the distance between two nodes as an embedding; larger distances share one.
+EDGE_DISTANCE_BUCKETS = 32
+EDGE_DISTANCE_DIM = 16
 
 
 class GraphDecoder(nn.Module):
@@ -1054,34 +1057,50 @@ class GraphDecoder(nn.Module):
         required_output_slots: Sequence[int] | None = None,
         max_attr_value_dim: int = 64,
         edge_decoder: str = "recurrent",
+        feed_node_types: bool = False,
     ):
         """
         edge_decoder: how the edges into a new node are decided.
             "recurrent": one GRU step per earlier node (GraphRNN style). The GRU reads nothing but its own
                 previous edge probability, so it must count positions to place an edge, and a graph of N
                 nodes costs N * (N - 1) / 2 sequential steps.
-            "pairwise": one score per earlier node from that node's embedding and the state of the new node,
-                all earlier nodes at once.
+            "pairwise": one score per earlier node from the embeddings of that node and of the new node and
+                from the distance between them, all earlier nodes at once.
+        feed_node_types: False leaves the node GRU without input, so its state must carry from the latent
+            alone which node comes next. True gives it the type of the node before (the teacher's type under
+            teacher forcing, else the type the decoder chose) and the latent at every step, and adds the type
+            of a node to its embedding, which the edge and attribute decoders read. With True and ``sample``
+            the type of a node is drawn from its distribution.
         """
         super().__init__()
         if edge_decoder not in EDGE_DECODERS:
             raise ValueError(f"edge_decoder must be one of {EDGE_DECODERS}, got {edge_decoder!r}")
         self.edge_decoder = edge_decoder
+        self.feed_node_types = bool(feed_node_types)
         self.shared_attr_vocab = shared_attr_vocab
         self.latent_dim = latent_dim
         # — map latent → initial Node‐RNN state
         self.node_hidden_state_init = nn.Linear(latent_dim, hidden_dim)
 
-        # — Node‐RNN (no input, only hidden evolves)
-        self.node_rnn = nn.GRUCell(input_size=0, hidden_size=hidden_dim)
+        if self.feed_node_types:
+            # Node-RNN that reads [type of the node before, projected latent]; the last row of the embedding
+            # stands for "no node yet".
+            self.emitted_type_embedding = nn.Embedding(num_node_types + 1, hidden_dim)
+            self.node_rnn = nn.GRUCell(input_size=2 * hidden_dim, hidden_size=hidden_dim)
+        else:
+            # — Node‐RNN (no input, only hidden evolves)
+            self.node_rnn = nn.GRUCell(input_size=0, hidden_size=hidden_dim)
         self.stop_head = nn.Linear(hidden_dim, 1)
         self.node_head = nn.Linear(hidden_dim, hidden_dim)
         self.type_head = nn.Linear(hidden_dim, num_node_types)
         self.edge_rnn = nn.GRUCell(input_size=1, hidden_size=hidden_dim)
         self.edge_head = nn.Linear(hidden_dim, 1)
         if self.edge_decoder == "pairwise":
-            # reads [embedding of the earlier node, state of the new node]
-            self.edge_scorer = nn.Sequential(nn.Linear(2 * hidden_dim, hidden_dim), nn.ReLU(), nn.Linear(hidden_dim, 1))
+            # reads [embedding of the earlier node, embedding of the new node, embedding of their distance]
+            self.edge_distance_embedding = nn.Embedding(EDGE_DISTANCE_BUCKETS, EDGE_DISTANCE_DIM)
+            self.edge_scorer = nn.Sequential(
+                nn.Linear(2 * hidden_dim + EDGE_DISTANCE_DIM, hidden_dim), nn.ReLU(), nn.Linear(hidden_dim, 1)
+            )
 
         self.attr_type_rnn = nn.GRU(input_size=1, hidden_size=hidden_dim)
         self.attr_type_head = nn.Linear(hidden_dim, 1)
@@ -1236,11 +1255,34 @@ class GraphDecoder(nn.Module):
         lower_bound = self.edge_stop_decay_min if self.edge_stop_decay_min > 0 else 0.0
         return float(min(1.0, max(lower_bound, edge_probability * scale)))
 
-    def _pairwise_edge_logits(self, earlier_node_embeddings: List[torch.Tensor], hidden_node: torch.Tensor):
-        """One logit per earlier node for an edge from that node to the node whose state is ``hidden_node``."""
+    def _node_rnn_input(self, previous_node_type: int, latent_state: torch.Tensor) -> torch.Tensor:
+        """What the node GRU reads before it emits a node: nothing, or the type of the node before and the latent."""
+        if not self.feed_node_types:
+            return torch.zeros(latent_state.shape[0], 0, device=latent_state.device)
+        previous_type_embedding = self.emitted_type_embedding.weight[previous_node_type].unsqueeze(0)
+        return torch.cat([previous_type_embedding, latent_state], dim=-1)
+
+    def _choose_node_type(self, node_type_logits: torch.Tensor, sample: bool) -> int:
+        """The type the decoder gives a node: the most probable one, or a draw when types are fed back and sampled."""
+        if self.feed_node_types and sample:
+            type_probabilities = torch.nan_to_num(F.softmax(node_type_logits.detach().reshape(-1), dim=-1), nan=0.0)
+            if float(type_probabilities.sum()) > 0.0:
+                return int(torch.multinomial(type_probabilities, 1).item())
+        return int(node_type_logits.argmax(dim=-1).item())
+
+    def _pairwise_edge_logits(self, earlier_node_embeddings: List[torch.Tensor], new_node_embedding: torch.Tensor):
+        """One logit per earlier node for an edge from that node to the new node."""
         source_embeddings = torch.stack(earlier_node_embeddings, dim=0)
-        target_state = hidden_node.reshape(1, -1).expand(source_embeddings.size(0), -1)
-        return self.edge_scorer(torch.cat([source_embeddings, target_state], dim=-1)).reshape(-1)
+        source_count = source_embeddings.size(0)
+        target_embeddings = new_node_embedding.reshape(1, -1).expand(source_count, -1)
+        # the first earlier node is source_count nodes away from the new one, the last is its neighbour
+        distance_buckets = torch.arange(source_count - 1, -1, -1, device=source_embeddings.device).clamp(
+            max=self.edge_distance_embedding.num_embeddings - 1
+        )
+        scorer_input = torch.cat(
+            [source_embeddings, target_embeddings, self.edge_distance_embedding(distance_buckets)], dim=-1
+        )
+        return self.edge_scorer(scorer_input).reshape(-1)
 
     def _choose_pairwise_edges(
         self,
@@ -1635,6 +1677,8 @@ class GraphDecoder(nn.Module):
                         latent_norm = float("nan")
                     logger.debug("Decoder graph %d start | latent_norm=%.4f", l, latent_norm)
                     hidden_node = F.relu(self.node_hidden_state_init(latent[l])).unsqueeze(0)  # (hidden_dim,)
+                    latent_state = hidden_node
+                    previous_node_type = self.type_head.out_features  # "no node yet"
                     node_embeddings = []
                     edges = []
                     node_types = []
@@ -1706,7 +1750,7 @@ class GraphDecoder(nn.Module):
                                     decode_stats["node_loop_exit"] = decode_stats["node_loop_exit"] or "max_nodes_pre"
                                 break
                             hidden_node = self.node_rnn(
-                                torch.zeros(hidden_node.shape[0], 0, device=device), hidden_node
+                                self._node_rnn_input(previous_node_type, latent_state), hidden_node
                             )
 
                             stop_logit = self.stop_head(hidden_node)
@@ -1756,10 +1800,12 @@ class GraphDecoder(nn.Module):
                                 break
                             new_node = self.node_head(hidden_node).squeeze(0)
                             node_index = t
-                            node_embeddings.append(new_node)
                             node_type_logits = self.type_head(new_node).view(1, -1)
-                            node_type_pred = int(node_type_logits.argmax(dim=-1).item())
+                            node_type_pred = self._choose_node_type(
+                                node_type_logits, sample and not teacher_force_nodes
+                            )
                             node_types.append(node_type_pred)
+                            emitted_node_type = node_type_pred
                             if graph_node_type_targets is not None:
                                 teacher_type_idx = self._node_type_index_for(graph_node_type_targets, node_index)
                                 if teacher_type_idx is not None and 0 <= teacher_type_idx < node_type_logits.size(-1):
@@ -1771,6 +1817,13 @@ class GraphDecoder(nn.Module):
                                     teacher_forced_counts["node_type_correct"] += int(
                                         node_type_pred == teacher_type_idx
                                     )
+                                    if teacher_force_nodes:
+                                        emitted_node_type = teacher_type_idx
+                            if self.feed_node_types:
+                                # the edges and attributes of this node and the next node read its type
+                                new_node = new_node + self.emitted_type_embedding.weight[emitted_node_type]
+                                previous_node_type = emitted_node_type
+                            node_embeddings.append(new_node)
 
                             node_index = t
                             forced_role = None
@@ -1789,7 +1842,7 @@ class GraphDecoder(nn.Module):
                             node_edge_budget = 0
                             total_edge_budget = len(edges)
                             if self.edge_decoder == "pairwise" and node_index > 0:
-                                edge_logits = self._pairwise_edge_logits(node_embeddings[:node_index], hidden_node)
+                                edge_logits = self._pairwise_edge_logits(node_embeddings[:node_index], new_node)
                                 if (
                                     teacher_force_nodes
                                     and graph_adj_target is not None
@@ -1891,7 +1944,7 @@ class GraphDecoder(nn.Module):
                             minimum_required_nodes,
                         )
                         node_loop_iters += 1
-                        hidden_node = self.node_rnn(torch.zeros(hidden_node.shape[0], 0, device=device), hidden_node)
+                        hidden_node = self.node_rnn(self._node_rnn_input(previous_node_type, latent_state), hidden_node)
                         stop_logit = self.stop_head(hidden_node)
                         stop_prob = torch.sigmoid(stop_logit)
                         stop_prob = torch.nan_to_num(stop_prob, nan=1.0).clamp(0.0, 1.0)
@@ -1899,8 +1952,11 @@ class GraphDecoder(nn.Module):
                         if DEBUG_DECODER and decode_stats is not None:
                             decode_stats["node_stop_samples"].append(float(continue_prob.item()))
                         new_node = self.node_head(hidden_node).squeeze(0)
+                        node_type_pred = self._choose_node_type(self.type_head(new_node).view(1, -1), sample)
+                        if self.feed_node_types:
+                            new_node = new_node + self.emitted_type_embedding.weight[node_type_pred]
+                            previous_node_type = node_type_pred
                         node_embeddings.append(new_node)
-                        node_type_pred = int(self.type_head(new_node).argmax(dim=-1).item())
                         node_types.append(node_type_pred)
                         node_index = len(node_embeddings) - 1
                         forced_role = None
@@ -1920,7 +1976,7 @@ class GraphDecoder(nn.Module):
                         total_edge_budget = len(edges)
                         if self.edge_decoder == "pairwise" and node_index > 0:
                             chosen_sources, edge_cap_was_hit = self._choose_pairwise_edges(
-                                self._pairwise_edge_logits(node_embeddings[:node_index], hidden_node),
+                                self._pairwise_edge_logits(node_embeddings[:node_index], new_node),
                                 edges_in_graph=total_edge_budget,
                                 max_edges_per_graph=max_edges_per_graph,
                                 use_thresholds_without_decay=False,
