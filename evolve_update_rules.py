@@ -2406,27 +2406,24 @@ def _selected_rule_record(name: str, genome, method: str, seed_rule: Optional[st
     return record
 
 
-def run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> Dict:
-    """Run the protocol of the module docstring with resolved arguments and return the summary."""
-    run_start = time.perf_counter()
-    elapsed_seconds_by_stage: Dict[str, float] = {}
-    selection_field = SCORE_FIELD_BY_SELECTION_OBJECTIVE[args.selection_objective]
+@dataclass
+class MetaTrainingSearches:
+    """What the tuning and the searches on the meta-training problems hand on (``_search_on_meta_training``)."""
 
-    problem_sets = draw_problem_sets(
-        args.training_families,
-        args.held_out_families,
-        args.meta_training_problems,
-        args.selection_problems,
-        args.held_out_problems,
-        args.retuning_problems,
-        args.task_seed,
-    )
-    all_problems = [problem for problem_set in problem_sets.values() for problem in problem_set.problems]
-    check_horizons(parser, args, all_problems)
-    prepare_output_directory(args.output_dir)
+    seed_tuning: SeedTuning
+    random_search: RandomSearchResult
+    # rule name of each evolution that ran -> its record in summary.json["evolutions"]
+    evolution_records: Dict[str, Dict]
+    # rule name -> the candidates that its method hands over to selection, best first
+    candidates_by_rule_name: Dict[str, List]
+    # rule name -> (method, seed rule or None)
+    method_by_rule_name: Dict[str, Tuple[str, Optional[str]]]
 
-    # The plan of the run, before any rule is scored.
-    source_files = loaded_source_files()
+
+def _write_protocol(
+    args: argparse.Namespace, problem_sets: Dict[str, ProblemSet], all_problems: List, source_files: List[str]
+) -> Dict:
+    """Write protocol.json, the plan of the run, before any rule is scored; return its contents."""
     protocol = {
         "arguments": protocol_arguments(args),
         "task_seed": args.task_seed,
@@ -2449,9 +2446,14 @@ def run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> Dict:
     write_json(os.path.join(args.output_dir, PROTOCOL_FILE_NAME), protocol)
     if not protocol["primary_analysis"]["candidate_is_run"]:
         logger.warning("%s", protocol["primary_analysis"]["reason_without_candidate"])
-    _seed_everything(args.search_seed)
+    return protocol
 
-    # Tuning and search on the meta-training problems.
+
+def _search_on_meta_training(
+    args: argparse.Namespace, problem_sets: Dict[str, ProblemSet], elapsed_seconds_by_stage: Dict[str, float]
+) -> MetaTrainingSearches:
+    """Steps 2 and 3 of the module docstring: tune the seed rules, then run the random search and the
+    evolutions, all on one evaluator of the meta-training problems."""
     tuning_config = load_neat_config(args.config_file, args.population_size)
     candidates_by_rule_name: Dict[str, List] = {}
     method_by_rule_name: Dict[str, Tuple[str, Optional[str]]] = {}
@@ -2472,8 +2474,6 @@ def run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> Dict:
             seed_tuning.rules_run,
             elapsed_seconds_by_stage["seed_rule_tuning"],
         )
-        standardization = seed_tuning.standardization
-        seed_signatures = {structure_signature(seed) for seed in seed_tuning.tuned_seeds.values()}
         for name, seed_candidates in seed_tuning.candidates.items():
             candidates_by_rule_name[name] = seed_candidates
             method_by_rule_name[name] = ("learning_rate_grid", name)
@@ -2509,7 +2509,7 @@ def run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> Dict:
                 meta_training_evaluator,
                 args.rules_per_search,
                 args.selection_objective,
-                standardization,
+                seed_tuning.standardization,
                 candidate_count=args.selection_candidates,
             )
             elapsed_seconds_by_stage[f"evolution_{rule_name}"] = time.perf_counter() - stage_start_time
@@ -2537,22 +2537,40 @@ def run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> Dict:
                 continue
             candidates_by_rule_name[rule_name] = [genome for genome, _ in evolution.candidates]
             method_by_rule_name[rule_name] = ("evolution", None)
+    return MetaTrainingSearches(
+        seed_tuning=seed_tuning,
+        random_search=random_search,
+        evolution_records=evolution_records,
+        candidates_by_rule_name=candidates_by_rule_name,
+        method_by_rule_name=method_by_rule_name,
+    )
 
-    # Selection: the same procedure for every method.
+
+def _select_rules(
+    args: argparse.Namespace,
+    problem_sets: Dict[str, ProblemSet],
+    searches: MetaTrainingSearches,
+    elapsed_seconds_by_stage: Dict[str, float],
+) -> Tuple[Dict[str, object], Dict]:
+    """Step 4 of the module docstring: select one rule per method by the same procedure for every method,
+    check the selected rules at the long horizon, and write selection.json and rules.pkl. Return the rules and
+    the contents of selection.json; the records of the evolutions get the description of their rule."""
     stage_start_time = time.perf_counter()
+    seed_tuning = searches.seed_tuning
+    seed_signatures = {structure_signature(seed) for seed in seed_tuning.tuned_seeds.values()}
     selection_problem_set = "selection" if problem_sets["selection"].problems else "meta_training"
     selection_problems = problem_sets[selection_problem_set].problems
     rules: Dict[str, object] = {}
     method_records: Dict[str, Dict] = {}
     with RuleEvaluator(selection_problems, args.steps, args.workers) as selection_evaluator:
-        for rule_name, rule_candidates in candidates_by_rule_name.items():
+        for rule_name, rule_candidates in searches.candidates_by_rule_name.items():
             rules[rule_name], selection_record = select_on_problems(
-                rule_candidates, selection_evaluator, args.selection_objective, standardization
+                rule_candidates, selection_evaluator, args.selection_objective, seed_tuning.standardization
             )
-            method, seed_rule = method_by_rule_name[rule_name]
+            method, seed_rule = searches.method_by_rule_name[rule_name]
             method_records[rule_name] = {
                 **_selected_rule_record(rule_name, rules[rule_name], method, seed_rule, seed_signatures, seed_tuning),
-                "search_mode": evolution_records.get(rule_name, {}).get("search_mode"),
+                "search_mode": searches.evolution_records.get(rule_name, {}).get("search_mode"),
                 **selection_record,
             }
     best_tuned_seed = resolve_best_tuned_seed(method_records)
@@ -2573,8 +2591,8 @@ def run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> Dict:
     selection = {
         "selection_problem_set": selection_problem_set,
         "selection_objective": args.selection_objective,
-        "score_field": selection_field,
-        "fixed_weighting": {"center": standardization.center, "scale": standardization.scale},
+        "score_field": SCORE_FIELD_BY_SELECTION_OBJECTIVE[args.selection_objective],
+        "fixed_weighting": {"center": seed_tuning.standardization.center, "scale": seed_tuning.standardization.scale},
         "methods": method_records,
         "best_tuned_seed": best_tuned_seed,
         "primary_candidate": {
@@ -2589,22 +2607,32 @@ def run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> Dict:
     write_json(os.path.join(args.output_dir, SELECTION_FILE_NAME), selection)
     with open(os.path.join(args.output_dir, RULES_FILE_NAME), "wb") as handle:
         pickle.dump(rules, handle)
-    for rule_name, evolution_record in evolution_records.items():
+    for rule_name, evolution_record in searches.evolution_records.items():
         if rule_name in rules:
             evolution_record["rule"] = method_records[rule_name]["rule"]
             evolution_record["rule_is_structurally_new"] = method_records[rule_name]["is_structurally_new"]
             evolution_record["rule_complexity"] = method_records[rule_name]["complexity"]
+    return rules, selection
 
-    # Held-out problems: nothing above this line has seen them.
-    candidate_names = [name for name in RULE_NAME_BY_SEARCH_MODE.values() if name in rules]
-    tuned_seed_names = [name for name in tuned_seed_rule_names() if name in rules]
-    stage_start_time = time.perf_counter()
+
+def _compare_selected_rules(
+    args: argparse.Namespace,
+    problem_sets: Dict[str, ProblemSet],
+    rules: Dict[str, object],
+    selection: Dict,
+    candidate_names: List[str],
+    tuned_seed_names: List[str],
+) -> Dict[str, Dict]:
+    """The first comparison of step 5 of the module docstring: every selected rule as it is, on all held-out
+    problems at both horizons, with the rules marked that failed a check before held-out scoring."""
+    selection_problem_set = selection["selection_problem_set"]
+    long_horizon_check = selection["long_horizon_check"]
     comparison = _comparisons_at_both_horizons(
         args, rules, problem_sets["held_out"].problems, candidate_names, tuned_seed_names, args.training_families
     )
     mark_rules_not_valid_before_held_out_scoring(
         comparison[f"held_out_{args.steps}_steps"],
-        [name for name, record in method_records.items() if record["no_candidate_valid"]],
+        [name for name, record in selection["methods"].items() if record["no_candidate_valid"]],
         f"selection at {args.steps} steps on the {selection_problem_set} problems",
     )
     if long_horizon_check is not None:
@@ -2613,10 +2641,20 @@ def run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> Dict:
             long_horizon_check["rules_not_valid"],
             f"check at {args.long_horizon_steps} steps on the {selection_problem_set} problems",
         )
-    elapsed_seconds_by_stage["held_out_comparison"] = time.perf_counter() - stage_start_time
+    return comparison
 
-    # Held-out families a second time, with an update scale retuned for every rule on that family.
-    stage_start_time = time.perf_counter()
+
+def _compare_with_retuned_update_scales(
+    args: argparse.Namespace,
+    problem_sets: Dict[str, ProblemSet],
+    rules: Dict[str, object],
+    candidate_names: List[str],
+    tuned_seed_names: List[str],
+) -> Tuple[Dict[str, Dict], Dict[str, Dict]]:
+    """The second comparison of step 5 of the module docstring: for every held-out family, retune the update
+    scale of every rule on the retuning problems of the family, check the retuned rules at the long horizon and
+    compare them on the held-out problems of the family. Return ``update_scale_retuning`` and
+    ``comparison_update_scale_retuned``."""
     comparison_update_scale_retuned: Dict[str, Dict] = {}
     update_scale_retuning: Dict[str, Dict] = {}
     for family in args.held_out_families:
@@ -2659,6 +2697,86 @@ def run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> Dict:
                 retuned_long_horizon_check["rules_not_valid"],
                 f"check at {args.long_horizon_steps} steps on the retuning problems of {family}",
             )
+    return update_scale_retuning, comparison_update_scale_retuned
+
+
+def _print_run_results(args: argparse.Namespace, summary: Dict, candidate_names: List[str]) -> None:
+    """Print the selected evolved rules, the selection failures, the comparisons and the primary analysis."""
+    selection = summary["selection"]
+    selection_problem_set = selection["selection_problem_set"]
+    long_horizon_check = selection["long_horizon_check"]
+    for rule_name, evolution_record in summary["evolutions"].items():
+        print(
+            f"\n{rule_name} ({evolution_record['search_mode']}; {evolution_record['rules_run']} of"
+            f" {evolution_record['rule_budget']} rules run in {evolution_record['generation_count']} generations;"
+            f" structurally new: {evolution_record.get('rule_is_structurally_new', 'no rule')}):"
+        )
+        print(evolution_record.get("rule", "no valid rule was found"))
+    print(
+        f"\nbest tuned seed rule on the {selection_problem_set} problems: {selection['best_tuned_seed']['rule']}"
+        f" (one of {len(selection['best_tuned_seed']['rules_considered'])} tuned seed rules)"
+    )
+    failed_selections = [name for name, record in selection["methods"].items() if record["no_candidate_valid"]]
+    if failed_selections:
+        print(f"no candidate valid on the {selection_problem_set} problems: {', '.join(failed_selections)}")
+    if long_horizon_check is not None and long_horizon_check["rules_not_valid"]:
+        print(
+            f"not valid at {args.long_horizon_steps} steps on the {selection_problem_set} problems:"
+            f" {', '.join(long_horizon_check['rules_not_valid'])}"
+        )
+    for horizon_name, horizon_comparison in summary["comparison"].items():
+        _print_comparison(horizon_name, horizon_comparison, args.selection_objective, candidate_names)
+    for family, family_comparison in summary["comparison_update_scale_retuned"].items():
+        rules_at_grid_edge = summary["update_scale_retuning"][family]["rules_with_best_factor_at_grid_edge"]
+        if rules_at_grid_edge:
+            print(
+                f"\nupdate scale on {family} still at the end of the extended grid for: {', '.join(rules_at_grid_edge)}"
+            )
+        for horizon_name, horizon_comparison in family_comparison.items():
+            _print_comparison(
+                f"{horizon_name}, update scale retuned on {family}",
+                horizon_comparison,
+                args.selection_objective,
+                candidate_names,
+            )
+    _print_primary_analysis(summary["primary_analysis"])
+    print(f"\ntotal {summary['seconds']['total']:.0f}s; results in {args.output_dir}")
+
+
+def run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> Dict:
+    """Run the protocol of the module docstring with resolved arguments and return the summary."""
+    run_start = time.perf_counter()
+    elapsed_seconds_by_stage: Dict[str, float] = {}
+
+    problem_sets = draw_problem_sets(
+        args.training_families,
+        args.held_out_families,
+        args.meta_training_problems,
+        args.selection_problems,
+        args.held_out_problems,
+        args.retuning_problems,
+        args.task_seed,
+    )
+    all_problems = [problem for problem_set in problem_sets.values() for problem in problem_set.problems]
+    check_horizons(parser, args, all_problems)
+    prepare_output_directory(args.output_dir)
+    source_files = loaded_source_files()
+    protocol = _write_protocol(args, problem_sets, all_problems, source_files)
+    _seed_everything(args.search_seed)
+
+    searches = _search_on_meta_training(args, problem_sets, elapsed_seconds_by_stage)
+    rules, selection = _select_rules(args, problem_sets, searches, elapsed_seconds_by_stage)
+
+    # Held-out problems: nothing above this line has seen them.
+    candidate_names = [name for name in RULE_NAME_BY_SEARCH_MODE.values() if name in rules]
+    tuned_seed_names = [name for name in tuned_seed_rule_names() if name in rules]
+    stage_start_time = time.perf_counter()
+    comparison = _compare_selected_rules(args, problem_sets, rules, selection, candidate_names, tuned_seed_names)
+    elapsed_seconds_by_stage["held_out_comparison"] = time.perf_counter() - stage_start_time
+    stage_start_time = time.perf_counter()
+    update_scale_retuning, comparison_update_scale_retuned = _compare_with_retuned_update_scales(
+        args, problem_sets, rules, candidate_names, tuned_seed_names
+    )
     elapsed_seconds_by_stage["retuned_comparison"] = time.perf_counter() - stage_start_time
 
     all_comparisons = list(comparison.values()) + [
@@ -2670,8 +2788,8 @@ def run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> Dict:
     primary_analysis = primary_analysis_result(
         protocol["primary_analysis"],
         comparison.get(protocol["primary_analysis"]["comparison"]),
-        best_tuned_seed["rule"],
-        method_records,
+        selection["best_tuned_seed"]["rule"],
+        selection["methods"],
     )
     code_at_end = code_state(args.config_file, source_files)
     differences = code_differences(protocol["code"], code_at_end)
@@ -2688,14 +2806,15 @@ def run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> Dict:
     }
     with gzip.open(os.path.join(args.output_dir, PER_PROBLEM_FILE_NAME), "wt") as handle:
         json.dump(json_ready(per_problem), handle, separators=(",", ":"), allow_nan=False)
+    random_search = searches.random_search
     summary = {
         "protocol": protocol,
         "selection": selection,
         "code_at_end": code_at_end,
         "code_changed_during_run": bool(differences),
         "code_differences": differences,
-        "seed_rule_tuning": seed_tuning.tuning_record_by_seed_rule,
-        "seed_rule_tuning_rules_run": seed_tuning.rules_run,
+        "seed_rule_tuning": searches.seed_tuning.tuning_record_by_seed_rule,
+        "seed_rule_tuning_rules_run": searches.seed_tuning.rules_run,
         "random_search": {
             "rule_budget": random_search.budget,
             "rules_run": random_search.rules_run,
@@ -2703,7 +2822,7 @@ def run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> Dict:
             "seconds": elapsed_seconds_by_stage["random_search"],
             "by_seed_rule": random_search.record_by_seed_rule,
         },
-        "evolutions": evolution_records,
+        "evolutions": searches.evolution_records,
         "comparison": comparison,
         "update_scale_retuning": update_scale_retuning,
         "comparison_update_scale_retuned": comparison_update_scale_retuned,
@@ -2715,43 +2834,7 @@ def run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> Dict:
     # number of rules, families and score fields, not by the problem counts. The per-problem values behind the
     # tests are in PER_PROBLEM_FILE_NAME.
     write_json(os.path.join(args.output_dir, SUMMARY_FILE_NAME), summary)
-
-    for rule_name, evolution_record in evolution_records.items():
-        print(
-            f"\n{rule_name} ({evolution_record['search_mode']}; {evolution_record['rules_run']} of"
-            f" {evolution_record['rule_budget']} rules run in {evolution_record['generation_count']} generations;"
-            f" structurally new: {evolution_record.get('rule_is_structurally_new', 'no rule')}):"
-        )
-        print(evolution_record.get("rule", "no valid rule was found"))
-    print(
-        f"\nbest tuned seed rule on the {selection_problem_set} problems: {best_tuned_seed['rule']}"
-        f" (one of {len(best_tuned_seed['rules_considered'])} tuned seed rules)"
-    )
-    failed_selections = [name for name, record in method_records.items() if record["no_candidate_valid"]]
-    if failed_selections:
-        print(f"no candidate valid on the {selection_problem_set} problems: {', '.join(failed_selections)}")
-    if long_horizon_check is not None and long_horizon_check["rules_not_valid"]:
-        print(
-            f"not valid at {args.long_horizon_steps} steps on the {selection_problem_set} problems:"
-            f" {', '.join(long_horizon_check['rules_not_valid'])}"
-        )
-    for horizon_name, horizon_comparison in comparison.items():
-        _print_comparison(horizon_name, horizon_comparison, args.selection_objective, candidate_names)
-    for family, family_comparison in comparison_update_scale_retuned.items():
-        if update_scale_retuning[family]["rules_with_best_factor_at_grid_edge"]:
-            print(
-                f"\nupdate scale on {family} still at the end of the extended grid for:"
-                f" {', '.join(update_scale_retuning[family]['rules_with_best_factor_at_grid_edge'])}"
-            )
-        for horizon_name, horizon_comparison in family_comparison.items():
-            _print_comparison(
-                f"{horizon_name}, update scale retuned on {family}",
-                horizon_comparison,
-                args.selection_objective,
-                candidate_names,
-            )
-    _print_primary_analysis(primary_analysis)
-    print(f"\ntotal {elapsed_seconds_by_stage['total']:.0f}s; results in {args.output_dir}")
+    _print_run_results(args, summary, candidate_names)
     return summary
 
 
