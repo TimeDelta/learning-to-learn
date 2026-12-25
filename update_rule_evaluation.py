@@ -342,17 +342,6 @@ class FamilyStandardization:
             )
         )
 
-    def standardized_per_problem_values(
-        self, score: RuleScore, problems: Sequence[EvaluationProblem], field_name: str
-    ) -> List[float]:
-        """Per-problem values divided by the scale of their family, so that differences between two rules
-        are comparable across families; NaN for a problem whose family this object does not cover."""
-        per_problem_values = getattr(score, f"per_problem_{field_name}")
-        return [
-            value / self.scale[problem.family][field_name] if problem.family in self.scale else float("nan")
-            for value, problem in zip(per_problem_values, problems)
-        ]
-
 
 def rule_content_key(genome) -> Hashable:
     """Everything the interpreter reads from a genome: two genomes with equal keys compute the same updates.

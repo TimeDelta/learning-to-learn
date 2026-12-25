@@ -627,20 +627,6 @@ def test_family_standardization_averages_standardized_family_means():
     assert standardization.families == ["a", "b"]
 
 
-def test_family_standardization_of_per_problem_values_is_missing_for_a_family_it_does_not_hold():
-    standardization = _standardization_of_families_a_and_b()
-    score = _score_with_family_means({"a": -1.2, "b": -8.0})
-    problems = [types.SimpleNamespace(family="a"), types.SimpleNamespace(family="b")]
-    assert standardization.standardized_per_problem_values(score, problems, "training_area_log_ratio") == (
-        pytest.approx([-12.0, -4.0])
-    )
-    other_family_problems = [types.SimpleNamespace(family="a"), types.SimpleNamespace(family="c")]
-    other_values = standardization.standardized_per_problem_values(
-        score, other_family_problems, "training_area_log_ratio"
-    )
-    assert other_values[0] == pytest.approx(-12.0) and math.isnan(other_values[1])
-
-
 def test_family_standardization_refuses_a_score_without_one_of_its_families_and_ranks_an_unscored_rule_last():
     standardization = _standardization_of_families_a_and_b()
     with pytest.raises(ValueError):

@@ -333,6 +333,4 @@ def test_family_standardization_gives_nan_where_a_field_is_not_defined(seeds, ne
     assert math.isnan(
         standardization.standardized_family_value(-0.5, "teacher_student_streaming", "final_training_log_ratio")
     )
-    per_problem = standardization.standardized_per_problem_values(score, problems, "final_training_log_ratio")
-    assert len(per_problem) == 1 and math.isnan(per_problem[0])
     assert math.isfinite(standardization.standardized_value(score, "training_area_log_ratio"))
