@@ -1,9 +1,11 @@
-import os, sys
+import os
+import sys
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 import pytest
 
-from pareto import dominates, nondominated_sort
 from metrics import MSELoss, TimeCost
+from pareto import dominates, nondominated_sort
 
 
 class MaxMetric:
@@ -45,4 +47,3 @@ def test_nondominated_sort():
     fronts = nondominated_sort(metrics)
     # Expected order: [1] dominates 3, which dominates 2
     assert fronts == [[1], [3], [2]]
-

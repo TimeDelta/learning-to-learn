@@ -5,11 +5,16 @@ from __future__ import annotations
 
 import argparse
 import logging
+import sys
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Any, List, Mapping, Optional, Tuple
 
-from population import DECODED_GRAPH_DICT_KEY, REPAIRED_GRAPH_DICT_KEY
-from population_visualizer import (
+REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+if str(REPOSITORY_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPOSITORY_ROOT))
+
+from population import DECODED_GRAPH_DICT_KEY, REPAIRED_GRAPH_DICT_KEY  # noqa: E402
+from population_visualizer import (  # noqa: E402
     RenderContext,
     build_mermaid_graph,
     find_latest_snapshot,
