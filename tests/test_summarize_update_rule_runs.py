@@ -747,6 +747,31 @@ def test_the_report_says_when_a_run_states_another_rule_for_combining_runs(small
     assert "Note: the protocol.json" not in summarize.render_report(combined(runs[:1]))
 
 
+def test_every_run_writes_down_before_it_starts_how_runs_without_a_rule_and_ties_will_count(smallest_runs):
+    """The choices that the script makes and that the protocol must state before the runs: what makes a run
+    without a rule, how such a task seed and an equal one enter the sign test, Holm over the two claims and
+    that a differing primary analysis is refused whatever the flags."""
+    combining_runs = evolve_update_rules.COMBINING_RUNS
+    assert list(combining_runs) == [
+        "unit",
+        "per_run_number",
+        "per_family_report",
+        "claim_over_families",
+        "differing_protocols",
+    ]
+    assert "a task seed with a run that has no number is without a rule" in combining_runs["unit"]
+    assert "(a failed selection)" in combining_runs["per_run_number"]
+    assert "when the claim is not available" in combining_runs["per_run_number"]
+    assert "a task seed without a rule counts as higher and an equal one is left out" in (
+        combining_runs["per_family_report"]
+    )
+    assert "adjusted for each other by Holm's method" in combining_runs["claim_over_families"]
+    assert combining_runs["differing_protocols"].startswith("runs whose primary analysis differs are refused;")
+    for task_seed in (1, 2, 3):
+        protocol = summarize.read_run(smallest_runs / f"run_{task_seed}")[0]
+        assert protocol["combining_runs"] == combining_runs
+
+
 # --------------------------------------------------------------------------------------------------
 # The extract and the README table
 # --------------------------------------------------------------------------------------------------

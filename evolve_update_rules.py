@@ -2015,17 +2015,28 @@ SECONDARY_ANALYSES_TEXT = (
     " these is secondary."
 )
 COMBINING_RUNS = {
-    "unit": "the task seed; runs that share a task seed are averaged first and exact duplicates of a run are refused",
-    "per_run_number": "for each training family, the Hodges-Lehmann estimate of the primary comparison",
-    "per_family_report": (
-        "the median over task seeds with the distribution-free interval from order statistics (its achieved"
-        " confidence level printed; no interval below 6 task seeds), the counts lower, higher, equal and without"
-        " a rule out of the number of task seeds and the one-sided sign test"
+    "unit": (
+        "the task seed; runs that share a task seed are averaged first and a task seed with a run that has no"
+        " number is without a rule; exact duplicates of a run are refused"
     ),
-    "claim_over_families": "the largest per-family p-value of the sign tests",
+    "per_run_number": (
+        "for each claim and training family, the Hodges-Lehmann estimate of the primary comparison; a run has no"
+        " number when it has no primary analysis, when the claim is not available or when no candidate of the"
+        " structure search was valid on the selection problems (a failed selection)"
+    ),
+    "per_family_report": (
+        "the median over the task seeds that have a value, with the distribution-free interval from order"
+        " statistics (its achieved confidence level printed; no interval below 6 task seeds), the counts lower,"
+        " higher, equal and without a rule out of the number of task seeds and the one-sided exact sign test that"
+        " the candidate is lower, in which a task seed without a rule counts as higher and an equal one is left out"
+    ),
+    "claim_over_families": (
+        "the largest per-family p-value of the sign tests; the p-values of the two claims are adjusted for each"
+        " other by Holm's method; a claim holds when its adjusted p-value is at most the level"
+    ),
     "differing_protocols": (
-        "runs whose primary analysis, protocol arguments or code version differ are refused unless a flag allows"
-        " it, and the report says so"
+        "runs whose primary analysis differs are refused; runs whose protocol arguments or code version differ are"
+        " refused unless a flag allows it; the report lists the differences"
     ),
 }
 
