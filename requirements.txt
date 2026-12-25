@@ -9,7 +9,9 @@ astropy
 pyentrp
 scipy
 pre-commit
-black
+# the formatter versions of .pre-commit-config.yaml; another version of black formats other files
+black==23.9.1
+isort==5.12.0
 scikit-learn
 mlflow
 pytest

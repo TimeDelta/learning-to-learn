@@ -1,6 +1,7 @@
 # Learning to Learn: Memory-Guided Evolution of Computation Graphs via Self-Compressing Fitness-Regularized Latent Space
 
 ## Contents
+- [Setup and Tests](#setup-and-tests)
 - [Existing Literature](#existing-literature)
   - [Neural Architecture Search](#neural-architecture-search)
 - [Proposed Solution](#proposed-solution)
@@ -15,6 +16,21 @@
 - [Future Ideas](#future-ideas)
 - [Maybe Ideas](#maybe-ideas)
 - [References](#references)
+
+## Setup and Tests
+The code is tested with Python 3.12.3 on Linux x86-64 with the CPU build of PyTorch 2.15.0. It does not use a GPU.
+
+```
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt -c constraints-py312-cpu.txt
+python -m pytest -q
+```
+
+- `constraints-py312-cpu.txt` lists the package versions with which the tests pass and with which the results in this README were produced. On another platform or Python version, install `requirements.txt` without it.
+- Without the extra index, `pip` installs the CUDA build of PyTorch on Linux: about 3.2 GB of packages in place of 0.44 GB (resolver dry runs, 25 December 2026).
+- `requirements.txt` holds `torch<2.16`. PyTorch 2.16.0 has no `torch.jit.script`, `torch.jit.load` or `torch.jit.save`, which `main.py` and the seed optimizers call.
+- The tests need no generated files and write nothing into the repository. `main.py` needs the TorchScript file of every seed optimizer: build them with `python scripts/build_seed_optimizers.py` (`create-optimizer-graphs.sh` calls the same script).
+- `.github/workflows/ci.yml` runs the formatters in check mode, the tests, the seed build, `--help` of every entry point and a small run of the update-rule search on every pull request and on every push to `main`.
 
 ## Existing Literature
 ### Neural Architecture Search
@@ -42,7 +58,7 @@
 - Lookahead / proximal hybrids: `lookahead_adam_backprop.py`, `lookahead_rmsprop_backprop.py`, `ftrl_proximal_backprop.py`
 - Resilient backprop family: `rprop_backprop.py`, `irprop_plus_backprop.py`
 
-To generate the corresponding .pt files, run this command in the main directory: `find computation_graphs/optimizers -name '*.py' -print0 | xargs -0 -n1 python3.10`
+To generate the corresponding .pt files, run `python scripts/build_seed_optimizers.py` (from any directory).
 
 ### Multi-Objective Fitness (Pareto Optimization)
 
@@ -298,7 +314,7 @@ You can turn those `.pt` files into Mermaid diagrams via `scripts/visualize_fina
 ```
 python3 scripts/visualize_final_population.py \
   --snapshot artifacts/final_population/population_gen00050_20260128-020455.pt \
-  --top-k 12 --format svg
+  --top-k 12
 ```
 
 Key behaviors:

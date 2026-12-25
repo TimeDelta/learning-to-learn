@@ -1,0 +1,52 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            constraints-py312-cpu.txt
+      - name: Install the tested versions (CPU build of torch)
+        run: |
+          python -m pip install --upgrade pip
+          pip install --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt -c constraints-py312-cpu.txt
+      - name: Formatting
+        run: |
+          black --check .
+          isort --check-only .
+      - name: Tests
+        run: python -m pytest -q
+      - name: Seed optimizers build and update parameters
+        run: |
+          python scripts/build_seed_optimizers.py
+          python scripts/verify_optimizers.py
+      - name: Entry points answer --help
+        run: |
+          for script in main.py evolve_update_rules.py find_inverted_trends_mlflow.py scripts/*.py; do
+            echo "$script"
+            python "$script" --help > /dev/null
+          done
+      - name: Small run of the update-rule search
+        run: >
+          python evolve_update_rules.py --generations 2 --steps 5 --long-horizon-steps 8
+          --meta-train-tasks 2 --selection-tasks 2 --held-out-tasks 3 --retuning-tasks 2
+          --hyperparameter-trials 2 --random-seed 0 --output-dir "$RUNNER_TEMP/update_rules_small_run"
