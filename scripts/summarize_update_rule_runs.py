@@ -44,8 +44,8 @@ level are those of ``protocol["primary_analysis"]``.
    search was valid on the selection problems: such a run reports a failed selection, not a difference.
 2. The unit is the task seed. The value of a task seed is the mean of the numbers of its runs; a task seed with
    a run without a number is without a rule.
-3. For each claim and family: the median of the values over the task seeds that have one, with the interval
-   between two order statistics and the confidence level it reaches
+3. For each claim and family: the median of the values over the task seeds that have one, with the two-sided
+   interval between two order statistics and the confidence level it reaches
    (``update_rule_statistics.median_with_order_statistic_interval`` at ``DEFAULT_CONFIDENCE``; at 0.95 there is
    no interval below 6 task seeds); the numbers of task seeds whose value is below zero (lower), above zero
    (higher) or zero (equal) and of task seeds without a rule, out of all task seeds; and the one-sided exact
@@ -1022,7 +1022,7 @@ def primary_by_family_table(analysis: Dict, with_failure_counts: bool) -> List[s
         "claim",
         "family",
         "median over task seeds",
-        "interval (achieved confidence)",
+        "two-sided interval (achieved confidence)",
         "lower / higher / equal / without a rule, of N task seeds",
         "one-sided sign test p",
         "task seeds (runs)",
@@ -1243,7 +1243,7 @@ def _secondary_lines(analysis: Dict) -> List[str]:
                 "family",
                 "score field",
                 "median over task seeds",
-                "interval (achieved confidence)",
+                "two-sided interval (achieved confidence)",
                 "lower / higher / equal / without a rule, of N task seeds",
                 "one-sided sign test p",
                 f"Holm-adjusted within this table ({len(rows)} rows)",

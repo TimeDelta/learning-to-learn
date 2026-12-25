@@ -36,11 +36,13 @@ from update_rule_statistics import (
     EstimateWithInterval,
     SignedRankTest,
     SignTest,
+    UpperConfidenceBound,
     bootstrap_mean_interval,
     compare_candidate_with_baseline,
     exact_sign_test,
     exact_signed_rank_test,
     hodges_lehmann_estimate,
+    hodges_lehmann_upper_bound,
     holm_adjusted_p_values,
     intersection_union_p_value,
     median_with_order_statistic_interval,
@@ -449,12 +451,14 @@ def test_results_are_frozen_dataclasses_of_plain_numbers():
         exact_sign_test([-1.0, 2.5, 0.0, -2.5]),
         hodges_lehmann_estimate([-1.0, 2.5, 0.0, -2.5]),
         median_with_order_statistic_interval(np.arange(7.0)),
+        hodges_lehmann_upper_bound([-1.0, 2.5, 0.0, -2.5, 0.5]),
     )
     assert [type(result) for result in results] == [
         SignedRankTest,
         SignTest,
         EstimateWithInterval,
         EstimateWithInterval,
+        UpperConfidenceBound,
     ]
     for result in results:
         with pytest.raises(dataclasses.FrozenInstanceError):
@@ -576,6 +580,90 @@ def test_walsh_average_interval_covers_at_least_at_its_level_when_the_distributi
     assert coverage > achieved_confidence + 0.02 and achieved_confidence >= 0.95
 
 
+@pytest.mark.parametrize("sample_size", range(1, 14))
+def test_upper_bound_uses_the_largest_rank_that_the_enumerated_null_distribution_allows_on_one_side(sample_size):
+    differences = np.random.default_rng(208).standard_normal(sample_size)
+    averages = walsh_averages(list(differences))
+    positive_rank_sums = all_sign_assignments(sample_size) @ np.arange(1.0, sample_size + 1.0)
+    allowed_ranks = [
+        rank for rank in range(1, len(averages) + 1) if np.mean(positive_rank_sums <= rank - 1) <= 1.0 - 0.95
+    ]
+    upper_bound = hodges_lehmann_upper_bound(differences, confidence=0.95)
+    assert upper_bound.sample_size == sample_size and upper_bound.requested_confidence == 0.95
+    if not allowed_ranks:
+        assert sample_size < 5
+        assert (upper_bound.bound, upper_bound.achieved_confidence) == (None, None)
+        return
+    assert sample_size >= 5
+    rank = max(allowed_ranks)
+    assert upper_bound.bound == pytest.approx(averages[-rank], abs=1e-15)
+    assert upper_bound.achieved_confidence == 1.0 - float(np.mean(positive_rank_sums <= rank - 1)) >= 0.95
+    # the upper end of the two-sided interval at the level 2 * 0.95 - 1
+    two_sided = hodges_lehmann_estimate(differences, confidence=0.9)
+    assert two_sided.interval_upper == upper_bound.bound
+    assert upper_bound.achieved_confidence == pytest.approx((1.0 + two_sided.achieved_confidence) / 2.0, abs=1e-15)
+
+
+def test_upper_bound_holds_the_shifts_that_the_one_sided_exact_test_of_scipy_does_not_reject():
+    generator = np.random.default_rng(209)
+    for sample_size in (6, 10, 13):
+        differences = generator.standard_normal(sample_size)
+        averages = np.array(walsh_averages(list(differences)))
+        upper_bound = hodges_lehmann_upper_bound(differences)
+        level = 1.0 - upper_bound.achieved_confidence
+        below_count = 0
+        for shift in (averages[:-1] + averages[1:]) / 2.0:  # between neighbouring averages: no zeros, no ties
+            p_value = wilcoxon(differences - shift, alternative="less", method="exact").pvalue
+            is_below = shift < upper_bound.bound
+            assert is_below == (p_value > level * (1.0 + 1e-9)), (sample_size, shift, p_value, level)
+            below_count += is_below
+        assert 0 < below_count < averages.size - 1
+
+
+def test_upper_bound_covers_the_centre_in_981_of_the_1024_sign_assignments_of_ten_differences():
+    absolute_differences = np.random.default_rng(210).uniform(0.1, 3.0, size=10)
+    covering = 0
+    for signs in all_sign_assignments(10):
+        upper_bound = hodges_lehmann_upper_bound(absolute_differences * (2.0 * signs - 1.0))
+        covering += upper_bound.bound >= 0.0
+        assert upper_bound.achieved_confidence == 981 / 1024
+    # 43 of the 1024 sign assignments have a positive rank sum of at most 10 and 54 of at most 11; 0.05 of 1024
+    # is 51.2, so the bound is the 11th largest Walsh average
+    positive_rank_sums = all_sign_assignments(10) @ np.arange(1.0, 11.0)
+    assert int((positive_rank_sums <= 10).sum()) == 43 and int((positive_rank_sums <= 11).sum()) == 54
+    assert covering == 981
+
+
+def test_upper_bound_is_below_zero_exactly_when_the_one_sided_test_rejects_while_the_interval_can_reach_zero():
+    generator = np.random.default_rng(211)
+    rejections = rejections_with_a_two_sided_interval_reaching_zero = 0
+    for _ in range(300):
+        differences = generator.standard_normal(40) - 0.3
+        one_sided_p_value = exact_signed_rank_test(differences).one_sided_p_value_negative
+        rejects = one_sided_p_value <= 1.0 - 0.95
+        assert (hodges_lehmann_upper_bound(differences).bound < 0.0) == rejects
+        rejections += rejects
+        rejections_with_a_two_sided_interval_reaching_zero += rejects and (
+            hodges_lehmann_estimate(differences).interval_upper >= 0.0
+        )
+    # the two-sided interval goes with two one-sided tests at 0.025, so it reaches zero after some rejections
+    assert 0 < rejections_with_a_two_sided_interval_reaching_zero < rejections
+
+
+def test_upper_bound_of_degenerate_samples_and_refused_input():
+    assert hodges_lehmann_upper_bound([]) == UpperConfidenceBound(0, None, None, 0.95)
+    assert hodges_lehmann_upper_bound([-1.0, -2.0, -3.0, -4.0]).bound is None
+    # five differences: the largest Walsh average, at 1 - 1 / 32
+    assert hodges_lehmann_upper_bound([-1.0, -2.0, -3.0, -4.0, -0.5]) == UpperConfidenceBound(5, -0.5, 1 - 1 / 32, 0.95)
+    assert hodges_lehmann_upper_bound(np.zeros(8)).bound == 0.0
+    with pytest.raises(ValueError):
+        hodges_lehmann_upper_bound([0.0, float("nan")])
+    with pytest.raises(ValueError):
+        hodges_lehmann_upper_bound([0.0, 1.0], confidence=1.0)
+    with pytest.raises(ValueError, match="LARGEST_SAMPLE_SIZE_FOR_EXACT_DISTRIBUTION"):
+        hodges_lehmann_upper_bound(np.zeros(LARGEST_SAMPLE_SIZE_FOR_EXACT_DISTRIBUTION + 1))
+
+
 def test_hodges_lehmann_estimate_shifts_and_scales_with_the_differences():
     generator = np.random.default_rng(207)
     differences = generator.standard_normal(12)
@@ -672,6 +760,7 @@ def test_comparison_holds_the_test_the_estimate_the_share_and_the_descriptive_me
     comparison = compare_candidate_with_baseline(candidate_values, baseline_values)
     test = exact_signed_rank_test(differences)
     estimate = hodges_lehmann_estimate(differences)
+    upper_bound = hodges_lehmann_upper_bound(differences)
     assert test.zero_count > 0
     assert comparison == {
         "problems": 30,
@@ -691,6 +780,8 @@ def test_comparison_holds_the_test_the_estimate_the_share_and_the_descriptive_me
             "interval": [estimate.interval_lower, estimate.interval_upper],
             "achieved_confidence": estimate.achieved_confidence,
             "requested_confidence": 0.95,
+            "one_sided_upper_bound": upper_bound.bound,
+            "one_sided_upper_bound_achieved_confidence": upper_bound.achieved_confidence,
         },
         "descriptive_mean_difference_depends_on_cap": {
             "mean": float(np.sort(differences).mean()),
@@ -744,6 +835,9 @@ def test_comparison_uses_one_confidence_level_for_both_intervals():
     assert comparison["hodges_lehmann"]["requested_confidence"] == 0.8
     assert 0.8 <= comparison["hodges_lehmann"]["achieved_confidence"] == estimate.achieved_confidence < 0.95
     assert comparison["hodges_lehmann"]["interval"] == [estimate.interval_lower, estimate.interval_upper]
+    upper_bound = hodges_lehmann_upper_bound(differences, confidence=0.8)
+    assert comparison["hodges_lehmann"]["one_sided_upper_bound"] == upper_bound.bound
+    assert 0.8 <= comparison["hodges_lehmann"]["one_sided_upper_bound_achieved_confidence"] < 0.95
     assert comparison["descriptive_mean_difference_depends_on_cap"]["bootstrap_nominal_confidence"] == 0.8
     assert comparison["descriptive_mean_difference_depends_on_cap"]["bootstrap_interval"] == list(
         bootstrap_mean_interval(np.sort(differences), confidence=0.8)
@@ -773,6 +867,8 @@ def test_comparison_of_identical_rules_of_few_problems_and_of_no_problems():
         "interval": None,
         "achieved_confidence": None,
         "requested_confidence": 0.95,
+        "one_sided_upper_bound": None,
+        "one_sided_upper_bound_achieved_confidence": None,
     }
     assert few["signed_rank_test"]["one_sided_p_candidate_lower"] == 1 / 8
 

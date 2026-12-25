@@ -1809,6 +1809,24 @@ def test_the_every_tuned_seed_claim_takes_the_largest_p_value_over_the_tuned_see
     assert claims["slow_sgd"]["hodges_lehmann_estimate_below_zero_in_every_family"] is True
 
 
+def test_the_printed_tests_give_the_one_sided_upper_bound_beside_the_one_sided_p_value(seeds, capsys):
+    problems = make_problem_suite(TRAINING_FAMILIES, problems_per_family=6, random_seed=13)
+    rules = {"sgd": seeds["sgd"], "evolved": scale_learning_rate(seeds["sgd"], 0.5)}
+    comparison = compare_on_held_out(rules, problems, steps=6, candidate_names=("evolved",), tuned_seed_names=["sgd"])
+    add_holm_adjustment([comparison])
+    evolve_update_rules._print_comparison("Held-out problems", comparison, "final_validation", ["evolved"])
+    printed = capsys.readouterr().out
+    for family in TRAINING_FAMILIES:
+        hodges_lehmann = comparison["tests"]["evolved"][family]["final_validation_log_ratio"]["sgd"]["hodges_lehmann"]
+        assert hodges_lehmann["one_sided_upper_bound"] is not None
+        assert (
+            f"one-sided upper bound {hodges_lehmann['one_sided_upper_bound']:+.4f} at"
+            f" {hodges_lehmann['one_sided_upper_bound_achieved_confidence']:.3f}, unadjusted"
+        ) in printed
+    # the two-sided interval is not printed next to the one-sided p-values
+    assert "] at" not in printed
+
+
 def test_a_comparison_without_rules_reported_separately_tests_every_pair_in_the_claims():
     comparison = _comparison_with_rules_reported_separately(None)
     assert comparison["tests_reported_separately"] == {} and comparison["claims_not_made"] == {}

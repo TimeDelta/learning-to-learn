@@ -19,8 +19,10 @@ ranks, so the value given to a failed problem (the cap on a diverged run) counts
   differences.
 * ``hodges_lehmann_estimate`` is the median of the Walsh averages (the means of all pairs of differences, each
   difference also paired with itself). It is the estimate of location that belongs to the signed-rank test
-  (Hodges and Lehmann 1963). Its confidence interval holds the shifts that the test does not reject, and the
-  confidence level that the interval reaches is returned with it.
+  (Hodges and Lehmann 1963). Its confidence interval holds the shifts that the two-sided test does not
+  reject, and the confidence level that the interval reaches is returned with it.
+  ``hodges_lehmann_upper_bound`` is the one-sided upper bound that goes with the one-sided test in the
+  direction of lower values.
 * ``compare_candidate_with_baseline`` returns both of them for a candidate and a baseline as data that can be
   written to JSON, with the share of problems on which the candidate is lower. The mean difference and a
   bootstrap interval for it are added as a description only, under a key that says that the mean depends on
@@ -175,23 +177,35 @@ def _order_statistic_interval(
     ``1 - confidence`` and returns one minus the probability as the confidence level that is reached. When
     even the interval over all points (c = 1) misses too often it returns three times None.
     """
-    allowed_probability_below = (1 - Fraction(confidence)) / 2
+    rank_from_each_end, outcomes_with_fewer_points_below = _largest_rank_with_tail_at_most(
+        outcome_counts, outcome_total, (1 - Fraction(confidence)) / 2
+    )
+    if rank_from_each_end == 0:
+        return None, None, None
+    achieved_confidence = (outcome_total - 2 * outcomes_with_fewer_points_below) / outcome_total
+    return float(sorted_points[rank_from_each_end - 1]), float(sorted_points[-rank_from_each_end]), achieved_confidence
+
+
+def _largest_rank_with_tail_at_most(
+    outcome_counts: Iterable[int], outcome_total: int, allowed_probability_below: Fraction
+) -> Tuple[int, int]:
+    """The largest c for which fewer than c points lie below the quantity in at most a share
+    ``allowed_probability_below`` of the outcomes, with the number of those outcomes; c is 0 when even fewer
+    than one point below is too likely. ``outcome_counts`` and ``outcome_total`` are as in
+    ``_order_statistic_interval``."""
     largest_allowed_outcome_count = (
         allowed_probability_below.numerator * outcome_total // allowed_probability_below.denominator
     )
-    rank_from_each_end = 0
+    rank = 0
     outcomes_with_fewer_points_below = 0
     cumulative_outcome_count = 0
     for points_below, outcome_count in enumerate(outcome_counts):
         cumulative_outcome_count += outcome_count
         if cumulative_outcome_count > largest_allowed_outcome_count:
             break
-        rank_from_each_end = points_below + 1
+        rank = points_below + 1
         outcomes_with_fewer_points_below = cumulative_outcome_count
-    if rank_from_each_end == 0:
-        return None, None, None
-    achieved_confidence = (outcome_total - 2 * outcomes_with_fewer_points_below) / outcome_total
-    return float(sorted_points[rank_from_each_end - 1]), float(sorted_points[-rank_from_each_end]), achieved_confidence
+    return rank, outcomes_with_fewer_points_below
 
 
 # --------------------------------------------------------------------------------------------------
@@ -343,8 +357,7 @@ def hodges_lehmann_estimate(
     _refuse_sample_too_large_for_exact_distribution(sample_size)
     if sample_size == 0:
         return _estimate_of_an_empty_sample(confidence)
-    first_of_pair, second_of_pair = np.triu_indices(sample_size)
-    sorted_walsh_averages = np.sort((difference[first_of_pair] + difference[second_of_pair]) / 2.0)
+    sorted_walsh_averages = _sorted_walsh_averages(difference)
     interval_lower, interval_upper, achieved_confidence = _order_statistic_interval(
         sorted_walsh_averages,
         _sign_assignment_counts_by_positive_sum(range(1, sample_size + 1)),
@@ -357,6 +370,56 @@ def hodges_lehmann_estimate(
         interval_lower=interval_lower,
         interval_upper=interval_upper,
         achieved_confidence=achieved_confidence,
+        requested_confidence=confidence,
+    )
+
+
+def _sorted_walsh_averages(difference: np.ndarray) -> np.ndarray:
+    first_of_pair, second_of_pair = np.triu_indices(int(difference.size))
+    return np.sort((difference[first_of_pair] + difference[second_of_pair]) / 2.0)
+
+
+@dataclass(frozen=True)
+class UpperConfidenceBound:
+    """A one-sided upper confidence bound and the confidence level that it reaches; ``bound`` and
+    ``achieved_confidence`` are None when the sample is too small for a bound at ``requested_confidence``."""
+
+    sample_size: int
+    bound: Optional[float]
+    achieved_confidence: Optional[float]
+    requested_confidence: float
+
+
+def hodges_lehmann_upper_bound(
+    differences: Sequence[float], confidence: float = DEFAULT_CONFIDENCE
+) -> UpperConfidenceBound:
+    """The one-sided upper confidence bound for the location of the differences that inverts the one-sided
+    signed-rank test in the direction of lower values.
+
+    The bound is the c-th largest Walsh average, where c is the largest rank for which the exact null
+    distribution without ties gives a positive rank sum below c a probability of at most ``1 - confidence``;
+    ``achieved_confidence`` is one minus that probability. For differences without zeros and ties, the shifts
+    below the bound are those that the one-sided test (``exact_signed_rank_test``,
+    ``one_sided_p_value_negative``) does not reject, so the bound is below zero when that test rejects a shift
+    of zero at ``1 - achieved_confidence``. It is the upper end of the two-sided interval of
+    ``hodges_lehmann_estimate`` at the level ``2 * confidence - 1``. Zeros, ties and the lack of symmetry
+    affect it as they affect that interval. At 0.95 a sample of fewer than 5 differences gets no bound.
+
+    Raises ValueError as ``hodges_lehmann_estimate`` does.
+    """
+    difference = _finite_values(differences, "differences")
+    confidence = _checked_confidence(confidence)
+    sample_size = int(difference.size)
+    _refuse_sample_too_large_for_exact_distribution(sample_size)
+    rank_from_the_top, outcomes_with_fewer_points_above = _largest_rank_with_tail_at_most(
+        _sign_assignment_counts_by_positive_sum(range(1, sample_size + 1)), 2**sample_size, 1 - Fraction(confidence)
+    )
+    if sample_size == 0 or rank_from_the_top == 0:
+        return UpperConfidenceBound(sample_size, None, None, confidence)
+    return UpperConfidenceBound(
+        sample_size=sample_size,
+        bound=float(_sorted_walsh_averages(difference)[-rank_from_the_top]),
+        achieved_confidence=(2**sample_size - outcomes_with_fewer_points_above) / 2**sample_size,
         requested_confidence=confidence,
     )
 
@@ -406,7 +469,10 @@ def compare_candidate_with_baseline(
         tends to be lower), ``one_sided_p_candidate_higher`` and ``two_sided_p``;
     ``hodges_lehmann``
         ``hodges_lehmann_estimate`` of the differences: ``estimate`` (negative when the candidate tends to be
-        lower), ``interval`` as lower and upper end, ``achieved_confidence`` and ``requested_confidence``;
+        lower), ``interval`` as lower and upper end (two-sided: it matches two one-sided tests, each at half of
+        one minus the confidence), ``achieved_confidence`` and ``requested_confidence``; and
+        ``hodges_lehmann_upper_bound``: ``one_sided_upper_bound``, which goes with the one-sided p-value
+        ``one_sided_p_candidate_lower``, and ``one_sided_upper_bound_achieved_confidence``;
     ``descriptive_mean_difference_depends_on_cap``
         ``mean``, ``bootstrap_interval`` and ``bootstrap_nominal_confidence``. These describe the sample and
         support no claim. The mean depends on the value that a failed problem is given (the cap), a few
@@ -431,6 +497,7 @@ def compare_candidate_with_baseline(
     sorted_difference = np.sort(candidate - baseline)
     test = exact_signed_rank_test(sorted_difference)
     estimate = hodges_lehmann_estimate(sorted_difference, confidence)
+    upper_bound = hodges_lehmann_upper_bound(sorted_difference, confidence)
     problem_count = test.sample_size
     has_interval = estimate.interval_lower is not None
     return {
@@ -451,6 +518,8 @@ def compare_candidate_with_baseline(
             "interval": [estimate.interval_lower, estimate.interval_upper] if has_interval else None,
             "achieved_confidence": estimate.achieved_confidence,
             "requested_confidence": estimate.requested_confidence,
+            "one_sided_upper_bound": upper_bound.bound,
+            "one_sided_upper_bound_achieved_confidence": upper_bound.achieved_confidence,
         },
         "descriptive_mean_difference_depends_on_cap": {
             "mean": float(sorted_difference.mean()) if problem_count else None,

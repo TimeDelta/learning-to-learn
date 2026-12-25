@@ -489,7 +489,7 @@ def test_no_interval_is_given_below_six_task_seeds_and_from_six_on_its_achieved_
     ):
         extract = combined(runs_with_task_seed_values(smallest_run_record, values))
         rows = table_after(summarize.render_report(extract), "### By training family over task seeds")
-        assert {row["interval (achieved confidence)"] for row in rows} == {expected_cell}
+        assert {row["two-sided interval (achieved confidence)"] for row in rows} == {expected_cell}
 
 
 def test_the_claim_p_value_is_the_largest_over_the_families_and_holm_adjusts_the_two_claims(smallest_run_record):

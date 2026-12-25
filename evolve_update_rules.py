@@ -212,8 +212,10 @@ logs their names (``files_of_an_earlier_run``). All JSON files write a missing n
     ``candidate_higher_on_problems``, ``candidate_equal_on_problems``, ``share_of_problems_candidate_lower``,
     ``signed_rank_test`` (``rank_sum_candidate_lower``, ``rank_sum_candidate_higher``,
     ``one_sided_p_candidate_lower``, ``one_sided_p_candidate_higher`` and ``two_sided_p``), ``hodges_lehmann``
-    (``estimate``, ``interval``, ``achieved_confidence`` and ``requested_confidence``; the interval is null when
-    the family has too few problems for the requested confidence) and
+    (``estimate``, ``interval`` (two-sided), ``achieved_confidence``, ``requested_confidence``,
+    ``one_sided_upper_bound`` (the bound that goes with ``one_sided_p_candidate_lower``) and
+    ``one_sided_upper_bound_achieved_confidence``; interval and bound are null when the family has too few
+    problems for the requested confidence) and
     ``descriptive_mean_difference_depends_on_cap`` (``mean``, ``bootstrap_interval`` and
     ``bootstrap_nominal_confidence``), all from ``update_rule_statistics.compare_candidate_with_baseline``;
     ``discordant_count_candidate_ends_above_initial``,
@@ -1718,8 +1720,10 @@ def primary_analysis_specification(
         ),
         "direction": "one-sided: the candidate is lower (one_sided_p_candidate_lower)",
         "estimate": (
-            "Hodges-Lehmann estimate of the difference with the interval that inverts the signed-rank test, and"
-            " the share of problems on which the candidate is lower"
+            "Hodges-Lehmann estimate of the difference with the two-sided interval that inverts the two-sided"
+            " signed-rank test, the one-sided upper bound that inverts the one-sided test (below zero exactly when"
+            " that test rejects at the level, for differences without zeros and ties) and the share of problems on"
+            " which the candidate is lower"
         ),
         "combination_over_families": (
             "intersection-union: a claim holds when the one-sided test rejects in every family; its p-value is"
@@ -2281,16 +2285,16 @@ def _print_comparison(title: str, comparison: Dict, selection_objective: str, ca
             )[:3]
             for other_name, test in least_favorable_comparisons:
                 estimate = test["hodges_lehmann"]["estimate"]
-                interval = test["hodges_lehmann"]["interval"]
-                interval_text = (
-                    "no interval"
-                    if interval is None
-                    else f"[{interval[0]:+.4f}, {interval[1]:+.4f}] at"
-                    f" {test['hodges_lehmann']['achieved_confidence']:.3f}, unadjusted"
+                upper_bound = test["hodges_lehmann"]["one_sided_upper_bound"]
+                upper_bound_text = (
+                    "no one-sided upper bound"
+                    if upper_bound is None
+                    else f"one-sided upper bound {upper_bound:+.4f} at"
+                    f" {test['hodges_lehmann']['one_sided_upper_bound_achieved_confidence']:.3f}, unadjusted"
                 )
                 print(
                     f"      {family[:26]:26s} against {other_name:26s} Hodges-Lehmann"
-                    f" {'n/a' if estimate is None else f'{estimate:+.4f}'} {interval_text},"
+                    f" {'n/a' if estimate is None else f'{estimate:+.4f}'}, {upper_bound_text},"
                     f" lower on {test['candidate_lower_on_problems']}, higher on"
                     f" {test['candidate_higher_on_problems']} of {test['problems']}; one-sided p"
                     f" {_format_p_value(test['signed_rank_test']['one_sided_p_candidate_lower'])}, Holm over"
