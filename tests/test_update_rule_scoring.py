@@ -14,6 +14,7 @@ import update_rule_evaluation
 from update_rule_evaluation import (
     LOG_RATIO_CAP,
     SCORE_FIELDS,
+    SMALLEST_STANDARDIZATION_SCALE,
     FamilyStandardization,
     ProblemOutcome,
     RuleEvaluator,
@@ -301,12 +302,24 @@ def test_standardized_value_reads_the_requested_field_of_a_real_score(seeds, nea
     assert len(set(standardized_values)) == len(SCORE_FIELDS)
 
 
-def test_family_standardization_refuses_a_scale_at_which_the_seeds_tie():
+@pytest.mark.parametrize("scale_of_one_field", [0.0, 1e-9, SMALLEST_STANDARDIZATION_SCALE * (1.0 - 1e-12), -1.0])
+def test_family_standardization_refuses_a_scale_at_which_the_seeds_tie(scale_of_one_field):
     center = {"least_squares": {field_name: -1.0 for field_name in SCORE_FIELDS}}
     scale = {"least_squares": {field_name: 1.0 for field_name in SCORE_FIELDS}}
-    scale["least_squares"]["training_area_log_ratio"] = 0.0
+    scale["least_squares"]["training_area_log_ratio"] = scale_of_one_field
     with pytest.raises(ValueError, match="tie"):
         FamilyStandardization(center=center, scale=scale)
+
+
+def test_family_standardization_accepts_the_smallest_scale():
+    center = {"least_squares": {field_name: -1.0 for field_name in SCORE_FIELDS}}
+    scale = {"least_squares": {field_name: 1.0 for field_name in SCORE_FIELDS}}
+    scale["least_squares"]["training_area_log_ratio"] = SMALLEST_STANDARDIZATION_SCALE
+    assert SMALLEST_STANDARDIZATION_SCALE == 1e-6
+    standardization = FamilyStandardization(center=center, scale=scale)
+    assert standardization.standardized_family_value(-0.5, "least_squares", "training_area_log_ratio") == (
+        pytest.approx(0.5e6)
+    )
 
 
 def test_family_standardization_gives_nan_where_a_field_is_not_defined(seeds, neat_config):
