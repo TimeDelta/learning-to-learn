@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 import torch
 from torch.func import functional_call
+from update_rule_test_helpers import connect, empty_rule, set_node
 
 import evolve_update_rules
 import update_rule_evaluation
@@ -39,7 +40,6 @@ from evolve_update_rules import (
     tune_seeds,
 )
 from update_rule_evaluation import (
-    DIVERGED_OUTCOME,
     LOG_RATIO_CAP,
     LOG_RATIO_FLOOR,
     SCORE_FIELDS,
@@ -48,7 +48,7 @@ from update_rule_evaluation import (
     RuleEvaluator,
     RuleScore,
     capped_log_ratio,
-    mean_of_defined,
+    diverged_outcome,
     one_intra_op_thread,
     rule_content_key,
     run_rule_on_problem,
@@ -120,7 +120,16 @@ def _scores_are_equal(first: RuleScore, second: RuleScore) -> bool:
             getattr(first, f"per_problem_{field_name}"), getattr(second, f"per_problem_{field_name}"), equal_nan=True
         ):
             return False
-    return set(first.family_means) == set(second.family_means)
+    if set(first.family_means) != set(second.family_means):
+        return False
+    return all(
+        np.array_equal(
+            [first.family_means[family][field_name] for field_name in SCORE_FIELDS],
+            [second.family_means[family][field_name] for field_name in SCORE_FIELDS],
+            equal_nan=True,
+        )
+        for family in first.family_means
+    )
 
 
 class PreparedScoreEvaluator:
@@ -161,23 +170,48 @@ def _score_with_family_means(family_means, valid=True, diverged_problems=0):
 # --------------------------------------------------------------------------------------------------
 # Running a rule on a problem
 # --------------------------------------------------------------------------------------------------
+# Checkpoints after which the validation loss enters the validation area, written out by hand.
+CHECKPOINT_STEPS_BY_STEP_COUNT = {
+    3: [1, 2, 3],
+    12: [1, 2, 4, 5, 6, 7, 8, 10, 11, 12],
+    30: [3, 6, 9, 12, 15, 18, 21, 24, 27, 30],
+}
+
+
 def _per_tensor_reference(genome, genome_config, problem, steps):
-    """Train with one rule application per parameter tensor; return (final validation, training area) log ratios."""
+    """Train with one rule application per parameter tensor and a batch loop written here: step t of a
+    streaming problem uses samples [64 t, 64 (t + 1)) of the pool. Returns the four log ratios."""
     optimizer = UpdateRuleOptimizer(genome, genome_config)
     parameters = {name: value.clone().requires_grad_(True) for name, value in problem.initial_parameters.items()}
+    loss_function = {
+        "mean_squared_error": torch.nn.functional.mse_loss,
+        "cross_entropy": torch.nn.functional.cross_entropy,
+    }[problem.loss_name]
 
-    def mean_squared_error(current_parameters, inputs, targets):
-        return torch.nn.functional.mse_loss(functional_call(problem.model, current_parameters, (inputs,)), targets)
+    def loss_on(current_parameters, inputs, targets):
+        return loss_function(functional_call(problem.model, current_parameters, (inputs,)), targets)
 
-    with torch.no_grad():
-        initial_validation_loss = float(
-            mean_squared_error(parameters, problem.validation_inputs, problem.validation_targets)
-        )
+    def validation_loss(current_parameters):
+        with torch.no_grad():
+            return float(loss_on(current_parameters, problem.validation_inputs, problem.validation_targets))
+
+    def full_training_loss(current_parameters):
+        with torch.no_grad():
+            return float(loss_on(current_parameters, problem.train_inputs, problem.train_targets))
+
+    initial_validation_loss = validation_loss(parameters)
+    initial_training_loss = full_training_loss(parameters)
     previous_loss = torch.zeros(())
-    training_losses = []
-    for _ in range(steps):
-        loss = mean_squared_error(parameters, problem.train_inputs, problem.train_targets)
-        training_losses.append(float(loss.detach()))
+    batch_losses, validation_losses_after_step = [], []
+    for step_index in range(steps):
+        if problem.is_streaming:
+            first_sample = step_index * STREAMING_BATCH_SIZE
+            batch = slice(first_sample, first_sample + STREAMING_BATCH_SIZE)
+            inputs, targets = problem.train_inputs[batch], problem.train_targets[batch]
+        else:
+            inputs, targets = problem.train_inputs, problem.train_targets
+        loss = loss_on(parameters, inputs, targets)
+        batch_losses.append(float(loss.detach()))
         names = list(parameters)
         gradients = torch.autograd.grad(loss, [parameters[name] for name in names], allow_unused=True)
         new_values = optimizer.step(
@@ -185,28 +219,53 @@ def _per_tensor_reference(genome, genome_config, problem, steps):
         )
         parameters = {name: new_values[name].detach().requires_grad_(True) for name in names}
         previous_loss = loss.detach()
-    with torch.no_grad():
-        final_validation_loss = float(
-            mean_squared_error(parameters, problem.validation_inputs, problem.validation_targets)
-        )
-    return (
-        math.log(final_validation_loss / initial_validation_loss),
-        math.log(float(np.mean(training_losses)) / training_losses[0]),
-    )
+        validation_losses_after_step.append(validation_loss(parameters))
+    checkpoint_losses = [validation_losses_after_step[step - 1] for step in CHECKPOINT_STEPS_BY_STEP_COUNT[steps]]
+    return {
+        "final_validation_log_ratio": math.log(validation_losses_after_step[-1] / initial_validation_loss),
+        "training_area_log_ratio": math.log(float(np.mean(batch_losses)) / batch_losses[0]),
+        "validation_area_log_ratio": math.log(float(np.mean(checkpoint_losses)) / initial_validation_loss),
+        "final_training_log_ratio": (
+            float("nan") if problem.is_streaming else math.log(full_training_loss(parameters) / initial_training_loss)
+        ),
+    }
 
 
-@pytest.mark.parametrize("seed_name", ["sgd", "momentum", "adam", "lion"])
-def test_flat_evaluation_matches_one_rule_application_per_tensor(seed_name, seeds, neat_config):
-    problems = make_problems(2, random_seed=11)
-    optimizer = UpdateRuleOptimizer(seeds[seed_name], neat_config.genome_config)
-    for problem in problems:
-        expected_final_validation, expected_training_area = _per_tensor_reference(
-            seeds[seed_name], neat_config.genome_config, problem, steps=12
-        )
-        outcome = run_rule_on_problem(optimizer, problem, steps=12)
-        assert outcome.final_validation_log_ratio == pytest.approx(expected_final_validation, abs=1e-6)
-        assert outcome.training_area_log_ratio == pytest.approx(expected_training_area, abs=1e-6)
-        assert not outcome.diverged
+def _rule_that_reads_both_losses():
+    """parameter_update = -0.01 * gradient - 0.01 * gradient * loss - 0.01 * gradient * previous_loss."""
+    rule = empty_rule()
+    for node_key, loss_input in ((910, "loss"), (911, "previous_loss")):
+        set_node(rule, node_key, aggregation="product")
+        connect(rule, "gradient", node_key, 1.0)
+        connect(rule, loss_input, node_key, 1.0)
+        connect(rule, node_key, "parameter_update", -0.01)
+    connect(rule, "gradient", "parameter_update", -0.01)
+    return rule
+
+
+@pytest.mark.parametrize("steps", [12, 30])
+@pytest.mark.parametrize("family", sorted(PROBLEM_FAMILIES))
+def test_flat_evaluation_matches_one_rule_application_per_tensor(family, steps, seeds, neat_config):
+    problems = make_problems(2, random_seed=11, family=family)
+    rules = {name: seeds[name] for name in ("sgd", "momentum", "adam", "lion")}
+    rules["reads_both_losses"] = _rule_that_reads_both_losses()
+    for rule_name, rule in rules.items():
+        optimizer = UpdateRuleOptimizer(rule, neat_config.genome_config)
+        for problem in problems:
+            expected = _per_tensor_reference(rule, neat_config.genome_config, problem, steps)
+            outcome = run_rule_on_problem(optimizer, problem, steps)
+            assert not outcome.diverged, (rule_name, family)
+            for field_name in SCORE_FIELDS:
+                expected_value, actual_value = expected[field_name], getattr(outcome, field_name)
+                if math.isnan(expected_value):
+                    assert math.isnan(actual_value), (rule_name, family, field_name)
+                else:
+                    assert actual_value == pytest.approx(expected_value, abs=1e-5), (rule_name, family, field_name)
+
+
+def test_validation_checkpoints_are_the_steps_written_out_by_hand():
+    for steps, checkpoint_steps in CHECKPOINT_STEPS_BY_STEP_COUNT.items():
+        assert validation_checkpoint_steps(steps) == checkpoint_steps
 
 
 def test_validation_checkpoints_end_at_the_last_step_and_are_at_most_ten():
@@ -225,7 +284,7 @@ def test_capped_log_ratio_has_a_cap_for_divergence_and_a_lower_floor_for_tiny_lo
     assert capped_log_ratio(0.0, 1.0) == LOG_RATIO_FLOOR
     assert capped_log_ratio(1e-30, 1.0) == LOG_RATIO_FLOOR
     assert capped_log_ratio(0.5, 1.0) == pytest.approx(math.log(0.5))
-    assert capped_log_ratio(1e-8, 1.0) == pytest.approx(math.log(1e-8))  # below the old floor of 1e-3
+    assert capped_log_ratio(1e-8, 1.0) == pytest.approx(math.log(1e-8))  # above the floor: reported unchanged
     assert LOG_RATIO_FLOOR < -LOG_RATIO_CAP
 
 
@@ -248,7 +307,7 @@ def test_a_rule_that_diverges_on_one_problem_is_invalid_even_when_its_mean_impro
         update_rule_evaluation, "run_rule_on_problem", lambda optimizer, problem, steps: outcome_by_problem[id(problem)]
     )
     assert score_rule(seeds["sgd"], neat_config.genome_config, problems, steps=3).valid
-    outcome_by_problem[id(problems[2])] = DIVERGED_OUTCOME
+    outcome_by_problem[id(problems[2])] = diverged_outcome(problems[2])
     score = score_rule(seeds["sgd"], neat_config.genome_config, problems, steps=3)
     assert score.final_validation_log_ratio == pytest.approx((3 * -5.0 + LOG_RATIO_CAP) / 4)
     assert score.final_validation_log_ratio < 0.0
@@ -294,8 +353,6 @@ def test_a_streaming_problem_has_no_final_training_loss_and_a_full_batch_problem
     full_batch_problem = make_problems(1, random_seed=8, family="least_squares")[0]
     assert math.isnan(run_rule_on_problem(optimizer, streaming_problem, steps=4).final_training_log_ratio)
     assert math.isfinite(run_rule_on_problem(optimizer, full_batch_problem, steps=4).final_training_log_ratio)
-    assert mean_of_defined([float("nan"), 1.0, 3.0]) == 2.0
-    assert math.isnan(mean_of_defined([float("nan")]))
 
 
 def test_scoring_runs_with_one_thread_and_restores_the_setting():
@@ -468,7 +525,7 @@ def test_least_squares_validation_loss_is_the_exact_excess_risk():
         assert problem.train_inputs.shape == (4 * dimension, dimension)
 
 
-def test_mixture_classification_reports_a_bayes_floor_below_the_untrained_loss():
+def test_mixture_classification_reports_the_bayes_cross_entropy_below_the_untrained_loss():
     for problem in make_problems(4, random_seed=15, family="mixture_classification_streaming"):
         class_count = int(problem.details["class_count"])
         assert problem.loss_name == "cross_entropy"
@@ -535,15 +592,20 @@ def _factor_of(genome) -> float:
     return genome.hyperparameters["learning_rate"] / SEED_RULES[genome.seed_name][1]
 
 
+# Added to the family means of each seed so that the seeds do not tie (FamilyStandardization refuses a family
+# in which they do); the offsets have mean zero, so they leave the centers unchanged.
+SEED_OFFSET_BY_NAME = {name: 0.01 * (index - (len(SEED_RULES) - 1) / 2) for index, name in enumerate(SEED_RULES)}
+
+
 def _evaluator_with_optimum_at(log10_of_best_factor_by_family):
-    """Family mean = (log10 factor - optimum of the family)^2 - 100."""
+    """Family mean = (log10 factor - optimum of the family)^2 - 100, plus the offset of the seed."""
     problems = [types.SimpleNamespace(family=family) for family in log10_of_best_factor_by_family]
 
     def score_of_genome(genome):
         factor = _factor_of(genome)
         return _score_with_family_means(
             {
-                family: (math.log10(factor) - log10_of_best_factor) ** 2 - 100.0
+                family: (math.log10(factor) - log10_of_best_factor) ** 2 - 100.0 + SEED_OFFSET_BY_NAME[genome.seed_name]
                 for family, log10_of_best_factor in log10_of_best_factor_by_family.items()
             }
         )
@@ -592,7 +654,10 @@ def test_tune_seeds_prefers_a_valid_factor_to_a_better_invalid_one(neat_config):
     def score_of_genome(genome):
         factor = _factor_of(genome)
         # the larger the factor the lower the value, but factors above 3 are not valid
-        return _score_with_family_means({"only": -math.log10(factor) - 50.0}, valid=factor <= 3.0 * (1 + 1e-9))
+        return _score_with_family_means(
+            {"only": -math.log10(factor) - 50.0 + SEED_OFFSET_BY_NAME[genome.seed_name]},
+            valid=factor <= 3.0 * (1 + 1e-9),
+        )
 
     seed_tuning = tune_seeds(
         neat_config.genome_config, PreparedScoreEvaluator(problems, score_of_genome), extend_grid=False

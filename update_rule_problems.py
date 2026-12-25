@@ -9,8 +9,8 @@ in place of one per tensor.
 Families (``PROBLEM_FAMILIES``). "Streaming" means that every step draws the next ``STREAMING_BATCH_SIZE``
 samples of a pool that holds samples for ``STREAMING_POOL_STEPS`` steps. Within that many steps a sample is
 used for at most one update, so the loss on a batch before the update estimates the loss on unseen data and
-a rule cannot gain by memorizing training samples. ``steps_without_sample_reuse`` gives that number of steps
-for a list of problems.
+a rule cannot gain by memorizing training samples; ``update_rule_evaluation`` refuses to score a rule over
+more steps (``steps_without_sample_reuse``).
 
 ``noisy_regression_full_batch``
     ``tasks.RegressionTask`` with ``models.ManyLossMinimaModel``; every step uses all training samples
