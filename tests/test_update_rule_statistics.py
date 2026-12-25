@@ -828,7 +828,7 @@ def test_comparison_refuses_a_nan_or_an_infinite_value_of_either_rule_in_any_pos
         compare_candidate_with_baseline(good_values, bad_values)
 
 
-@pytest.mark.parametrize("function", (intersection_union_p_value,))
+@pytest.mark.parametrize("function", (intersection_union_p_value, holm_adjusted_p_values))
 @pytest.mark.parametrize("bad_value", (NOT_A_NUMBER, None, INFINITY, -0.01, 1.01))
 @pytest.mark.parametrize("position", (0, 1, 2))
 def test_functions_of_p_values_refuse_a_missing_value_and_a_value_outside_zero_to_one_in_any_position(

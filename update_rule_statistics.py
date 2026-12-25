@@ -60,8 +60,9 @@ the zeros (Cureton 1967); with few nonzero differences that approximation gives 
 It also asks scipy for that approximation under the old name ``"approx"``. ``sign_test_two_sided_p_value``
 has no one-sided p-value. ``largest_p_value`` ignores a NaN unless it comes first.
 
-``holm_adjusted_p_values`` and ``bootstrap_mean_interval`` are imported by those callers too and stay
-unchanged, because the new functions use them.
+``holm_adjusted_p_values`` and ``bootstrap_mean_interval`` are imported by those callers too and stay, because
+the new functions use them. ``holm_adjusted_p_values`` now refuses a NaN and a value outside the range from 0
+to 1; its result for every other input is the same as before.
 
 References
 
@@ -514,13 +515,16 @@ def holm_adjusted_p_values(p_values: Sequence[float]) -> List[float]:
     Rejecting the hypotheses whose adjusted p-value is at most the level keeps the probability of one or more
     false rejections at the level. The adjustment rests on Bonferroni's inequality alone, so it needs no
     assumption about how the tests depend on each other. An empty family gives an empty list.
+
+    Raises ValueError for a p-value that is missing (NaN or None) or outside the range from 0 to 1.
     """
-    family_size = len(p_values)
-    order = sorted(range(family_size), key=lambda index: p_values[index])
+    checked_p_values = _checked_p_values(p_values)
+    family_size = len(checked_p_values)
+    order = sorted(range(family_size), key=lambda index: checked_p_values[index])
     adjusted = [0.0] * family_size
     running_maximum = 0.0
     for rank, index in enumerate(order):
-        candidate_value = min(1.0, (family_size - rank) * float(p_values[index]))
+        candidate_value = min(1.0, (family_size - rank) * checked_p_values[index])
         running_maximum = max(running_maximum, candidate_value)
         adjusted[index] = running_maximum
     return adjusted
