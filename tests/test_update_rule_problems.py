@@ -148,7 +148,7 @@ def test_least_squares_training_inputs_have_the_stated_second_moment_and_curvatu
 
 def test_the_seed_ranges_of_all_problem_sets_and_families_are_disjoint():
     """Set s and family f draw from base_s + task_seed + FAMILY_SEED_OFFSETS[f] for task seeds in
-    [0, LARGEST_TASK_SEED); no two (set, family) pairs may share a seed."""
+    [0, TASK_SEED_UPPER_BOUND), that is up to LARGEST_TASK_SEED; no two (set, family) pairs may share a seed."""
     set_bases = [
         evolve_update_rules.META_TRAIN_SEED_BASE,
         evolve_update_rules.SELECTION_SEED_BASE,
@@ -156,7 +156,7 @@ def test_the_seed_ranges_of_all_problem_sets_and_families_are_disjoint():
         evolve_update_rules.RETUNING_SEED_BASE,
     ]
     ranges = sorted(
-        (set_base + offset, set_base + offset + evolve_update_rules.LARGEST_TASK_SEED)
+        (set_base + offset, set_base + offset + evolve_update_rules.TASK_SEED_UPPER_BOUND)
         for set_base in set_bases
         for offset in FAMILY_SEED_OFFSETS.values()
     )
