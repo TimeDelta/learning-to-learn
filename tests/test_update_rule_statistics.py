@@ -1239,17 +1239,14 @@ def test_module_docstring_cites_berger_under_the_title_of_the_article():
     assert "Multiple parameter hypothesis testing" not in documentation
 
 
-def test_module_docstring_names_exactly_the_functions_that_are_marked_as_old():
-    # Holds before and after the old functions are removed; fails when the docstring and the module disagree.
-    documentation = " ".join(update_rule_statistics.__doc__.split())
-    paragraph_on_old_functions = documentation.partition("Old functions.")[2]
-    sentence_that_lists_the_old_functions = paragraph_on_old_functions.partition(" are kept unchanged until")[0]
-    names_in_the_sentence = sorted(re.findall(r"``(\w+)``", sentence_that_lists_the_old_functions))
-    functions_marked_as_old = sorted(
-        name
-        for name, member in vars(update_rule_statistics).items()
-        if inspect.isfunction(member)
-        and member.__module__ == update_rule_statistics.__name__
-        and (member.__doc__ or "").startswith("Old:")
-    )
-    assert names_in_the_sentence == functions_marked_as_old
+def test_module_docstring_names_only_functions_and_constants_that_the_module_defines():
+    names = set(re.findall(r"``(\w+)``", update_rule_statistics.__doc__))
+    assert {
+        "exact_signed_rank_test",
+        "hodges_lehmann_upper_bound",
+        "LARGEST_SAMPLE_SIZE_FOR_EXACT_DISTRIBUTION",
+    } <= names
+    for name in sorted(names):
+        assert hasattr(update_rule_statistics, name), name
+        member = getattr(update_rule_statistics, name)
+        assert not inspect.isfunction(member) or member.__module__ == update_rule_statistics.__name__, name
