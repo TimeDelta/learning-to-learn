@@ -108,8 +108,10 @@ A run refuses a directory that holds one of these files unless ``--overwrite-out
 removes them first. All JSON files write a missing number (NaN, infinity) as null.
 
 ``protocol.json``, written after the problems are drawn and before any rule is scored:
-    ``arguments``: every command-line argument after defaults are resolved; ``output_dir`` and ``config_file``
-    are left out and replaced by ``output_directory_name`` and ``config_file_name`` (base names).
+    ``arguments``: every command-line argument after defaults are resolved, under its name in the namespace of
+    ``build_argument_parser`` (``population_size``, ``generations``, ``rules_per_search`` and so on);
+    ``output_dir`` and ``config_file`` are left out and replaced by ``output_directory_name`` and
+    ``config_file_name`` (base names).
     ``task_seed``, ``search_seed`` and ``largest_generation_count`` (``largest_generation_count_for``).
     ``problem_sets``: for ``meta_training``, ``selection``, ``held_out`` and ``retuning``, the ``seed`` passed
     to ``make_problem_suite``, ``families``, ``problems_per_family``, ``seed_by_family`` (seed plus the
@@ -119,7 +121,8 @@ removes them first. All JSON files write a missing number (NaN, infinity) as nul
     ``code``: ``git_commit``, ``git_changed_tracked_files``, ``git_untracked_files`` (empty outside a git
     checkout), ``source_file_sha256`` (the repository files of the Python modules this process has loaded,
     tests left out), ``config_file_sha256`` and ``config_text``.
-    ``environment``: versions of Python, torch, NumPy, SciPy and neat-python and the platform.
+    ``environment``: the versions ``python``, ``torch``, ``numpy``, ``scipy`` and ``neat_python`` and the
+    ``platform``.
     ``validity``, ``budget``, ``selection``: the rules of steps 3 and 4 in words.
     ``primary_analysis``: ``candidate``, ``candidate_search_mode``, ``candidate_is_run`` and
     ``reason_without_candidate`` (null when the candidate is run), ``comparison`` (the key of
@@ -128,7 +131,8 @@ removes them first. All JSON files write a missing number (NaN, infinity) as nul
     ``claims`` (for each: ``name``, ``comparator``, ``comparator_resolution``, ``comparator_is_run``) and
     ``multiplicity``.
     ``secondary_analyses``: what the other tests are and how Holm's adjustment is applied to them.
-    ``combining_runs``: the rule by which the summary script combines runs.
+    ``combining_runs``: the rule by which the summary script combines runs, in words: ``unit``,
+    ``per_run_number``, ``per_family_report``, ``claim_over_families`` and ``differing_protocols``.
 
 ``selection.json``, written after selection and before any held-out problem is scored:
     ``selection_problem_set`` (``selection``, or ``meta_training`` with ``--selection-problems 0``),
@@ -187,8 +191,13 @@ removes them first. All JSON files write a missing number (NaN, infinity) as nul
     could not be run;
     ``tests``: by candidate, family, score field and other rule, ``problems``, ``candidate_lower_on_problems``,
     ``candidate_higher_on_problems``, ``candidate_equal_on_problems``, ``share_of_problems_candidate_lower``,
-    ``signed_rank_test``, ``hodges_lehmann`` and ``descriptive_mean_difference_depends_on_cap``
-    (``update_rule_statistics.compare_candidate_with_baseline``), ``discordant_count_candidate_ends_above_initial``,
+    ``signed_rank_test`` (``rank_sum_candidate_lower``, ``rank_sum_candidate_higher``,
+    ``one_sided_p_candidate_lower``, ``one_sided_p_candidate_higher`` and ``two_sided_p``), ``hodges_lehmann``
+    (``estimate``, ``interval``, ``achieved_confidence`` and ``requested_confidence``; the interval is null when
+    the family has too few problems for the requested confidence) and
+    ``descriptive_mean_difference_depends_on_cap`` (``mean``, ``bootstrap_interval`` and
+    ``bootstrap_nominal_confidence``), all from ``update_rule_statistics.compare_candidate_with_baseline``;
+    ``discordant_count_candidate_ends_above_initial``,
     ``discordant_count_other_ends_above_initial``, ``holm_adjusted_one_sided_p_candidate_lower`` and
     ``holm_family_size``; a field that is not defined on every problem of a family is not tested there;
     ``claims_over_families``: by candidate, score field and other rule, ``one_sided_p_candidate_lower_by_family``,
@@ -208,7 +217,9 @@ removes them first. All JSON files write a missing number (NaN, infinity) as nul
     ``claim_families``; at ``--steps`` the marked rules are those without a valid update scale.
     ``primary_analysis`` (``primary_analysis_result``): ``candidate``, ``comparison``, ``families``,
     ``score_field``, ``level``, ``available`` and ``reason`` (why not, when not available),
-    ``candidate_valid_on_selection_problems`` and ``claims``: by claim name, ``comparator`` (the resolved rule),
+    ``candidate_valid_on_selection_problems`` and ``claims``: by claim name (``lower_than_the_best_tuned_seed``
+    and ``lower_than_constants_only``, the ``name`` entries of ``protocol["primary_analysis"]["claims"]``),
+    ``comparator`` (the resolved rule),
     ``available``, ``reason``, ``comparator_valid_on_selection_problems``, ``by_family`` (``problem_count``,
     ``one_sided_p_candidate_lower``, ``hodges_lehmann``, ``share_of_problems_candidate_lower``,
     ``candidate_lower_on_problems``, ``candidate_higher_on_problems``, ``candidate_equal_on_problems``,
@@ -216,7 +227,9 @@ removes them first. All JSON files write a missing number (NaN, infinity) as nul
     ``discordant_count_comparator_ends_above_initial``), ``intersection_union_p_value``,
     ``candidate_lower_on_the_typical_problem_in_every_family``, ``holm_adjusted_p_value`` and
     ``holds_at_level``.
-    ``largest_holm_family_size`` and ``seconds`` (by stage).
+    ``largest_holm_family_size`` and ``seconds``: wall-clock seconds by stage (``seed_rule_tuning``,
+    ``random_search``, ``evolution_evolved`` and ``evolution_constants_only`` for the evolutions that ran,
+    ``selection``, ``held_out_comparison``, ``retuned_comparison`` and ``total``).
 
 ``per_problem_log_ratios.json.gz``: ``comparison`` and ``comparison_update_scale_retuned`` with the same keys
 as in ``summary.json``, each comparison with ``problem_families``, ``per_problem_log_ratios`` (by rule and score

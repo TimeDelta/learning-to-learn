@@ -12,6 +12,7 @@ import gzip
 import json
 import os
 import pickle
+import re
 import shutil
 import subprocess
 
@@ -54,8 +55,21 @@ from evolve_update_rules import (
     protocol_arguments,
     resolve_arguments,
 )
-from update_rule_graph import SEED_RULES, build_seed_genomes, structure_signature, update_scale_of
-from update_rule_problems import FAMILY_SEED_OFFSETS, STREAMING_POOL_STEPS, make_problem_suite, make_problems
+from update_rule_evaluation import SCORE_FIELDS
+from update_rule_graph import (
+    SEED_HYPERPARAMETER_RANGES,
+    SEED_RULES,
+    build_seed_genomes,
+    structure_signature,
+    update_scale_of,
+)
+from update_rule_problems import (
+    FAMILY_SEED_OFFSETS,
+    PROBLEM_FAMILIES,
+    STREAMING_POOL_STEPS,
+    make_problem_suite,
+    make_problems,
+)
 from update_rule_statistics import compare_candidate_with_baseline, holm_adjusted_p_values
 from utility import REPOSITORY_ROOT
 
@@ -152,52 +166,54 @@ def test_the_files_have_the_documented_top_level_keys_and_the_summary_repeats_pr
             assert tuple(comparison) == PER_PROBLEM_KEYS
 
 
+# The hyperparameter names of the seed rules: keys of ``hyperparameters`` records.
+HYPERPARAMETER_NAMES = {"learning_rate"} | {
+    name for ranges_of_seed_rule in SEED_HYPERPARAMETER_RANGES.values() for name in ranges_of_seed_rule
+}
+
+
+def _is_a_data_key(key, rule_names):
+    """Keys that are values (rule, family, field, mode, comparison, file and hyperparameter names, numbers and
+    digests), not names of entries that the docstring has to name."""
+    if key in rule_names or key in PROBLEM_FAMILIES or key in SCORE_FIELDS or key in SEARCH_MODES:
+        return True
+    if key in HYPERPARAMETER_NAMES or key.endswith(".py"):
+        return True
+    if re.fullmatch(r"held_out_\d+_steps", key) or re.fullmatch(r"[0-9a-f]{64}", key):
+        return True
+    try:
+        float(key)
+    except ValueError:
+        return False
+    return True
+
+
+def _undocumented_keys(record, rule_names, documented_names, path, found):
+    if isinstance(record, dict):
+        for key, value in record.items():
+            if key not in documented_names and not _is_a_data_key(key, rule_names):
+                found.setdefault(key, path)
+            _undocumented_keys(value, rule_names, documented_names, f"{path}/{key}", found)
+    elif isinstance(record, list):
+        for value in record:
+            _undocumented_keys(value, rule_names, documented_names, f"{path}[]", found)
+    return found
+
+
 def test_the_module_docstring_names_every_key_that_the_files_hold(run_files):
-    documentation = evolve_update_rules.__doc__
-    protocol, selection, summary = run_files["protocol"], run_files["selection"], run_files["summary"]
-    any_method = next(iter(selection["methods"].values()))
-    any_evolution = summary["evolutions"]["evolved"]
-    held_out_comparison = summary["comparison"][f"held_out_{STEPS}_steps"]
-    any_rule_row = held_out_comparison["rules"]["sgd"]
-    any_family_row = next(iter(any_rule_row["by_family"].values()))
-    any_test = next(test for *_, test in _all_tests(held_out_comparison))
-    any_claim = next(
-        iter(held_out_comparison["claims_over_families"]["evolved"]["final_validation_log_ratio"].values())
+    documented_names = set(re.findall(r"``([A-Za-z_][A-Za-z0-9_]*)``", evolve_update_rules.__doc__))
+    rule_names = set(run_files["rules"])
+    undocumented = {}
+    for file_name in ("protocol", "selection", "summary", "per_problem"):
+        for key, path in _undocumented_keys(run_files[file_name], rule_names, documented_names, file_name, {}).items():
+            undocumented.setdefault(key, path)
+    arguments = set(run_files["protocol"]["arguments"])
+    undocumented = {key: path for key, path in undocumented.items() if not path.endswith("/arguments")}
+    assert not undocumented, f"keys that the module docstring does not name, with where they are: {undocumented}"
+    # the arguments are recorded under the names of the argument parser
+    assert arguments - {"output_directory_name", "config_file_name"} <= set(
+        vars(build_argument_parser().parse_args([]))
     )
-    any_retuning = next(iter(summary["update_scale_retuning"].values()))
-    primary_claim = summary["primary_analysis"]["claims"]["lower_than_the_best_tuned_seed"]
-    key_groups = {
-        "protocol": protocol,
-        "problem set": protocol["problem_sets"]["meta_training"],
-        "code": protocol["code"],
-        "primary analysis": protocol["primary_analysis"],
-        "primary claim": protocol["primary_analysis"]["claims"][0],
-        "selection": selection,
-        "method": any_method,
-        "best tuned seed": selection["best_tuned_seed"],
-        "primary candidate": selection["primary_candidate"],
-        "long horizon check": selection["long_horizon_check"],
-        "summary": summary,
-        "seed rule tuning": next(iter(summary["seed_rule_tuning"].values())),
-        "random search": summary["random_search"],
-        "random search of a seed rule": summary["random_search"]["by_seed_rule"]["adam"],
-        "evolution": any_evolution,
-        "generation": any_evolution["history"][0],
-        "comparison": held_out_comparison,
-        "rule row": any_rule_row,
-        "family row": any_family_row,
-        "test": any_test,
-        "claim over families": any_claim,
-        "claim over every tuned seed": held_out_comparison["every_tuned_seed"]["evolved"]["final_validation_log_ratio"],
-        "update scale retuning": any_retuning,
-        "retuning of a rule": next(iter(any_retuning["rules"].values())),
-        "primary analysis result": summary["primary_analysis"],
-        "primary claim result": primary_claim,
-        "primary claim in a family": next(iter(primary_claim["by_family"].values())),
-    }
-    for group_name, record in key_groups.items():
-        undocumented = [key for key in record if f"``{key}``" not in documentation]
-        assert not undocumented, f"keys of the {group_name} that the module docstring does not name: {undocumented}"
 
 
 def test_the_files_hold_only_numbers_that_json_defines(small_update_rule_run):
