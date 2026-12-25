@@ -5,7 +5,9 @@ import math
 import random
 
 import neat
+import numpy as np
 import pytest
+import scipy.stats
 import torch
 from update_rule_test_helpers import connect, load_update_rule_config, run_rule, set_node
 
@@ -258,6 +260,63 @@ def test_no_mutation_flips_whether_a_connection_is_enabled(neat_config):
             connection.weight, connection.enabled = 0.1, enabled
             connection.mutate(neat_config.genome_config)
             assert connection.enabled is enabled and connection.weight != 0.1
+
+
+def _mutated_weights(neat_config, weight, count, seed):
+    """``count`` weights, each from one mutation of a fresh connection with ``weight``."""
+    neat_config.genome_config.weight_mutate_rate = 1.0
+    random.seed(seed)
+    mutated = []
+    for _ in range(count):
+        connection = LogScaleConnectionGene((-1, 0))
+        connection.weight, connection.enabled = weight, True
+        connection.mutate(neat_config.genome_config)
+        mutated.append(connection.weight)
+    return np.array(mutated)
+
+
+def _assert_log_normal_with_the_stated_spread(log_factors):
+    """mean 0 and standard deviation LOG_SCALE_STDEV, and scipy's Kolmogorov-Smirnov test does not reject the
+    normal distribution with these parameters."""
+    spread = LogScaleConnectionGene.LOG_SCALE_STDEV
+    assert abs(float(log_factors.mean())) < 0.03
+    assert float(log_factors.std()) == pytest.approx(spread, rel=0.05)
+    assert scipy.stats.kstest(log_factors, "norm", args=(0.0, spread)).pvalue > 0.001
+
+
+# 0.5 and 1 are the ends of the range of decay-like weights, which is open at both ends
+@pytest.mark.parametrize("weight", [1e-3, 0.5, 1.0, 3.0, -0.9, -2.0])
+def test_a_weight_outside_the_decay_range_is_multiplied_by_a_log_normal_factor_and_its_sign_flips_rarely(
+    neat_config, weight
+):
+    mutated = _mutated_weights(neat_config, weight, count=4000, seed=7)
+    share_flipped = float(np.mean(np.sign(mutated) != np.sign(weight)))
+    assert abs(share_flipped - LogScaleConnectionGene.SIGN_FLIP_PROBABILITY) < 0.01
+    _assert_log_normal_with_the_stated_spread(np.log(np.abs(mutated) / abs(weight)))
+    assert len(np.unique(mutated)) == len(mutated)
+
+
+@pytest.mark.parametrize("weight", [0.9, 0.999])
+def test_a_decay_weight_moves_by_a_log_normal_factor_on_one_minus_the_weight_and_stays_below_one(neat_config, weight):
+    mutated = _mutated_weights(neat_config, weight, count=4000, seed=8)
+    share_flipped = float(np.mean(mutated < 0.0))
+    assert abs(share_flipped - LogScaleConnectionGene.SIGN_FLIP_PROBABILITY) < 0.01
+    magnitudes = np.abs(mutated)
+    assert magnitudes.min() >= 0.5 and magnitudes.max() <= 1.0 - 1e-6
+    _assert_log_normal_with_the_stated_spread(np.log((1.0 - magnitudes) / (1.0 - weight)))
+
+
+def test_a_mutated_weight_is_clipped_to_the_weight_bounds_of_the_config(neat_config):
+    bound = neat_config.genome_config.weight_max_value
+    assert neat_config.genome_config.weight_min_value == -bound
+    weight = bound - 1.0
+    mutated = _mutated_weights(neat_config, weight, count=2000, seed=9)
+    assert mutated.max() == bound and mutated.min() == -bound
+    # a draw whose factor is above bound / weight ends on a bound, with or without a sign flip
+    expected_share_on_a_bound = scipy.stats.norm.sf(
+        math.log(bound / weight), scale=LogScaleConnectionGene.LOG_SCALE_STDEV
+    )
+    assert float(np.mean(np.abs(mutated) == bound)) == pytest.approx(expected_share_on_a_bound, abs=0.04)
 
 
 def test_the_constants_only_search_makes_no_structural_change(neat_config):
