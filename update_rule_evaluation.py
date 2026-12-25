@@ -1,0 +1,406 @@
+"""Score update rules (update_rule_graph.py) on problems (update_rule_problems.py).
+
+Losses are reported as log ratios to the loss before the first step, so that problems of different scale
+contribute equally; a mean log ratio over problems is the log of a geometric mean. Four quantities are kept
+for every run of a rule on a problem:
+
+``final_validation_log_ratio``
+    validation loss after the last step / validation loss before the first step
+``training_area_log_ratio``
+    mean, over steps, of the loss on the training batch before that step's update / the same loss at step 1.
+    On a streaming problem every batch is new to the model, so this is a loss on unseen data.
+``validation_area_log_ratio``
+    mean of the validation loss at ``VALIDATION_CHECKPOINT_COUNT`` evenly spaced steps / validation loss
+    before the first step
+``final_training_log_ratio``
+    loss on all training samples after the last step / the same loss before the first step. Not defined
+    (NaN) for a streaming problem, which has no fixed training set.
+
+A run has diverged when a loss or a parameter stops being finite or the final validation loss is at least
+``exp(LOG_RATIO_CAP)`` times the initial one; it gets ``LOG_RATIO_CAP`` for all four quantities. A loss ratio
+below ``exp(LOG_RATIO_FLOOR)`` is reported as ``LOG_RATIO_FLOOR``: single-precision arithmetic cannot resolve
+smaller ratios on the least-squares problems, where the lowest loss is zero.
+
+Several families of problems can be scored together. Their log ratios differ in spread by two orders of
+magnitude (tuned seed rules differ by about 0.02 on noisy regression and by more than 1 on least squares),
+so a plain mean over all problems would be decided by one family. ``FamilyStandardization`` puts every
+family on one scale: (family mean - center) / scale, with center and scale taken from the tuned seed rules.
+
+``RuleEvaluator`` scores many rules on one set of problems, in worker processes when asked to, and keeps
+the score of every rule it has seen, so a genome that survives unchanged into the next generation is not
+run again. Scoring is deterministic: a rule's score does not depend on the worker that computed it.
+
+Scoring runs with one intra-op thread (``one_intra_op_thread``). The models have a few hundred parameters,
+so more threads cannot help, and when the cores are busy they cost two orders of magnitude: ten steps on
+two problems took 3.9 s with four threads and 0.017 s with one on a loaded four-core machine.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import math
+import multiprocessing
+from dataclasses import dataclass, field
+from typing import Dict, Hashable, Iterator, List, Optional, Sequence, Tuple
+
+import numpy as np
+import torch
+
+from update_rule_graph import (
+    ACTIVATION_FUNCTIONS,
+    AGGREGATION_FUNCTIONS,
+    UpdateRuleOptimizer,
+    required_node_keys,
+    update_scale_of,
+)
+from update_rule_problems import EvaluationProblem, problem_indices_by_family
+
+# The logarithm of a loss ratio is kept inside [LOG_RATIO_FLOOR, LOG_RATIO_CAP].
+LOG_RATIO_CAP = math.log(1.0e3)
+LOG_RATIO_FLOOR = math.log(1.0e-12)
+VALIDATION_CHECKPOINT_COUNT = 10
+FLAT_PARAMETER_NAME = "all_parameters"
+# Names of the mean log ratios of a RuleScore, in the order they are reported.
+SCORE_FIELDS: Tuple[str, ...] = (
+    "training_area_log_ratio",
+    "validation_area_log_ratio",
+    "final_training_log_ratio",
+    "final_validation_log_ratio",
+)
+# The smallest scale FamilyStandardization divides by.
+SMALLEST_STANDARDIZATION_SCALE = 1.0e-6
+
+
+@dataclass
+class ProblemOutcome:
+    """The four log ratios of one rule on one problem."""
+
+    final_validation_log_ratio: float
+    training_area_log_ratio: float
+    validation_area_log_ratio: float
+    final_training_log_ratio: float
+    diverged: bool = False
+
+
+DIVERGED_OUTCOME = ProblemOutcome(LOG_RATIO_CAP, LOG_RATIO_CAP, LOG_RATIO_CAP, LOG_RATIO_CAP, diverged=True)
+
+
+@dataclass
+class RuleScore:
+    """Means over problems, and the per-problem values the means were taken from."""
+
+    valid: bool
+    final_validation_log_ratio: float
+    training_area_log_ratio: float
+    per_problem_final_validation_log_ratio: List[float]
+    per_problem_training_area_log_ratio: List[float]
+    validation_area_log_ratio: float = 0.0
+    final_training_log_ratio: float = 0.0
+    per_problem_validation_area_log_ratio: List[float] = field(default_factory=list)
+    per_problem_final_training_log_ratio: List[float] = field(default_factory=list)
+    per_problem_diverged: List[bool] = field(default_factory=list)
+    # family -> score field -> mean over the problems of that family
+    family_means: Dict[str, Dict[str, float]] = field(default_factory=dict)
+
+    @property
+    def diverged_problem_count(self) -> int:
+        return int(sum(self.per_problem_diverged))
+
+
+INVALID_SCORE = RuleScore(False, LOG_RATIO_CAP, LOG_RATIO_CAP, [], [], LOG_RATIO_CAP, LOG_RATIO_CAP, [], [])
+
+
+class _FunctionLookup:
+    def __init__(self, functions: Dict) -> None:
+        self.functions = functions
+
+    def get(self, name: str):
+        return self.functions[name]
+
+
+class TensorFunctionSets:
+    """The two lookups ``UpdateRuleOptimizer`` reads from a genome config.
+
+    ``update_rule_graph.register_tensor_functions`` installs exactly these functions in a NEAT genome
+    config. A worker process uses this object in place of the config, which holds an ``itertools.count``
+    that is not meant to be pickled.
+    """
+
+    def __init__(self) -> None:
+        self.activation_defs = _FunctionLookup(ACTIVATION_FUNCTIONS)
+        self.aggregation_function_defs = _FunctionLookup(AGGREGATION_FUNCTIONS)
+
+
+TENSOR_FUNCTION_SETS = TensorFunctionSets()
+
+
+def capped_log_ratio(value: float, reference: float) -> float:
+    """log(value / reference), kept inside [LOG_RATIO_FLOOR, LOG_RATIO_CAP]; the cap for a non-finite value."""
+    if not math.isfinite(value):
+        return LOG_RATIO_CAP
+    if value <= 0.0:
+        return LOG_RATIO_FLOOR
+    return max(LOG_RATIO_FLOOR, min(LOG_RATIO_CAP, math.log(value / reference)))
+
+
+def mean_of_defined(values: Sequence[float]) -> float:
+    """Mean of the values that are not NaN; NaN when there is none."""
+    defined_values = [value for value in values if not math.isnan(value)]
+    return float(np.mean(defined_values)) if defined_values else float("nan")
+
+
+def validation_checkpoint_steps(steps: int, checkpoint_count: int = VALIDATION_CHECKPOINT_COUNT) -> List[int]:
+    """Numbers of completed steps after which validation loss is measured; the last one is ``steps``."""
+    checkpoints = {max(1, round(index * steps / checkpoint_count)) for index in range(1, checkpoint_count + 1)}
+    return sorted(checkpoints)
+
+
+def run_rule_on_problem(optimizer: UpdateRuleOptimizer, problem: EvaluationProblem, steps: int) -> ProblemOutcome:
+    """Train the problem's model for ``steps`` steps with ``optimizer`` and return the four log ratios."""
+    optimizer.reset()
+    flat_parameters = problem.initial_flat_parameters.clone()
+    initial_validation_loss = problem.validation_loss(flat_parameters)
+    has_fixed_training_set = not problem.is_streaming
+    if has_fixed_training_set:
+        with torch.no_grad():
+            initial_full_training_loss = float(
+                problem.loss(flat_parameters, problem.train_inputs, problem.train_targets)
+            )
+    checkpoint_steps = set(validation_checkpoint_steps(steps))
+    previous_loss = torch.zeros(())
+    batch_losses: List[float] = []
+    checkpoint_validation_losses: List[float] = []
+    for step_index in range(steps):
+        leaf_parameters = flat_parameters.detach().requires_grad_(True)
+        batch_inputs, batch_targets = problem.training_batch(step_index)
+        loss = problem.loss(leaf_parameters, batch_inputs, batch_targets)
+        loss_value = float(loss.detach())
+        if not math.isfinite(loss_value):
+            return DIVERGED_OUTCOME
+        batch_losses.append(loss_value)
+        (gradient,) = torch.autograd.grad(loss, [leaf_parameters], allow_unused=True)
+        new_values = optimizer.step(
+            loss.detach(), previous_loss, [(FLAT_PARAMETER_NAME, leaf_parameters.detach())], [gradient]
+        )
+        flat_parameters = new_values[FLAT_PARAMETER_NAME]
+        if not bool(torch.isfinite(flat_parameters).all()):
+            return DIVERGED_OUTCOME
+        previous_loss = loss.detach()
+        if step_index + 1 in checkpoint_steps:
+            checkpoint_validation_losses.append(problem.validation_loss(flat_parameters))
+    final_validation_log_ratio = capped_log_ratio(checkpoint_validation_losses[-1], initial_validation_loss)
+    if final_validation_log_ratio >= LOG_RATIO_CAP:
+        return DIVERGED_OUTCOME
+    final_training_log_ratio = float("nan")
+    if has_fixed_training_set:
+        with torch.no_grad():
+            final_full_training_loss = float(problem.loss(flat_parameters, problem.train_inputs, problem.train_targets))
+        final_training_log_ratio = capped_log_ratio(final_full_training_loss, initial_full_training_loss)
+    return ProblemOutcome(
+        final_validation_log_ratio=final_validation_log_ratio,
+        training_area_log_ratio=capped_log_ratio(float(np.mean(batch_losses)), batch_losses[0]),
+        validation_area_log_ratio=capped_log_ratio(
+            float(np.mean(checkpoint_validation_losses)), initial_validation_loss
+        ),
+        final_training_log_ratio=final_training_log_ratio,
+    )
+
+
+@contextlib.contextmanager
+def one_intra_op_thread() -> Iterator[None]:
+    """Run the enclosed code with one torch intra-op thread and restore the previous setting afterwards."""
+    previous_thread_count = torch.get_num_threads()
+    if previous_thread_count != 1:
+        torch.set_num_threads(1)
+    try:
+        yield
+    finally:
+        if previous_thread_count != 1:
+            torch.set_num_threads(previous_thread_count)
+
+
+def score_rule(genome, genome_config, problems: Sequence[EvaluationProblem], steps: int) -> RuleScore:
+    """Score one genome on every problem.
+
+    A rule is valid when it diverges on no problem and lowers the validation loss, on average, in every
+    family of problems.
+    """
+    try:
+        optimizer = UpdateRuleOptimizer(genome, genome_config)
+    except ValueError:  # the graph has a cycle
+        return INVALID_SCORE
+    with one_intra_op_thread():
+        outcomes = [run_rule_on_problem(optimizer, problem, steps) for problem in problems]
+    per_problem = {field_name: [getattr(outcome, field_name) for outcome in outcomes] for field_name in SCORE_FIELDS}
+    per_problem_diverged = [outcome.diverged for outcome in outcomes]
+    family_means = {
+        family: {
+            field_name: mean_of_defined([per_problem[field_name][index] for index in problem_indices])
+            for field_name in SCORE_FIELDS
+        }
+        for family, problem_indices in problem_indices_by_family(problems).items()
+    }
+    lowers_validation_loss_in_every_family = all(
+        means["final_validation_log_ratio"] < 0.0 for means in family_means.values()
+    )
+    return RuleScore(
+        valid=lowers_validation_loss_in_every_family and not any(per_problem_diverged),
+        final_validation_log_ratio=mean_of_defined(per_problem["final_validation_log_ratio"]),
+        training_area_log_ratio=mean_of_defined(per_problem["training_area_log_ratio"]),
+        per_problem_final_validation_log_ratio=per_problem["final_validation_log_ratio"],
+        per_problem_training_area_log_ratio=per_problem["training_area_log_ratio"],
+        validation_area_log_ratio=mean_of_defined(per_problem["validation_area_log_ratio"]),
+        final_training_log_ratio=mean_of_defined(per_problem["final_training_log_ratio"]),
+        per_problem_validation_area_log_ratio=per_problem["validation_area_log_ratio"],
+        per_problem_final_training_log_ratio=per_problem["final_training_log_ratio"],
+        per_problem_diverged=per_problem_diverged,
+        family_means=family_means,
+    )
+
+
+@dataclass
+class FamilyStandardization:
+    """Puts the family means of several problem families on one scale.
+
+    ``center[family][field]`` and ``scale[family][field]`` are the mean and the standard deviation, over
+    the seed rules, of the family mean each seed reaches at the learning rate that is best for that family
+    (``evolve_update_rules.tune_seed_learning_rates``). The standardized value of a rule is the mean, over
+    the families, of (family mean - center) / scale: 0 is the average tuned seed, and -1 is one
+    between-seed standard deviation better than it in every family.
+    """
+
+    center: Dict[str, Dict[str, float]]
+    scale: Dict[str, Dict[str, float]]
+
+    @property
+    def families(self) -> List[str]:
+        return list(self.center)
+
+    def standardized_family_value(self, family_mean: float, family: str, field_name: str) -> float:
+        scale = max(SMALLEST_STANDARDIZATION_SCALE, self.scale[family][field_name])
+        return (family_mean - self.center[family][field_name]) / scale
+
+    def standardized_value(self, score: RuleScore, field_name: str) -> float:
+        """Mean over this object's families of the standardized family means of ``score``."""
+        if not score.family_means:
+            return LOG_RATIO_CAP / SMALLEST_STANDARDIZATION_SCALE
+        missing_families = [family for family in self.center if family not in score.family_means]
+        if missing_families:
+            raise ValueError(f"the score has no problems of the families {missing_families}")
+        return float(
+            np.mean(
+                [
+                    self.standardized_family_value(score.family_means[family][field_name], family, field_name)
+                    for family in self.center
+                ]
+            )
+        )
+
+    def standardized_per_problem_values(
+        self, score: RuleScore, problems: Sequence[EvaluationProblem], field_name: str
+    ) -> List[float]:
+        """Per-problem values divided by the scale of their family, so that differences between two rules
+        are comparable across families; NaN for a problem whose family this object does not cover."""
+        per_problem_values = getattr(score, f"per_problem_{field_name}")
+        return [
+            (
+                value / max(SMALLEST_STANDARDIZATION_SCALE, self.scale[problem.family][field_name])
+                if problem.family in self.scale
+                else float("nan")
+            )
+            for value, problem in zip(per_problem_values, problems)
+        ]
+
+
+def rule_content_key(genome) -> Hashable:
+    """Everything the interpreter reads from a genome: two genomes with equal keys compute the same updates."""
+    required = required_node_keys(genome)
+    nodes = tuple(
+        sorted(
+            (
+                node_key,
+                genome.nodes[node_key].activation,
+                genome.nodes[node_key].aggregation,
+                float(genome.nodes[node_key].bias),
+                float(genome.nodes[node_key].response),
+            )
+            for node_key in required
+        )
+    )
+    connections = tuple(
+        sorted(
+            (source_key, target_key, float(connection.weight))
+            for (source_key, target_key), connection in genome.connections.items()
+            if connection.enabled and target_key in required
+        )
+    )
+    return nodes, connections, update_scale_of(genome)
+
+
+# State of one worker process, set by _initialize_worker.
+_worker_problems: List[EvaluationProblem] = []
+_worker_steps = 0
+
+
+def _initialize_worker(problems: Sequence[EvaluationProblem], steps: int) -> None:
+    global _worker_problems, _worker_steps
+    torch.set_num_threads(1)
+    _worker_problems = list(problems)
+    _worker_steps = steps
+
+
+def _score_in_worker(genome) -> RuleScore:
+    return score_rule(genome, TENSOR_FUNCTION_SETS, _worker_problems, _worker_steps)
+
+
+class RuleEvaluator:
+    """Scores genomes on a fixed set of problems for a fixed number of steps."""
+
+    def __init__(self, problems: Sequence[EvaluationProblem], steps: int, worker_count: int = 1) -> None:
+        self.problems = list(problems)
+        self.steps = steps
+        self.worker_count = max(1, int(worker_count))
+        self.rules_run = 0  # scores computed, as opposed to read from the cache
+        self._score_by_content_key: Dict[Hashable, RuleScore] = {}
+        self._pool: Optional[multiprocessing.pool.Pool] = None
+        if self.worker_count > 1:
+            # "spawn" starts every worker from a fresh interpreter: no thread or lock state is inherited
+            # from this process, and the behaviour is the same on Linux, macOS and Windows.
+            self._pool = multiprocessing.get_context("spawn").Pool(
+                self.worker_count, initializer=_initialize_worker, initargs=(self.problems, self.steps)
+            )
+
+    def score_many(self, genomes: Sequence) -> List[RuleScore]:
+        """Return the score of every genome, in order."""
+        content_keys = [rule_content_key(genome) for genome in genomes]
+        genome_by_missing_key: Dict[Hashable, object] = {}
+        for genome, content_key in zip(genomes, content_keys):
+            if content_key not in self._score_by_content_key and content_key not in genome_by_missing_key:
+                genome_by_missing_key[content_key] = genome
+        missing_genomes = list(genome_by_missing_key.values())
+        if self._pool is not None and len(missing_genomes) > 1:
+            chunk_size = max(1, len(missing_genomes) // (4 * self.worker_count))
+            new_scores = self._pool.map(_score_in_worker, missing_genomes, chunksize=chunk_size)
+        else:
+            new_scores = [
+                score_rule(genome, TENSOR_FUNCTION_SETS, self.problems, self.steps) for genome in missing_genomes
+            ]
+        for content_key, score in zip(genome_by_missing_key, new_scores):
+            self._score_by_content_key[content_key] = score
+        self.rules_run += len(missing_genomes)
+        return [self._score_by_content_key[content_key] for content_key in content_keys]
+
+    def score(self, genome) -> RuleScore:
+        return self.score_many([genome])[0]
+
+    def close(self) -> None:
+        if self._pool is not None:
+            self._pool.close()
+            self._pool.join()
+            self._pool = None
+
+    def __enter__(self) -> "RuleEvaluator":
+        return self
+
+    def __exit__(self, exception_type, exception_value, traceback) -> None:
+        self.close()

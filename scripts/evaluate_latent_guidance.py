@@ -272,7 +272,7 @@ def main() -> None:
         UpdateRuleGenome, neat.DefaultReproduction, neat.DefaultSpeciesSet, neat.DefaultStagnation, args.config_file
     )
     problems = make_problems(args.meta_train_tasks, random_seed=args.random_seed)
-    tuned_seeds, _ = tune_seed_learning_rates(config.genome_config, problems, args.steps)
+    tuned_seeds, _ = tune_seed_learning_rates(config.genome_config, problems, args.steps, "training_area")
 
     scoring_start = time.perf_counter()
     rules, scores = build_scored_rules(config, tuned_seeds, problems, args.steps, args.rules, args.max_mutations)
@@ -299,7 +299,9 @@ def main() -> None:
     trainer.train(epochs=args.epochs, batch_size=args.batch_size, kl_weight=args.kl_weight, verbose=False)
     training_seconds = time.perf_counter() - training_start
     final_loss_terms = [float(value) for value in trainer.loss_history[-1]] if trainer.loss_history else []
-    logger.info("trained the VAE for %d epochs in %.0f s; last loss terms %s", args.epochs, training_seconds, final_loss_terms)
+    logger.info(
+        "trained the VAE for %d epochs in %.0f s; last loss terms %s", args.epochs, training_seconds, final_loss_terms
+    )
 
     # 1. Prediction
     area_index = trainer.sorted_metrics.index(TrainingLossArea)

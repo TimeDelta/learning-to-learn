@@ -15,13 +15,17 @@ from evolve_update_rules import (
     structure_signature,
 )
 from update_rule_graph import (
+    SEED_HYPERPARAMETER_RANGES,
     SEED_RULES,
     UpdateRuleGenome,
     UpdateRuleOptimizer,
     build_seed_genomes,
     describe_update_rule,
     rule_complexity,
+    sample_seed_hyperparameters,
     scale_learning_rate,
+    scale_update,
+    update_scale_of,
 )
 
 
@@ -93,6 +97,111 @@ def test_seed_rule_matches_the_torch_optimizer(seed_name, seeds, neat_config):
     actual = _run_seed_rule(seeds[seed_name], neat_config.genome_config, initial_values, step_count=12)
     for expected_value, actual_value in zip(expected, actual):
         assert torch.allclose(expected_value, actual_value, rtol=1e-4, atol=1e-6)
+
+
+# name -> (learning rate, hyperparameters of the seed builder, the torch optimizer with the same settings)
+TORCH_REFERENCES_WITH_OTHER_HYPERPARAMETERS = {
+    "momentum": (0.02, {"momentum": 0.5}, lambda parameters: torch.optim.SGD(parameters, lr=0.02, momentum=0.5)),
+    "nesterov": (
+        0.02,
+        {"momentum": 0.5},
+        lambda parameters: torch.optim.SGD(parameters, lr=0.02, momentum=0.5, nesterov=True),
+    ),
+    "adagrad": (0.05, {"epsilon": 1e-6}, lambda parameters: torch.optim.Adagrad(parameters, lr=0.05, eps=1e-6)),
+    "rmsprop": (
+        0.005,
+        {"decay": 0.9, "epsilon": 1e-6},
+        lambda parameters: torch.optim.RMSprop(parameters, lr=0.005, alpha=0.9, eps=1e-6),
+    ),
+    "adam": (
+        0.01,
+        {"beta1": 0.8, "beta2": 0.95, "epsilon": 1e-6},
+        lambda parameters: torch.optim.Adam(parameters, lr=0.01, betas=(0.8, 0.95), eps=1e-6),
+    ),
+    "adamw": (
+        0.01,
+        {"beta1": 0.8, "beta2": 0.95, "epsilon": 1e-6, "weight_decay": 0.1},
+        lambda parameters: torch.optim.AdamW(parameters, lr=0.01, betas=(0.8, 0.95), eps=1e-6, weight_decay=0.1),
+    ),
+}
+
+
+@pytest.mark.parametrize("seed_name", sorted(TORCH_REFERENCES_WITH_OTHER_HYPERPARAMETERS))
+def test_seed_rule_with_other_hyperparameters_matches_the_torch_optimizer(seed_name, neat_config):
+    learning_rate, hyperparameters, make_torch_optimizer = TORCH_REFERENCES_WITH_OTHER_HYPERPARAMETERS[seed_name]
+    genome = build_seed_genomes(
+        neat_config.genome_config,
+        learning_rates={seed_name: learning_rate},
+        hyperparameters={seed_name: hyperparameters},
+    )[seed_name]
+    assert genome.hyperparameters == {"learning_rate": learning_rate, **hyperparameters}
+    torch.manual_seed(0)
+    initial_values = [torch.randn(3, 2), torch.randn(4)]
+    expected = _run_torch_optimizer(make_torch_optimizer, initial_values, step_count=12)
+    actual = _run_seed_rule(genome, neat_config.genome_config, initial_values, step_count=12)
+    for expected_value, actual_value in zip(expected, actual):
+        assert torch.allclose(expected_value, actual_value, rtol=1e-4, atol=1e-6)
+
+
+def test_seed_hyperparameter_overrides_keep_node_keys_and_leave_other_seeds_alone(seeds, neat_config):
+    changed = build_seed_genomes(neat_config.genome_config, hyperparameters={"adam": {"beta1": 0.5}})
+    assert structure_signature(changed["adam"]) == structure_signature(seeds["adam"])
+    assert describe_update_rule(changed["adam"]) != describe_update_rule(seeds["adam"])
+    for seed_name in SEED_RULES:
+        if seed_name != "adam":
+            assert describe_update_rule(changed[seed_name]) == describe_update_rule(seeds[seed_name])
+    with pytest.raises(TypeError):
+        build_seed_genomes(neat_config.genome_config, hyperparameters={"sgd": {"no_such_hyperparameter": 1.0}})
+
+
+def test_sampled_seed_hyperparameters_stay_inside_their_ranges_and_build(neat_config):
+    assert set(SEED_HYPERPARAMETER_RANGES) == set(SEED_RULES)
+    random_generator = random.Random(0)
+    for seed_name, ranges in SEED_HYPERPARAMETER_RANGES.items():
+        for _ in range(20):
+            sampled = sample_seed_hyperparameters(seed_name, random_generator)
+            assert set(sampled) == set(ranges)
+            for hyperparameter_name, (scale, low, high) in ranges.items():
+                searched_value = (
+                    1.0 - sampled[hyperparameter_name] if scale == "one_minus_log" else sampled[hyperparameter_name]
+                )
+                assert low * (1 - 1e-9) <= searched_value <= high * (1 + 1e-9)
+        # the last draw builds a rule that runs
+        genome = build_seed_genomes(neat_config.genome_config, hyperparameters={seed_name: sampled})[seed_name]
+        final_values = _run_seed_rule(genome, neat_config.genome_config, [torch.ones(3)], step_count=2)
+        assert final_values[0].shape == (3,)
+
+
+def test_scale_update_equals_a_learning_rate_change_for_seeds_and_works_for_any_rule(seeds, neat_config):
+    torch.manual_seed(0)
+    initial_values = [torch.randn(3, 2), torch.randn(4)]
+    for seed_name, seed_genome in seeds.items():
+        with_scaled_edges = _run_seed_rule(
+            scale_learning_rate(seed_genome, 0.25), neat_config.genome_config, initial_values, step_count=8
+        )
+        with_scaled_update = _run_seed_rule(
+            scale_update(seed_genome, 0.25), neat_config.genome_config, initial_values, step_count=8
+        )
+        for edge_value, update_value in zip(with_scaled_edges, with_scaled_update):
+            assert torch.allclose(edge_value, update_value, rtol=1e-4, atol=1e-6), seed_name
+    random.seed(1)
+    mutated = copy.deepcopy(seeds["adam"])
+    for _ in range(6):
+        mutated.mutate(neat_config.genome_config)
+    start = [torch.ones(4)]
+    unscaled_step = _run_seed_rule(mutated, neat_config.genome_config, start, step_count=1)[0] - start[0]
+    scaled_step = _run_seed_rule(scale_update(mutated, 3.0), neat_config.genome_config, start, step_count=1)[0]
+    assert torch.allclose(scaled_step - start[0], 3.0 * unscaled_step, rtol=1e-5, atol=1e-7)
+
+
+def test_scale_update_composes_and_is_described(seeds):
+    assert update_scale_of(seeds["sgd"]) == 1.0
+    twice_scaled = scale_update(scale_update(seeds["sgd"], 2.0), 3.0)
+    assert update_scale_of(twice_scaled) == 6.0
+    assert update_scale_of(seeds["sgd"]) == 1.0  # the original is not changed
+    assert describe_update_rule(twice_scaled) == "parameter_update = 6*(-0.1*gradient)"
+    assert scale_learning_rate(seeds["adam"], 10.0).hyperparameters["learning_rate"] == pytest.approx(0.01)
+    assert seeds["adam"].hyperparameters["learning_rate"] == 0.001
 
 
 def test_every_seed_lowers_the_loss(seeds, neat_config):

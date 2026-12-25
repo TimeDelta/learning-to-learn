@@ -5,6 +5,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import torch
+
 
 def _ensure_project_root_on_path() -> None:
     """Guarantee the repository root is importable for test modules."""
@@ -16,3 +18,8 @@ def _ensure_project_root_on_path() -> None:
 
 
 _ensure_project_root_on_path()
+
+# The models in these tests have at most a few thousand parameters, so intra-op threads cannot speed them
+# up, and on a machine whose cores are busy they slow every small tensor operation down by two orders of
+# magnitude (measured: 3.9 s against 0.017 s for ten training steps on two problems).
+torch.set_num_threads(1)

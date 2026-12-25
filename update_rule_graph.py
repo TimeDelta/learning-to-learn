@@ -26,7 +26,7 @@ from __future__ import annotations
 import copy
 import itertools
 import math
-from typing import Callable, Dict, List, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 import neat
 import torch
@@ -46,6 +46,8 @@ PIN_NAME_BY_KEY: Dict[int, str] = {
     **{key: name for name, key in OUTPUT_KEY_BY_NAME.items()},
 }
 
+# Name of the genome attribute that holds the factor set by scale_update.
+UPDATE_SCALE_ATTRIBUTE = "update_scale"
 RECIPROCAL_FLOOR = 1e-12
 EXPONENT_CLAMP = 30.0
 
@@ -247,6 +249,7 @@ class UpdateRuleOptimizer:
                     incoming[node_key],
                 )
             )
+        self.update_scale = float(getattr(genome, UPDATE_SCALE_ATTRIBUTE, 1.0))
         self.state_by_parameter_name: Dict[str, List[torch.Tensor]] = {}
         self.step_count = 0
 
@@ -318,6 +321,8 @@ class UpdateRuleOptimizer:
             update = values.get(OUTPUT_KEY_BY_NAME["parameter_update"])
             if update is None:
                 update = torch.zeros_like(parameter)
+            if self.update_scale != 1.0:
+                update = update * self.update_scale
             new_parameters[parameter_name] = parameter + update.expand_as(parameter)
             next_state = []
             for slot_index in range(STATE_SLOT_COUNT):
@@ -385,10 +390,14 @@ def describe_update_rule(genome) -> str:
         expression_cache[node_key] = text
         return text
 
+    update_scale = float(getattr(genome, UPDATE_SCALE_ATTRIBUTE, 1.0))
     output_lines = []
     for output_name, output_key in OUTPUT_KEY_BY_NAME.items():
         if incoming.get(output_key):
-            output_lines.append(f"{output_name} = {expression(output_key)}")
+            output_text = expression(output_key)
+            if output_name == "parameter_update" and update_scale != 1.0:
+                output_text = f"{_format_number(update_scale)}*({output_text})"
+            output_lines.append(f"{output_name} = {output_text}")
     return "\n".join(named_expressions + output_lines)
 
 
@@ -519,13 +528,22 @@ def _adam_direction(builder: _RuleBuilder, beta1: float, beta2: float, epsilon: 
     return builder.node([(first_moment_corrected, 1.0), (inverse_root, 1.0)], aggregation="product")
 
 
-def _adam(builder: _RuleBuilder, learning_rate: float) -> None:
-    direction = _adam_direction(builder, 0.9, 0.999, 1e-8, centered=False)
+def _adam(
+    builder: _RuleBuilder, learning_rate: float, beta1: float = 0.9, beta2: float = 0.999, epsilon: float = 1e-8
+) -> None:
+    direction = _adam_direction(builder, beta1, beta2, epsilon, centered=False)
     builder.output("parameter_update", [], learning_rate_inputs=[(direction, -learning_rate)])
 
 
-def _adamw(builder: _RuleBuilder, learning_rate: float, weight_decay: float = 0.01) -> None:
-    direction = _adam_direction(builder, 0.9, 0.999, 1e-8, centered=False)
+def _adamw(
+    builder: _RuleBuilder,
+    learning_rate: float,
+    weight_decay: float = 0.01,
+    beta1: float = 0.9,
+    beta2: float = 0.999,
+    epsilon: float = 1e-8,
+) -> None:
+    direction = _adam_direction(builder, beta1, beta2, epsilon, centered=False)
     builder.output(
         "parameter_update",
         [],
@@ -533,8 +551,10 @@ def _adamw(builder: _RuleBuilder, learning_rate: float, weight_decay: float = 0.
     )
 
 
-def _adabelief(builder: _RuleBuilder, learning_rate: float) -> None:
-    direction = _adam_direction(builder, 0.9, 0.999, 1e-8, centered=True)
+def _adabelief(
+    builder: _RuleBuilder, learning_rate: float, beta1: float = 0.9, beta2: float = 0.999, epsilon: float = 1e-8
+) -> None:
+    direction = _adam_direction(builder, beta1, beta2, epsilon, centered=True)
     builder.output("parameter_update", [], learning_rate_inputs=[(direction, -learning_rate)])
 
 
@@ -560,15 +580,71 @@ SEED_RULES: Dict[str, Tuple[Callable, float]] = {
 }
 
 
-def build_seed_genomes(genome_config, first_genome_key: int = 0) -> Dict[str, UpdateRuleGenome]:
-    """Return one genome per entry of SEED_RULES and point the config's node counter past their keys."""
+# Ranges over which a hyperparameter search may vary each seed's own hyperparameters (the learning rate is
+# handled separately). ("log", low, high): the value is drawn log-uniformly from [low, high].
+# ("one_minus_log", low, high): 1 - value is drawn log-uniformly from [low, high], which suits decay rates
+# close to 1 such as 0.9 and 0.999.
+SEED_HYPERPARAMETER_RANGES: Dict[str, Dict[str, Tuple[str, float, float]]] = {
+    "sgd": {},
+    "sign_sgd": {},
+    "momentum": {"momentum": ("one_minus_log", 1e-3, 0.5)},
+    "nesterov": {"momentum": ("one_minus_log", 1e-3, 0.5)},
+    "adagrad": {"epsilon": ("log", 1e-10, 1e-1)},
+    "rmsprop": {"decay": ("one_minus_log", 1e-4, 0.5), "epsilon": ("log", 1e-10, 1e-1)},
+    "adam": {
+        "beta1": ("one_minus_log", 1e-2, 0.9),
+        "beta2": ("one_minus_log", 5e-4, 0.5),
+        "epsilon": ("log", 1e-10, 1e-1),
+    },
+    "adamw": {
+        "beta1": ("one_minus_log", 1e-2, 0.9),
+        "beta2": ("one_minus_log", 5e-4, 0.5),
+        "epsilon": ("log", 1e-10, 1e-1),
+        "weight_decay": ("log", 1e-4, 1.0),
+    },
+    "adabelief": {
+        "beta1": ("one_minus_log", 1e-2, 0.9),
+        "beta2": ("one_minus_log", 5e-4, 0.5),
+        "epsilon": ("log", 1e-10, 1e-1),
+    },
+    "lion": {"beta1": ("one_minus_log", 1e-2, 0.9), "beta2": ("one_minus_log", 1e-3, 0.5)},
+}
+
+
+def sample_seed_hyperparameters(seed_name: str, random_generator) -> Dict[str, float]:
+    """Draw one value for every hyperparameter of ``seed_name`` from ``SEED_HYPERPARAMETER_RANGES``.
+
+    ``random_generator`` is a ``random.Random``.
+    """
+    hyperparameters: Dict[str, float] = {}
+    for hyperparameter_name, (scale, low, high) in SEED_HYPERPARAMETER_RANGES[seed_name].items():
+        drawn_value = math.exp(random_generator.uniform(math.log(low), math.log(high)))
+        hyperparameters[hyperparameter_name] = 1.0 - drawn_value if scale == "one_minus_log" else drawn_value
+    return hyperparameters
+
+
+def build_seed_genomes(
+    genome_config,
+    first_genome_key: int = 0,
+    learning_rates: Optional[Dict[str, float]] = None,
+    hyperparameters: Optional[Dict[str, Dict[str, float]]] = None,
+) -> Dict[str, UpdateRuleGenome]:
+    """Return one genome per entry of SEED_RULES and point the config's node counter past their keys.
+
+    ``learning_rates[name]`` replaces the default learning rate of a seed and ``hyperparameters[name]``
+    its other hyperparameters (keyword arguments of the seed's builder). The node keys of a seed do not
+    depend on these values, so a seed keeps its keys however its constants are set.
+    """
     hidden_key_counter = itertools.count(len(OUTPUT_NAMES))
     genomes: Dict[str, UpdateRuleGenome] = {}
-    for offset, (name, (build_rule, learning_rate)) in enumerate(SEED_RULES.items()):
+    for offset, (name, (build_rule, default_learning_rate)) in enumerate(SEED_RULES.items()):
         builder = _RuleBuilder(genome_config, first_genome_key + offset, hidden_key_counter)
-        build_rule(builder, learning_rate)
+        learning_rate = (learning_rates or {}).get(name, default_learning_rate)
+        seed_hyperparameters = dict((hyperparameters or {}).get(name, {}))
+        build_rule(builder, learning_rate, **seed_hyperparameters)
         genome = builder.finish()
         genome.seed_name = name
+        genome.hyperparameters = {"learning_rate": float(learning_rate), **seed_hyperparameters}
         genomes[name] = genome
     genome_config.node_indexer = itertools.count(next(hidden_key_counter))
     return genomes
@@ -579,4 +655,25 @@ def scale_learning_rate(genome, factor: float):
     scaled = copy.deepcopy(genome)
     for connection_key in getattr(genome, "learning_rate_connection_keys", []):
         scaled.connections[connection_key].weight *= factor
+    if hasattr(scaled, "hyperparameters") and "learning_rate" in scaled.hyperparameters:
+        scaled.hyperparameters = {**scaled.hyperparameters}
+        scaled.hyperparameters["learning_rate"] = scaled.hyperparameters["learning_rate"] * factor
+    return scaled
+
+
+def update_scale_of(genome) -> float:
+    """The factor the interpreter multiplies a genome's parameter update by (1 unless ``scale_update`` set it)."""
+    return float(getattr(genome, UPDATE_SCALE_ATTRIBUTE, 1.0))
+
+
+def scale_update(genome, factor: float):
+    """Return a copy of any genome whose parameter update is multiplied by ``factor``.
+
+    For a seed this is the same change as ``scale_learning_rate``, up to rounding. Unlike it, this works for
+    every rule, evolved ones included, because the factor is applied to the graph's output and not to
+    particular edges. The factor is stored on the genome, outside the graph: mutation does not change it
+    and crossover does not pass it on.
+    """
+    scaled = copy.deepcopy(genome)
+    setattr(scaled, UPDATE_SCALE_ATTRIBUTE, update_scale_of(genome) * float(factor))
     return scaled
