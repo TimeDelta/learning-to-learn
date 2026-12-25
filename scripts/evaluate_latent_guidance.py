@@ -522,6 +522,41 @@ def ridge_over_random_splits(rules: Sequence, targets: Sequence[float], test_siz
     }
 
 
+def latent_separation(latents: torch.Tensor, names: Sequence[str]) -> Dict:
+    """How far the latent of each rule lies from the latent of the rule nearest to it.
+
+    The decoder reads nothing but the latent, so it can return two rules as two rules only if their latents
+    differ. Distances are given as a fraction of the median distance between two rules: a value near zero
+    means that the encoder gives two rules almost the same latent, and the decoder then returns one rule for
+    both.
+    """
+    rule_count = int(latents.size(0))
+    if rule_count < 2:
+        return {"rules": rule_count}
+    distances = torch.cdist(latents.double(), latents.double())
+    is_another_rule = ~torch.eye(rule_count, dtype=torch.bool)
+    median_distance = float(distances[is_another_rule].median())
+    unit = median_distance if median_distance > 0.0 else 1.0
+    distances = distances.masked_fill(~is_another_rule, float("inf"))
+    nearest_distances, nearest_indices = distances.min(dim=1)
+    relative_distances = (nearest_distances / unit).tolist()
+    rule_with_nearest_neighbour = int(nearest_distances.argmin())
+    return {
+        "rules": rule_count,
+        "median_distance_between_two_rules": median_distance,
+        "smallest_distance_relative_to_median": min(relative_distances),
+        "median_nearest_distance_relative_to_median": float(np.median(relative_distances)),
+        "closest_pair": [names[rule_with_nearest_neighbour], names[int(nearest_indices[rule_with_nearest_neighbour])]],
+        "nearest_rule": {
+            names[rule_index]: {
+                "rule": names[int(nearest_indices[rule_index])],
+                "distance_relative_to_median": relative_distances[rule_index],
+            }
+            for rule_index in range(rule_count)
+        },
+    }
+
+
 def node_budget(rules: Sequence) -> int:
     """Largest number of nodes to decode: twice the node count of the largest of ``rules``."""
     return 2 * max(int(genome_to_graph_data(genome).node_types.numel()) for genome in rules)
@@ -563,9 +598,10 @@ def run_memorization_check(args, config) -> Dict:
             values_are_close = (entry["attribute_value_close"] or 0.0) >= 1.0
             if entry["rules_with_every_structure_decision_right"] == len(rules) and values_are_close:
                 break
+        latents = encode_rules(model, rules)
         decoded, repair_counts = decode_latents(
             model,
-            encode_rules(model, rules),
+            latents,
             config.genome_config,
             first_genome_key=500_000,
             max_nodes=node_budget(rules),
@@ -580,6 +616,12 @@ def run_memorization_check(args, config) -> Dict:
         "seconds_training_the_vae": time.perf_counter() - training_start,
         "history": history,
         "reconstruction": reconstruction,
+        "rules_with_the_same_structure_after_decoding": [
+            name
+            for name, original, genome in zip(names, rules, decoded)
+            if genome is not None and structure_form(genome) == structure_form(original)
+        ],
+        "latent_separation": latent_separation(latents, names),
         "decoded_rules": {
             name: None if genome is None else describe_update_rule(genome) for name, genome in zip(names, decoded)
         },
@@ -789,6 +831,13 @@ def run_evaluation(args, config) -> Dict:
         "final_loss_terms": final_loss_terms,
         "teacher_forced_decisions": teacher_forced,
         "reconstruction": reconstruction,
+        "latent_separation_of_training_rules": {
+            name: value
+            for name, value in latent_separation(
+                train_latents, [f"training rule {rule_index}" for rule_index in range(len(train_rules))]
+            ).items()
+            if name != "nearest_rule"
+        },
         "prediction": prediction,
         "proposal": proposal,
     }

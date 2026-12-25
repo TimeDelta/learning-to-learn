@@ -179,6 +179,21 @@ def test_reconstruction_summary_counts_copies_as_exact(neat_config, seed_genomes
     assert summary["mean_repairs_per_readable_graph"] == pytest.approx(1.0)
 
 
+def test_latent_separation_names_the_rules_that_share_a_latent():
+    latents = torch.tensor([[0.0, 0.0], [0.01, 0.0], [1.0, 0.0]])
+    separation = latent_guidance.latent_separation(latents, ["adagrad", "rmsprop", "sgd"])
+    assert separation["rules"] == 3
+    assert separation["closest_pair"] == ["adagrad", "rmsprop"]
+    assert separation["median_distance_between_two_rules"] == pytest.approx(0.99)
+    assert separation["smallest_distance_relative_to_median"] == pytest.approx(0.01 / 0.99)
+    assert separation["nearest_rule"]["sgd"]["rule"] == "rmsprop"
+    assert separation["nearest_rule"]["sgd"]["distance_relative_to_median"] == pytest.approx(1.0)
+    assert latent_guidance.latent_separation(latents[:1], ["adagrad"]) == {"rules": 1}
+    # rules that all share one latent: the distances are reported as they are, not divided by zero
+    same_latent = latent_guidance.latent_separation(torch.zeros(3, 2), ["a", "b", "c"])
+    assert same_latent["smallest_distance_relative_to_median"] == 0.0
+
+
 def test_node_budget_is_twice_the_largest_rule(seed_genomes):
     rules = [seed_genomes["sgd"], seed_genomes["momentum"]]
     largest = max(int(genome_to_graph_data(genome).node_types.numel()) for genome in rules)
@@ -208,6 +223,9 @@ def test_evaluation_run_reports_every_section(evaluation_summary):
     for split_name in ("train", "test"):
         assert stored_summary["teacher_forced_decisions"][split_name]["rules"] == rule_counts[split_name]
         assert stored_summary["reconstruction"][split_name]["rules"] == rule_counts[split_name]
+    latent_separation = stored_summary["latent_separation_of_training_rules"]
+    assert latent_separation["rules"] == rule_counts["train"]
+    assert len(latent_separation["closest_pair"]) == 2 and "nearest_rule" not in latent_separation
     prediction = stored_summary["prediction"]
     assert set(prediction) == {"latent_fitness_head", "ridge_on_six_graph_features"}
     assert prediction["latent_fitness_head"]["test_rules"]["rules"] == rule_counts["test"]
@@ -243,6 +261,8 @@ def test_memorization_run_reports_history_and_reconstruction(tmp_path, edge_deco
     assert [entry["epochs"] for entry in summary["history"]] == [1, 2]
     assert summary["optimizer_steps"] == 2
     assert summary["reconstruction"]["rules"] == 1
+    assert set(summary["rules_with_the_same_structure_after_decoding"]) <= {"sgd"}
+    assert summary["latent_separation"] == {"rules": 1}
     assert isinstance(summary["every_rule_came_back_without_repairs"], bool)
     assert set(summary["decoded_rules"]) == {"sgd"}
     assert math.isfinite(summary["seconds_training_the_vae"])
