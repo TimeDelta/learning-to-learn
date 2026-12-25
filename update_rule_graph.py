@@ -504,7 +504,7 @@ def _zero_at_every_step(genome, incoming: Dict[int, List[Tuple[int, float]]]) ->
     """Live nodes whose value is zero at every step, and the state slots that hold zero at every step.
 
     A node is zero when its activation of its bias is zero and what it aggregates is zero: a sum, maximum or
-    minimum of inputs that are all zero, a product with a zero input, or no input at all. An input is zero
+    minimum of inputs that are all zero, a product with a zero input or no input at all. An input is zero
     when its weight is zero or its source is a zero node or a zero slot. A slot starts at zero; it stays zero
     when the output that writes it is zero as long as the zero slots are, or when that output is not live.
     The zero slots are the largest set with this property: start from all slots and remove the slots whose
@@ -1074,9 +1074,9 @@ SEED_RULES: Dict[str, Tuple[Callable, float]] = {
 
 
 # Ranges over which a hyperparameter search may vary each seed's own hyperparameters (the learning rate is
-# handled separately). ("log", low, high): the value is drawn log-uniformly from [low, high].
-# ("one_minus_log", low, high): 1 - value is drawn log-uniformly from [low, high], which suits decay rates
-# close to 1 such as 0.9 and 0.999.
+# drawn separately, around its tuned value). ("log", low, high): the value is drawn log-uniformly from
+# [low, high]. ("one_minus_log", low, high): 1 - value is drawn log-uniformly from [low, high], which suits
+# decay rates close to 1 such as 0.9 and 0.999.
 SEED_HYPERPARAMETER_RANGES: Dict[str, Dict[str, Tuple[str, float, float]]] = {
     "sgd": {},
     "sign_sgd": {},
