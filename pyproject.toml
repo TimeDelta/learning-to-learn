@@ -1,8 +1,8 @@
 [tool.black]
 line-length = 120
 
-# target Python 3.9+ only
-target-version = ["py310"]
+# the Python version the tests run on (see constraints-py312-cpu.txt and .github/workflows/ci.yml)
+target-version = ["py312"]
 
 [tool.isort]
 profile = "black"

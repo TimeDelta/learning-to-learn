@@ -3993,7 +3993,7 @@ class OnlineTrainer:
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
-    from attributes import *
+    from attributes import FloatAttribute, IntAttribute, StringAttribute
 
     num_node_types = 3
     max_nodes = 10

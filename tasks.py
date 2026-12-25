@@ -12,7 +12,7 @@ from torch.utils.data import DataLoader, Dataset
 
 from complexity import SERIES_STATS
 from data import generate_complex_regression_data, generate_fbm_sequence
-from metrics import *
+from metrics import Metric, MSELoss
 
 logger = logging.getLogger(__name__)
 

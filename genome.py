@@ -7,13 +7,12 @@ from typing import Dict, List, Tuple
 from warnings import warn
 
 import torch
-from neat.aggregations import AggregationFunctionSet
 from neat.config import ConfigParameter, write_pretty_params
 from neat.graphs import creates_cycle, required_for_output
 
 from attributes import BoolAttribute, FloatAttribute, IntAttribute, StringAttribute
-from computation_graphs.functions.activation import *
-from computation_graphs.functions.aggregation import *
+from computation_graphs.functions.activation import ActivationFunctionSet
+from computation_graphs.functions.aggregation import AggregationFunctionSet
 from genes import NODE_TYPE_TO_INDEX, ConnectionGene, NodeGene
 
 logger = logging.getLogger(__name__)
@@ -406,17 +405,6 @@ class OptimizerGenome(object):
         """
         num_enabled_connections = sum([1 for cg in self.connections.values() if cg.enabled])
         return len(self.nodes), num_enabled_connections
-
-    def __str__(self):
-        s = f"Key: {self.key}\nFitness: {self.fitness}\nNodes:"
-        for k, ng in self.nodes.items():
-            s += f"\n\t{k} {ng!s}"
-        s += "\nConnections:"
-        connections = list(self.connections.values())
-        connections.sort()
-        for c in connections:
-            s += "\n\t" + str(c)
-        return s
 
     @staticmethod
     def create_node(config, node_id):

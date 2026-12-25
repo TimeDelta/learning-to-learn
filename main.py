@@ -16,6 +16,7 @@ import tempfile
 from contextlib import nullcontext
 from datetime import datetime
 from pathlib import Path
+from typing import Any, Dict, List
 from warnings import warn
 
 import neat
@@ -23,15 +24,13 @@ import torch
 import torch.nn as nn
 from neat.reporting import BaseReporter
 
-from computation_graphs.functions.activation import *
-from computation_graphs.functions.aggregation import *
-from genes import *
+from genes import ATTRIBUTE_NAMES, ConnectionGene, NodeGene
+from genome import OptimizerGenome
 from graph_ir import export_script_module_to_graph_ir
 from loop_blocks import DEFAULT_BLOCK_PAYLOAD_VALUE_DIM, encode_block_payload, register_graph_blocks, snapshot_registry
-from population import *
-from population import _INVALID_REASON_COUNTER
+from population import _INVALID_REASON_COUNTER, BLOCK_PAYLOAD_ATTR_PREFIX, BLOCK_REF_ATTR_PREFIX, GuidedPopulation
 from relative_rank_stagnation import RelativeRankStagnation
-from reproduction import *
+from reproduction import GuidedReproduction
 from torchscript_utils import serialize_script_module
 from utility import MemoryUsageTracker, log_timing, repository_file
 
@@ -790,7 +789,6 @@ def _warn_seed_limit_violations(population, genomes: dict[int, OptimizerGenome])
 
 
 if __name__ == "__main__":
-    from genome import OptimizerGenome
 
     def _parse_mlflow_tags(tag_pairs):
         tags = {}

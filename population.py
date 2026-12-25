@@ -32,7 +32,7 @@ from genes import (
     node_type_name_from_index,
 )
 from genome import OptimizerGenome
-from graph_builder import *
+from graph_builder import genome_from_graph_dict, rebuild_and_script
 from graph_ir import export_script_module_to_graph_ir
 from loop_blocks import (
     DEFAULT_BLOCK_PAYLOAD_VALUE_DIM,
@@ -41,13 +41,33 @@ from loop_blocks import (
     register_graph_blocks,
     snapshot_registry,
 )
-from metrics import *
-from models import *
+from metrics import (
+    AreaUnderTaskMetrics,
+    MemoryCost,
+    Metric,
+    MSELoss,
+    TimeCost,
+    canonical_log_distance,
+    metric_best_value,
+    sort_metrics_by_name,
+)
+from models import ManyLossMinimaModel
 from novelty import NoveltyArchive, NoveltyMetric, graph_behavior_descriptor
-from pareto import *
+from pareto import nondominated_sort
 from reproduction import GuidedReproduction
-from search_space_compression import *
-from tasks import *
+from search_space_compression import (
+    FitnessPredictor,
+    GraphDecoder,
+    GraphEncoder,
+    NodeAttributeDeepSetEncoder,
+    OnlineTrainer,
+    SelfCompressingFitnessRegularizedDAGVAE,
+    SharedAttributeVocab,
+    StagedBetaSchedule,
+    attribute_key_to_name,
+    graph_signature_from_dict,
+)
+from tasks import RegressionTask
 from utility import MemoryUsageTracker, log_timing
 
 _INVALID_REASON_COUNTER: Counter = Counter()

@@ -6,7 +6,7 @@ from warnings import warn
 
 import numpy as np
 import torch
-from neat.config import *
+from neat.config import ConfigParameter, DefaultClassConfig
 from neat.reproduction import DefaultReproduction
 
 from utility import log_timing

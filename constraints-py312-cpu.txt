@@ -96,6 +96,7 @@ python-dotenv==1.2.4
 python-multipart==0.0.37
 PyYAML==6.0.5
 requests==2.34.2
+ruff==0.17.8
 scikit-learn==1.10.0
 scipy==1.17.1
 six==1.17.0

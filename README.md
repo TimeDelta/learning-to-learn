@@ -30,7 +30,7 @@ python -m pytest -q
 - Without the extra index, `pip` installs the CUDA build of PyTorch on Linux: about 3.2 GB of packages in place of 0.44 GB (resolver dry runs, 25 December 2026).
 - `requirements.txt` holds `torch<2.16`. PyTorch 2.16.0 has no `torch.jit.script`, `torch.jit.load` or `torch.jit.save`, which `main.py` and the seed optimizers call.
 - The tests need no generated files and write nothing into the repository. `main.py` needs the TorchScript file of every seed optimizer: build them with `python scripts/build_seed_optimizers.py` (`create-optimizer-graphs.sh` calls the same script).
-- `.github/workflows/ci.yml` runs the formatters in check mode, the tests, the seed build, `--help` of every entry point and a small run of the update-rule search on every pull request and on every push to `main`.
+- `.github/workflows/ci.yml` runs the formatters in check mode, a check for undefined names and star imports (`ruff check --select F821,F811,F823,F403,F405 .`), the tests, the seed build, `--help` of every entry point and a small run of the update-rule search on every pull request and on every push to `main`. A second job installs the newest package versions that `requirements.txt` allows, without the constraints file, and runs the tests every Monday.
 
 ## Existing Literature
 ### Neural Architecture Search
