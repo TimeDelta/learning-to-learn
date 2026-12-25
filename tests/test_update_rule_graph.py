@@ -5,7 +5,7 @@ import warnings
 import neat
 import pytest
 import torch
-from update_rule_test_helpers import connect
+from update_rule_test_helpers import connect, run_rule, run_torch_optimizer
 
 from evolve_update_rules import (
     INVALID_FITNESS,
@@ -70,16 +70,6 @@ def _run_seed_rule(genome, genome_config, initial_values, step_count):
     return list(values.values())
 
 
-def _run_torch_optimizer(make_optimizer, initial_values, step_count):
-    parameters = [torch.nn.Parameter(value.clone()) for value in initial_values]
-    optimizer = make_optimizer(parameters)
-    for _ in range(step_count):
-        optimizer.zero_grad()
-        _quadratic_loss(parameters).backward()
-        optimizer.step()
-    return [parameter.detach() for parameter in parameters]
-
-
 TORCH_REFERENCES = {
     "sgd": lambda parameters: torch.optim.SGD(parameters, lr=0.1),
     "momentum": lambda parameters: torch.optim.SGD(parameters, lr=0.01, momentum=0.9),
@@ -93,14 +83,20 @@ TORCH_REFERENCES = {
 }
 
 
+def _assert_close_after_every_step(expected_run, actual_run):
+    assert len(expected_run) == len(actual_run)
+    for step_index, (expected_step, actual_step) in enumerate(zip(expected_run, actual_run), start=1):
+        for expected_value, actual_value in zip(expected_step, actual_step):
+            assert torch.allclose(expected_value, actual_value, rtol=1e-4, atol=1e-6), f"after step {step_index}"
+
+
 @pytest.mark.parametrize("seed_name", sorted(TORCH_REFERENCES))
 def test_seed_rule_matches_the_torch_optimizer(seed_name, seeds, neat_config):
     torch.manual_seed(0)
     initial_values = [torch.randn(3, 2), torch.randn(4)]
-    expected = _run_torch_optimizer(TORCH_REFERENCES[seed_name], initial_values, step_count=12)
-    actual = _run_seed_rule(seeds[seed_name], neat_config.genome_config, initial_values, step_count=12)
-    for expected_value, actual_value in zip(expected, actual):
-        assert torch.allclose(expected_value, actual_value, rtol=1e-4, atol=1e-6)
+    expected = run_torch_optimizer(TORCH_REFERENCES[seed_name], initial_values, step_count=12)
+    actual = run_rule(seeds[seed_name], neat_config.genome_config, initial_values, step_count=12)
+    _assert_close_after_every_step(expected, actual)
 
 
 # name -> (learning rate, hyperparameters of the seed builder, the torch optimizer with the same settings)
@@ -141,10 +137,9 @@ def test_seed_rule_with_other_hyperparameters_matches_the_torch_optimizer(seed_n
     assert genome.hyperparameters == {"learning_rate": learning_rate, **hyperparameters}
     torch.manual_seed(0)
     initial_values = [torch.randn(3, 2), torch.randn(4)]
-    expected = _run_torch_optimizer(make_torch_optimizer, initial_values, step_count=12)
-    actual = _run_seed_rule(genome, neat_config.genome_config, initial_values, step_count=12)
-    for expected_value, actual_value in zip(expected, actual):
-        assert torch.allclose(expected_value, actual_value, rtol=1e-4, atol=1e-6)
+    expected = run_torch_optimizer(make_torch_optimizer, initial_values, step_count=12)
+    actual = run_rule(genome, neat_config.genome_config, initial_values, step_count=12)
+    _assert_close_after_every_step(expected, actual)
 
 
 def test_seed_hyperparameter_overrides_keep_node_keys_and_leave_other_seeds_alone(seeds, neat_config):
@@ -174,6 +169,7 @@ def test_sampled_seed_hyperparameters_stay_inside_their_ranges_and_build(neat_co
         genome = build_seed_genomes(neat_config.genome_config, hyperparameters={seed_name: sampled})[seed_name]
         final_values = _run_seed_rule(genome, neat_config.genome_config, [torch.ones(3)], step_count=2)
         assert final_values[0].shape == (3,)
+        assert torch.isfinite(final_values[0]).all()
 
 
 def test_scale_update_equals_a_learning_rate_change_for_seeds_and_works_for_any_rule(seeds, neat_config):

@@ -24,6 +24,7 @@ Output pins (``OUTPUT_NAMES``): the update added to the parameter, and the next 
 from __future__ import annotations
 
 import copy
+import inspect
 import itertools
 import math
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
@@ -650,11 +651,12 @@ def _rmsprop(builder: _RuleBuilder, learning_rate: float, decay: float = 0.99, e
 
 def _adam_direction(builder: _RuleBuilder, beta1: float, beta2: float, epsilon: float, centered: bool) -> int:
     first_moment = builder.node([("state_0", beta1), ("gradient", 1.0 - beta1)])
-    if centered:  # AdaBelief: second moment of (gradient - first moment)
+    if centered:  # AdaBelief: second moment of (gradient - first moment), with epsilon added at every step
         deviation_squared = builder.node([("gradient", 1.0), (first_moment, -1.0)], activation="square")
+        second_moment = builder.node([("state_1", beta2), (deviation_squared, 1.0 - beta2)], bias=epsilon)
     else:
         deviation_squared = builder.node([("gradient", 1.0)], activation="square")
-    second_moment = builder.node([("state_1", beta2), (deviation_squared, 1.0 - beta2)])
+        second_moment = builder.node([("state_1", beta2), (deviation_squared, 1.0 - beta2)])
     builder.output("next_state_0", [(first_moment, 1.0)])
     builder.output("next_state_1", [(second_moment, 1.0)])
     first_moment_corrected = _bias_corrected(builder, first_moment, beta1)
@@ -688,8 +690,21 @@ def _adamw(
 
 
 def _adabelief(
-    builder: _RuleBuilder, learning_rate: float, beta1: float = 0.9, beta2: float = 0.999, epsilon: float = 1e-8
+    builder: _RuleBuilder, learning_rate: float, beta1: float = 0.9, beta2: float = 0.999, epsilon: float = 1e-16
 ) -> None:
+    """Algorithm 2 of Zhuang, Tang, Ding, Tatikonda, Dvornek, Papademetris and Duncan (2020), "AdaBelief
+    Optimizer: Adapting Stepsizes by the Belief in Observed Gradients", Advances in Neural Information
+    Processing Systems 33 (NeurIPS 2020), 18795-18806, arXiv:2010.07468:
+
+        m_t = beta1 * m_(t-1) + (1 - beta1) * g_t
+        s_t = beta2 * s_(t-1) + (1 - beta2) * (g_t - m_t) ** 2 + epsilon
+        update = -learning_rate * (m_t / (1 - beta1 ** t)) / (sqrt(s_t / (1 - beta2 ** t)) + epsilon)
+
+    Unlike in Adam, epsilon is also added to the second moment at every step, which keeps the root of the
+    bias-corrected second moment at or above sqrt(epsilon / (1 - beta2)). As this epsilon is added to a
+    squared quantity, the default is 1e-16 and not Adam's 1e-8: with beta2 = 0.999, 1e-8 would keep that root
+    above 3.2e-3 and so shorten the steps wherever the gradient deviates from its mean by less than that.
+    """
     direction = _adam_direction(builder, beta1, beta2, epsilon, centered=True)
     builder.output("parameter_update", [], learning_rate_inputs=[(direction, -learning_rate)])
 
@@ -702,6 +717,17 @@ def _lion(builder: _RuleBuilder, learning_rate: float, beta1: float = 0.9, beta2
 
 
 # name -> (builder function, default learning rate)
+#
+# The seeds are these forms of the published rules (tests/test_update_rule_seeds.py compares each with
+# torch.optim or with its update equations at every step):
+#   sgd, momentum, nesterov  torch.optim.SGD; momentum and nesterov without dampening
+#   sign_sgd                 parameter - learning_rate * sign(gradient)
+#   adagrad                  torch.optim.Adagrad without learning-rate decay; epsilon is added to the root
+#   rmsprop                  torch.optim.RMSprop: no momentum, not centered, epsilon added to the root
+#   adam, adamw              torch.optim.Adam and torch.optim.AdamW; AdamW's decay is multiplied by the
+#                            learning rate
+#   adabelief                Algorithm 2 of the AdaBelief paper (see _adabelief)
+#   lion                     Lion without weight decay
 SEED_RULES: Dict[str, Tuple[Callable, float]] = {
     "sgd": (_sgd, 0.1),
     "sign_sgd": (_sign_sgd, 0.01),
@@ -741,10 +767,13 @@ SEED_HYPERPARAMETER_RANGES: Dict[str, Dict[str, Tuple[str, float, float]]] = {
     "adabelief": {
         "beta1": ("one_minus_log", 1e-2, 0.9),
         "beta2": ("one_minus_log", 5e-4, 0.5),
-        "epsilon": ("log", 1e-10, 1e-1),
+        # AdaBelief adds epsilon to the second moment, a squared quantity, so its range is the square of
+        # Adam's range.
+        "epsilon": ("log", 1e-20, 1e-2),
     },
     "lion": {"beta1": ("one_minus_log", 1e-2, 0.9), "beta2": ("one_minus_log", 1e-3, 0.5)},
 }
+HYPERPARAMETER_SCALES = ("log", "one_minus_log")
 
 
 def sample_seed_hyperparameters(seed_name: str, random_generator) -> Dict[str, float]:
@@ -752,11 +781,27 @@ def sample_seed_hyperparameters(seed_name: str, random_generator) -> Dict[str, f
 
     ``random_generator`` is a ``random.Random``.
     """
+    if seed_name not in SEED_HYPERPARAMETER_RANGES:
+        raise ValueError(f"unknown seed rule {seed_name!r}; the seed rules are {', '.join(SEED_RULES)}")
     hyperparameters: Dict[str, float] = {}
     for hyperparameter_name, (scale, low, high) in SEED_HYPERPARAMETER_RANGES[seed_name].items():
+        if scale not in HYPERPARAMETER_SCALES:
+            raise ValueError(
+                f"the range of {hyperparameter_name!r} of {seed_name!r} has the unknown scale {scale!r}"
+                f" (known: {', '.join(HYPERPARAMETER_SCALES)})"
+            )
         drawn_value = math.exp(random_generator.uniform(math.log(low), math.log(high)))
         hyperparameters[hyperparameter_name] = 1.0 - drawn_value if scale == "one_minus_log" else drawn_value
     return hyperparameters
+
+
+def _default_hyperparameters(build_rule: Callable) -> Dict[str, float]:
+    """The keyword arguments of a seed's builder that have a default, with their defaults."""
+    return {
+        name: parameter.default
+        for name, parameter in inspect.signature(build_rule).parameters.items()
+        if parameter.default is not inspect.Parameter.empty
+    }
 
 
 def build_seed_genomes(
@@ -769,8 +814,20 @@ def build_seed_genomes(
 
     ``learning_rates[name]`` replaces the default learning rate of a seed and ``hyperparameters[name]``
     its other hyperparameters (keyword arguments of the seed's builder). The node keys of a seed do not
-    depend on these values, so a seed keeps its keys however its constants are set.
+    depend on these values, so a seed keeps its keys however its constants are set. A name that is not a
+    seed rule is an error. Every genome records all its hyperparameters, defaults included, in
+    ``genome.hyperparameters``.
     """
+    for argument_name, values_by_seed_name in (
+        ("learning_rates", learning_rates),
+        ("hyperparameters", hyperparameters),
+    ):
+        unknown_names = sorted(set(values_by_seed_name or {}) - set(SEED_RULES))
+        if unknown_names:
+            raise ValueError(
+                f"{argument_name} names {', '.join(map(repr, unknown_names))}, which are not seed rules"
+                f" (the seed rules are {', '.join(SEED_RULES)})"
+            )
     hidden_key_counter = itertools.count(len(OUTPUT_NAMES))
     genomes: Dict[str, UpdateRuleGenome] = {}
     for offset, (name, (build_rule, default_learning_rate)) in enumerate(SEED_RULES.items()):
@@ -780,7 +837,11 @@ def build_seed_genomes(
         build_rule(builder, learning_rate, **seed_hyperparameters)
         genome = builder.finish()
         genome.seed_name = name
-        genome.hyperparameters = {"learning_rate": float(learning_rate), **seed_hyperparameters}
+        genome.hyperparameters = {
+            "learning_rate": float(learning_rate),
+            **_default_hyperparameters(build_rule),
+            **seed_hyperparameters,
+        }
         genomes[name] = genome
     # The counter never moves backwards: nodes that were added to other genomes since an earlier call keep
     # keys that no later node gets.
