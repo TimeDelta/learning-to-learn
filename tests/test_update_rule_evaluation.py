@@ -1607,7 +1607,7 @@ def test_compare_on_held_out_makes_claims_over_the_claim_families_with_the_large
             }
             assert claim["one_sided_p_candidate_lower_by_family"] == one_sided_p_values
             assert claim["intersection_union_p_value"] == max(one_sided_p_values.values())
-            assert claim["candidate_lower_on_the_typical_problem_in_every_family"] == all(
+            assert claim["hodges_lehmann_estimate_below_zero_in_every_family"] == all(
                 tests[family][field_name][other_name]["hodges_lehmann"]["estimate"] < 0.0
                 for family in TRAINING_FAMILIES
             )
@@ -1617,7 +1617,7 @@ def test_compare_on_held_out_makes_claims_over_the_claim_families_with_the_large
             claims_of_field[name]["intersection_union_p_value"] for name in ("sgd", "adam")
         )
     assert comparison["claims_over_families"]["evolved"]["final_validation_log_ratio"]["diverging"][
-        "candidate_lower_on_the_typical_problem_in_every_family"
+        "hodges_lehmann_estimate_below_zero_in_every_family"
     ]
 
 

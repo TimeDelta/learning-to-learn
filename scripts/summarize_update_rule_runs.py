@@ -36,7 +36,8 @@ level are those of ``protocol["primary_analysis"]``.
 
 1. The number of a run for a claim and a training family is the Hodges-Lehmann estimate of the run's own
    primary comparison (``summary["primary_analysis"]``): candidate minus comparator, so a number below zero
-   means that the candidate ends lower on the typical problem. The comparator "best tuned seed" is the rule that
+   means that the run's Hodges-Lehmann estimate (the pseudo-median of its differences) is below zero, which
+   does not say that the candidate is lower on most problems. The comparator "best tuned seed" is the rule that
    the run resolved and wrote to ``selection.json`` before any held-out problem was scored; the script chooses
    nothing. A run has no number, and counts as without a rule, when it has no primary analysis (no ``evolved``
    rule), when the claim is not available (its comparator was not run) or when no candidate of the structure

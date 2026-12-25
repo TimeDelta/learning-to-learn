@@ -493,6 +493,28 @@ def test_every_test_carries_its_holm_adjustment_over_the_other_rules(run_files):
                     assert all(test["holm_family_size"] == len(tests) for test in tests)
 
 
+def test_the_printed_comparison_names_the_hodges_lehmann_flag_with_the_smallest_share_of_problems_lower(
+    run_files, capsys
+):
+    comparison = run_files["summary"]["comparison"][f"held_out_{STEPS}_steps"]
+    field_name = "final_validation_log_ratio"
+    claim = comparison["every_tuned_seed"]["evolved"][field_name]
+    smallest_share_lower = min(
+        comparison["tests"]["evolved"][family][field_name][name]["share_of_problems_candidate_lower"]
+        for name in claim["tuned_seeds"]
+        for family in claim["families"]
+    )
+    evolve_update_rules._print_comparison("Held-out problems", comparison, "final_validation", ["evolved"])
+    printed = capsys.readouterr().out
+    flag = claim["hodges_lehmann_estimate_below_zero_against_every_tuned_seed_in_every_family"]
+    assert (
+        "evolved: Hodges-Lehmann estimate (pseudo-median of the differences) below zero against every tuned seed"
+        f" rule ({len(claim['tuned_seeds'])} rules) in every family of {', '.join(TRAINING_FAMILIES)}:"
+        f" {'yes' if flag else 'no'}; smallest share of problems on which it is lower {smallest_share_lower:.2f};"
+    ) in printed
+    assert "typical problem" not in printed
+
+
 def test_the_retuned_comparison_scores_every_rule_at_its_retuned_update_scale(run_files):
     summary = run_files["summary"]
     factors = []
@@ -1046,8 +1068,8 @@ def test_the_primary_analysis_takes_the_largest_p_over_families_and_adjusts_the_
     assert against_tuned_seed["holm_adjusted_p_value"] == pytest.approx(0.04)
     assert against_control["holm_adjusted_p_value"] == pytest.approx(0.2)
     assert against_tuned_seed["holds_at_level"] is True and against_control["holds_at_level"] is False
-    assert against_tuned_seed["candidate_lower_on_the_typical_problem_in_every_family"] is True
-    assert against_control["candidate_lower_on_the_typical_problem_in_every_family"] is False
+    assert against_tuned_seed["hodges_lehmann_estimate_below_zero_in_every_family"] is True
+    assert against_control["hodges_lehmann_estimate_below_zero_in_every_family"] is False
     assert against_control["comparator_valid_on_selection_problems"] is False
     assert against_tuned_seed["by_family"]["least_squares"]["discordant_count_comparator_ends_above_initial"] == 2
 

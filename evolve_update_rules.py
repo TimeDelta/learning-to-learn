@@ -211,10 +211,12 @@ logs their names (``files_of_an_earlier_run``). All JSON files write a missing n
     ``discordant_count_other_ends_above_initial``, ``holm_adjusted_one_sided_p_candidate_lower`` and
     ``holm_family_size``; a field that is not defined on every problem of a family is not tested there;
     ``claims_over_families``: by candidate, score field and other rule, ``one_sided_p_candidate_lower_by_family``,
-    ``intersection_union_p_value`` and ``candidate_lower_on_the_typical_problem_in_every_family`` (the
+    ``intersection_union_p_value`` and ``hodges_lehmann_estimate_below_zero_in_every_family`` (the
     Hodges-Lehmann estimate is below zero in every family of ``claim_families``);
     ``every_tuned_seed``: by candidate and score field, ``tuned_seeds``, ``families``,
-    ``intersection_union_p_value`` and ``candidate_lower_on_the_typical_problem_than_every_tuned_seed_in_every_family``;
+    ``intersection_union_p_value`` and ``hodges_lehmann_estimate_below_zero_against_every_tuned_seed_in_every_family``
+    (a Hodges-Lehmann estimate below zero says that the pseudo-median of the differences is below zero, not
+    that the candidate is lower on most problems; ``share_of_problems_candidate_lower`` says that);
     ``check_before_held_out_scoring`` and ``rules_not_valid_before_held_out_scoring``
     (``mark_rules_not_valid_before_held_out_scoring``): at ``--steps`` the rules whose selection found no
     candidate valid on the selection problems, at ``--long-horizon-steps`` the rules that failed
@@ -235,7 +237,7 @@ logs their names (``files_of_an_earlier_run``). All JSON files write a missing n
     ``candidate_lower_on_problems``, ``candidate_higher_on_problems``, ``candidate_equal_on_problems``,
     ``discordant_count_candidate_ends_above_initial`` and
     ``discordant_count_comparator_ends_above_initial``), ``intersection_union_p_value``,
-    ``candidate_lower_on_the_typical_problem_in_every_family``, ``holm_adjusted_p_value`` and
+    ``hodges_lehmann_estimate_below_zero_in_every_family``, ``holm_adjusted_p_value`` and
     ``holds_at_level``.
     ``largest_holm_family_size`` and ``seconds``: wall-clock seconds by stage (``seed_rule_tuning``,
     ``random_search``, ``evolution_evolved`` and ``evolution_constants_only`` for the evolutions that ran,
@@ -1398,13 +1400,17 @@ def compare_on_held_out(
     ``claims_over_families[candidate][score field][other rule]``: the intersection-union claim that the
     candidate is lower than the other rule in every family of ``claim_families`` (default: every family of
     ``problems``): ``one_sided_p_candidate_lower_by_family``, ``intersection_union_p_value`` and
-    ``candidate_lower_on_the_typical_problem_in_every_family`` (the Hodges-Lehmann estimate is below zero in
+    ``hodges_lehmann_estimate_below_zero_in_every_family`` (the Hodges-Lehmann estimate is below zero in
     every family). A claim is made only where the field is tested in every family of ``claim_families``.
 
-    ``every_tuned_seed[candidate][score field]``: the claim that the candidate is lower on the typical problem
-    than every rule of ``tuned_seed_names`` (default: every rule that is not a candidate) in every family of
+    ``every_tuned_seed[candidate][score field]``: the intersection-union claim that the candidate is lower than
+    every rule of ``tuned_seed_names`` (default: every rule that is not a candidate) in every family of
     ``claim_families``: ``tuned_seeds``, ``families``, ``intersection_union_p_value`` (the largest one-sided p
-    over those rules and families) and ``candidate_lower_on_the_typical_problem_than_every_tuned_seed_in_every_family``.
+    over those rules and families) and ``hodges_lehmann_estimate_below_zero_against_every_tuned_seed_in_every_family``
+    (the Hodges-Lehmann estimate is below zero against each of those rules in every family).
+
+    A Hodges-Lehmann estimate below zero says that the pseudo-median of the differences is below zero, not that
+    the candidate is lower on most problems; ``share_of_problems_candidate_lower`` of each test says that.
 
     ``per_problem_log_ratios[name][score field]`` and ``per_problem_diverged[name]``: the values behind every
     test, in the order of ``problem_families``; ``families`` lists the families in order of first appearance.
@@ -1501,7 +1507,7 @@ def compare_on_held_out(
                 claims_of_field[other_name] = {
                     "one_sided_p_candidate_lower_by_family": p_value_by_family,
                     "intersection_union_p_value": intersection_union_p_value(list(p_value_by_family.values())),
-                    "candidate_lower_on_the_typical_problem_in_every_family": all(
+                    "hodges_lehmann_estimate_below_zero_in_every_family": all(
                         test["hodges_lehmann"]["estimate"] is not None and test["hodges_lehmann"]["estimate"] < 0.0
                         for test in family_tests.values()
                     ),
@@ -1515,8 +1521,8 @@ def compare_on_held_out(
                     "intersection_union_p_value": intersection_union_p_value(
                         [claims_of_field[name]["intersection_union_p_value"] for name in baselines_of_claim]
                     ),
-                    "candidate_lower_on_the_typical_problem_than_every_tuned_seed_in_every_family": all(
-                        claims_of_field[name]["candidate_lower_on_the_typical_problem_in_every_family"]
+                    "hodges_lehmann_estimate_below_zero_against_every_tuned_seed_in_every_family": all(
+                        claims_of_field[name]["hodges_lehmann_estimate_below_zero_in_every_family"]
                         for name in baselines_of_claim
                     ),
                 }
@@ -1689,7 +1695,7 @@ def _primary_claim_result(
         "intersection_union_p_value": intersection_union_p_value(
             [family_result["one_sided_p_candidate_lower"] for family_result in by_family.values()]
         ),
-        "candidate_lower_on_the_typical_problem_in_every_family": all(
+        "hodges_lehmann_estimate_below_zero_in_every_family": all(
             family_result["hodges_lehmann"]["estimate"] is not None
             and family_result["hodges_lehmann"]["estimate"] < 0.0
             for family_result in by_family.values()
@@ -2119,12 +2125,18 @@ def _print_comparison(title: str, comparison: Dict, selection_objective: str, ca
     for candidate_name in candidate_names:
         claim = comparison["every_tuned_seed"].get(candidate_name, {}).get(selection_field)
         if claim is not None:
-            lower_everywhere = claim["candidate_lower_on_the_typical_problem_than_every_tuned_seed_in_every_family"]
+            below_zero_everywhere = claim["hodges_lehmann_estimate_below_zero_against_every_tuned_seed_in_every_family"]
+            smallest_share_lower = min(
+                comparison["tests"][candidate_name][family][selection_field][name]["share_of_problems_candidate_lower"]
+                for name in claim["tuned_seeds"]
+                for family in claim["families"]
+            )
             print(
-                f"  {candidate_name}: lower on the typical problem than every tuned seed rule"
-                f" ({len(claim['tuned_seeds'])} rules) in every family of {', '.join(claim['families'])}:"
-                f" {'yes' if lower_everywhere else 'no'};"
-                f" intersection-union one-sided p {_format_p_value(claim['intersection_union_p_value'])}"
+                f"  {candidate_name}: Hodges-Lehmann estimate (pseudo-median of the differences) below zero against"
+                f" every tuned seed rule ({len(claim['tuned_seeds'])} rules) in every family of"
+                f" {', '.join(claim['families'])}: {'yes' if below_zero_everywhere else 'no'}; smallest share of"
+                f" problems on which it is lower {smallest_share_lower:.2f}; intersection-union one-sided p"
+                f" {_format_p_value(claim['intersection_union_p_value'])}"
             )
         for family in families:
             tests_of_field = comparison["tests"].get(candidate_name, {}).get(family, {}).get(selection_field)
