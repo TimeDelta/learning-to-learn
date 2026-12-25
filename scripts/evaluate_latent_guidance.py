@@ -93,12 +93,14 @@ from update_rule_graph import (  # noqa: E402
 from update_rule_problems import PROBLEM_FAMILIES  # noqa: E402
 from update_rule_vae_bridge import (  # noqa: E402
     COMPUTING_ATTRIBUTE_NAMES,
+    SMALLEST_NODE_COUNT,
     WEIGHT_ATTRIBUTE_NAMES,
     UndecodableGraphError,
     canonical_form,
     genome_to_graph_data,
     graph_to_genome,
     register_update_rule_vocabulary,
+    structure_form,
 )
 from utility import repository_file  # noqa: E402
 
@@ -177,13 +179,13 @@ def build_vae(latent_dimension: int, learning_rate: float, gdn_layers: int = 2, 
     )
     node_type_count = len(genes.NODE_TYPE_OPTIONS)
     graph_encoder = GraphEncoder(node_type_count, attribute_encoder, latent_dim=latent_dimension, hidden_dims=[32, 32])
-    # Output pins are marked by the "output_slot" attribute (see update_rule_vae_bridge), so the decoder is
-    # told about the input pins only; its own output-pin rule would put outputs before the hidden nodes.
+    # Output pins are nodes of their own type (see update_rule_vae_bridge), so the decoder is told about the
+    # input pins only; its own output-pin rule would put the outputs before the hidden nodes.
     decoder = GraphDecoder(
         node_type_count,
         latent_dimension,
         shared_attribute_vocabulary,
-        min_pin_nodes=len(INPUT_NAMES) + 1,
+        min_pin_nodes=SMALLEST_NODE_COUNT,
         required_input_count=len(INPUT_NAMES),
         required_output_slots=None,
         max_attr_value_dim=4,
@@ -315,22 +317,6 @@ def decode_latents(
     return genomes, repair_counts
 
 
-def structure_only(genome) -> Tuple:
-    """Canonical form with every constant removed: aggregations, activations and wiring only.
-
-    Unlike ``evolve_update_rules.structure_signature`` it does not hold node keys, so a decoded rule, whose
-    hidden nodes get new keys, can be compared with the rule it was decoded from.
-    """
-
-    def strip(node_description):
-        if node_description is None or node_description[0] == "input":
-            return node_description
-        aggregation_name, activation_name, _, _, terms = node_description
-        return aggregation_name, activation_name, tuple(sorted(strip(source) for _, source in terms))
-
-    return tuple(strip(output_description) for output_description in canonical_form(genome))
-
-
 def _score_readable(genomes: Sequence, evaluator: RuleEvaluator) -> List[Optional[RuleScore]]:
     readable = [genome for genome in genomes if genome is not None]
     scores = iter(evaluator.score_many(readable))
@@ -358,7 +344,7 @@ def reconstruction_summary(
         if genome is None:
             continue
         readable += 1
-        has_same_structure = structure_only(genome) == structure_only(original)
+        has_same_structure = structure_form(genome) == structure_form(original)
         same_structure += int(has_same_structure)
         same_structure_without_repairs += int(has_same_structure and repairs == 0)
         same_constants += int(canonical_form(genome, 1) == canonical_form(original, 1))
@@ -406,7 +392,7 @@ def summarize_proposals(
             continue
         value = standardized_objective(score, selection_objective, standardization)
         valid_values.append(value)
-        structure = structure_only(genome)
+        structure = structure_form(genome)
         if structure not in known_structures:
             new_valid_structures.add(structure)
         better_than_best_parent += int(value < best_parent_value)
@@ -436,7 +422,7 @@ def mutation_children_by_change(parents: Sequence, children: Sequence, child_sco
     for parent, child, score in zip(parents, children, child_scores):
         if canonical_form(child) == canonical_form(parent):
             change = "identical_to_parent"
-        elif structure_only(child) == structure_only(parent):
+        elif structure_form(child) == structure_form(parent):
             change = "constants_changed"
         else:
             change = "structure_changed"
@@ -702,7 +688,7 @@ def run_evaluation(args, config) -> Dict:
         logger.info("prediction: %s", prediction)
 
         # 4. Proposal
-        known_structures = {structure_only(genome) for genome in rules}
+        known_structures = {structure_form(genome) for genome in rules}
         valid_train = [index for index, score in enumerate(train_scores) if score.valid]
         valid_train.sort(key=lambda index: train_values[index])
         parent_indices = valid_train[: args.parents]

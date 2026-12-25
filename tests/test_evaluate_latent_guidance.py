@@ -68,19 +68,6 @@ def _with_new_hidden_keys(genome, genome_config):
     return relabelled
 
 
-def test_structure_only_ignores_node_keys_and_constants(neat_config, seed_genomes):
-    momentum = seed_genomes["momentum"]
-    relabelled = _with_new_hidden_keys(momentum, neat_config.genome_config)
-    assert set(relabelled.nodes) != set(momentum.nodes)
-    assert latent_guidance.structure_only(relabelled) == latent_guidance.structure_only(momentum)
-
-    other_constants = copy.deepcopy(momentum)
-    for connection in other_constants.connections.values():
-        connection.weight *= 1.7
-    assert latent_guidance.structure_only(other_constants) == latent_guidance.structure_only(momentum)
-    assert latent_guidance.structure_only(seed_genomes["sgd"]) != latent_guidance.structure_only(momentum)
-
-
 def test_standardized_objective_is_capped_at_the_value_of_divergence(standardization):
     value_of_divergence = (LOG_RATIO_CAP + 1.0) / 0.5
     assert latent_guidance.standardized_objective(INVALID_SCORE, "final_validation", standardization) == pytest.approx(
@@ -169,7 +156,7 @@ def test_the_optimizer_holds_the_attribute_embedding_from_the_start():
     assert any(
         parameter is embedding_weight for group in trainer.optimizer.param_groups for parameter in group["params"]
     )
-    for attribute_name in ("weight_sign", "weight_log10", "bias_sign", "bias_log10", "response", "output_slot"):
+    for attribute_name in ("weight_sign", "weight_log10", "bias_sign", "bias_log10", "response"):
         assert attribute_name in model.shared_attr_vocab.name_to_index
 
 
