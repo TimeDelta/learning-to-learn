@@ -439,63 +439,101 @@ class UpdateRuleOptimizer:
 # --------------------------------------------------------------------------------------------------
 # Readable formulas
 # --------------------------------------------------------------------------------------------------
+# How tightly the outermost operation of a printed expression binds: a sum must be put in parentheses
+# before it is multiplied, a product or a name must not.
+_SUM_LEVEL, _PRODUCT_LEVEL, _ATOM_LEVEL = 1, 2, 3
+
+
 def _format_number(value: float) -> str:
-    return f"{value:.4g}"
+    """The shortest decimal that reads back as exactly this number; a whole number without a fraction."""
+    value = float(value)
+    if math.isfinite(value) and value == int(value) and abs(value) < 1e15:
+        return str(int(value))
+    return repr(value)
+
+
+def _in_parentheses_below(expression_text: str, level: int, required_level: int) -> str:
+    return f"({expression_text})" if level < required_level else expression_text
 
 
 def describe_update_rule(genome) -> str:
-    """Return the live part of the rule in infix notation, one line per live output that has an input."""
+    """Return the live part of the rule as formulas that determine it, one line per live output.
+
+    Reading the text. A line ``name = expression`` gives the value of a node at one step for one
+    parameter tensor; all operations are elementwise. ``state_k`` is the value of state slot k before the
+    step (zero at the first step) and ``next_state_k`` the value written to it; a slot without a line keeps
+    its value. ``n<key>`` is a hidden node that is used more than once; its line stands before its first
+    use. Numbers are printed with all digits needed to read them back exactly. ``a * b`` is the product
+    aggregation and ``max(a, b)`` and ``min(a, b)`` are the elementwise maximum and minimum. The functions
+    are those of ``ACTIVATION_FUNCTIONS``, which differ from the mathematical functions of the same name
+    where those are undefined: ``sqrt(x)`` is the root of ``|x|``, ``log(x)`` is ``log(|x| + 1e-12)``,
+    ``reciprocal(x)`` is ``1 / x`` with ``|x|`` raised to at least 1e-12 and zero taken as positive,
+    ``exp(x)`` limits ``x`` to [-30, 30], ``clamp(x)`` limits ``x`` to [-1, 1] and ``square(x)`` is
+    ``x * x``.
+
+    An output without input is the constant ``activation(bias)`` and is printed as such, for example
+    ``next_state_2 = exp(0.5)``. Outputs that are not live (``live_node_keys``) have no line.
+    """
     incoming = live_incoming_connections(genome)
     use_count: Dict[int, int] = {}
     for node_inputs in incoming.values():
-        for source, _ in node_inputs:
-            use_count[source] = use_count.get(source, 0) + 1
+        for source_key, _ in node_inputs:
+            use_count[source_key] = use_count.get(source_key, 0) + 1
     named_expressions: List[str] = []
-    expression_cache: Dict[int, str] = {}
+    expression_by_node_key: Dict[int, Tuple[str, int]] = {}
 
-    def expression(node_key: int) -> str:
+    def expression(node_key: int) -> Tuple[str, int]:
+        """The text of a node's value and the level of its outermost operation."""
         if node_key < 0:
-            return PIN_NAME_BY_KEY[node_key]
-        if node_key in expression_cache:
-            return expression_cache[node_key]
+            return PIN_NAME_BY_KEY[node_key], _ATOM_LEVEL
+        if node_key in expression_by_node_key:
+            return expression_by_node_key[node_key]
         node = genome.nodes[node_key]
-        terms = []
-        for source, weight in sorted(incoming.get(node_key, [])):
-            source_text = expression(source)
+        terms: List[Tuple[str, int]] = []
+        for source_key, weight in incoming[node_key]:
+            source_text, source_level = expression(source_key)
             if weight == 1.0:
-                terms.append(source_text)
+                terms.append((source_text, source_level))
             else:
-                terms.append(f"{_format_number(weight)}*{source_text}")
-        joiner = {"sum": " + ", "product": " * "}.get(node.aggregation)
+                factor_text = _in_parentheses_below(source_text, source_level, _PRODUCT_LEVEL)
+                terms.append((f"{_format_number(weight)}*{factor_text}", _PRODUCT_LEVEL))
         if not terms:
-            body = ""
-        elif joiner is not None:
-            body = joiner.join(terms)
+            body_text, body_level = _format_number(node.bias), _ATOM_LEVEL
         else:
-            body = f"{node.aggregation}({', '.join(terms)})"
-        if terms and node.response != 1.0:
-            body = f"{_format_number(node.response)}*({body})"
-        if node.bias != 0.0 or not terms:
-            body = f"{_format_number(node.bias)} + {body}" if terms else _format_number(node.bias)
-        text = body if node.activation == "identity" else f"{node.activation}({body})"
-        is_shared_hidden_node = node_key not in PIN_NAME_BY_KEY and use_count.get(node_key, 0) > 1
-        if is_shared_hidden_node:
-            name = f"n{node_key}"
-            named_expressions.append(f"{name} = {text}")
-            text = name
-        elif node.activation == "identity" and len(terms) > 1:
-            text = f"({text})"
-        expression_cache[node_key] = text
-        return text
+            if len(terms) == 1:  # one value is its own sum, product, maximum and minimum
+                body_text, body_level = terms[0]
+            elif node.aggregation == "sum":
+                body_text, body_level = " + ".join(term_text for term_text, _ in terms), _SUM_LEVEL
+            elif node.aggregation == "product":
+                factors = [_in_parentheses_below(term_text, level, _PRODUCT_LEVEL) for term_text, level in terms]
+                body_text, body_level = " * ".join(factors), _PRODUCT_LEVEL
+            else:
+                arguments = ", ".join(term_text for term_text, _ in terms)
+                body_text, body_level = f"{node.aggregation}({arguments})", _ATOM_LEVEL
+            if node.response != 1.0:
+                scaled_text = _in_parentheses_below(body_text, body_level, _ATOM_LEVEL)
+                body_text, body_level = f"{_format_number(node.response)}*{scaled_text}", _PRODUCT_LEVEL
+            if node.bias != 0.0:
+                body_text, body_level = f"{_format_number(node.bias)} + {body_text}", _SUM_LEVEL
+        if node.activation != "identity":
+            body_text, body_level = f"{node.activation}({body_text})", _ATOM_LEVEL
+        if node_key not in PIN_NAME_BY_KEY and use_count.get(node_key, 0) > 1:
+            node_name = f"n{node_key}"
+            named_expressions.append(f"{node_name} = {body_text}")
+            body_text, body_level = node_name, _ATOM_LEVEL
+        expression_by_node_key[node_key] = (body_text, body_level)
+        return body_text, body_level
 
     update_scale = float(getattr(genome, UPDATE_SCALE_ATTRIBUTE, 1.0))
     output_lines = []
     for output_name, output_key in OUTPUT_KEY_BY_NAME.items():
-        if incoming.get(output_key):
-            output_text = expression(output_key)
-            if output_name == "parameter_update" and update_scale != 1.0:
-                output_text = f"{_format_number(update_scale)}*({output_text})"
-            output_lines.append(f"{output_name} = {output_text}")
+        if output_key not in incoming:
+            continue
+        output_text, output_level = expression(output_key)
+        if output_name == "parameter_update" and update_scale != 1.0:
+            scaled_text = _in_parentheses_below(output_text, output_level, _ATOM_LEVEL)
+            output_text = f"{_format_number(update_scale)}*{scaled_text}"
+        output_lines.append(f"{output_name} = {output_text}")
     return "\n".join(named_expressions + output_lines)
 
 
