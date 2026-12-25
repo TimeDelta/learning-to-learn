@@ -27,6 +27,7 @@ from evolve_update_rules import (
     META_TRAIN_SEED_BASE,
     PER_PROBLEM_FILE_NAME,
     PER_PROBLEM_KEYS,
+    PRIMARY_LEVEL,
     PROTOCOL_FILE_NAME,
     PROTOCOL_KEYS,
     RETUNING_SEED_BASE,
@@ -941,7 +942,7 @@ def test_check_horizons_allows_long_horizons_on_full_batch_problems_only():
 # --------------------------------------------------------------------------------------------------
 # Primary analysis
 # --------------------------------------------------------------------------------------------------
-def test_the_primary_analysis_names_candidate_comparators_test_direction_level_and_multiplicity():
+def test_the_primary_analysis_names_candidate_comparators_test_null_hypothesis_direction_level_and_multiplicity():
     specification = primary_analysis_specification(TRAINING_FAMILIES, 30, "final_validation", SEARCH_MODES)
     assert (
         specification["candidate"] == "evolved" and specification["candidate_search_mode"] == "structure_and_constants"
@@ -952,14 +953,27 @@ def test_the_primary_analysis_names_candidate_comparators_test_direction_level_a
     assert specification["score_field"] == "final_validation_log_ratio" and specification["level"] == 0.05
     assert [claim["comparator"] for claim in specification["claims"]] == ["best_tuned_seed", "constants_only"]
     assert all(claim["comparator_is_run"] for claim in specification["claims"])
-    for key in ("test", "direction", "estimate", "combination_over_families", "multiplicity"):
+    for key in ("test", "null_hypothesis", "direction", "estimate", "combination_over_families", "multiplicity"):
         assert specification[key]
+    assert "symmetric about zero" in specification["null_hypothesis"]
+    assert "pseudo-median" in specification["null_hypothesis"]
+    assert "fewer than half of the problems" in specification["null_hypothesis"]
     assert "one-sided" in specification["direction"] and "Holm" in specification["multiplicity"]
     assert "largest per-family p-value" in specification["combination_over_families"]
     assert (
         primary_analysis_specification(TRAINING_FAMILIES, 30, "training_area", SEARCH_MODES)["score_field"]
         == "training_area_log_ratio"
     )
+
+
+def test_a_one_sided_test_can_reject_while_the_candidate_is_lower_on_fewer_than_half_of_the_problems():
+    """The case that the null hypothesis of the protocol warns of: skewed differences whose pseudo-median is
+    below zero while their median is above zero."""
+    differences = [0.1] * 22 + [-1.0] * 18
+    test = compare_candidate_with_baseline(differences, [0.0] * len(differences))
+    assert test["share_of_problems_candidate_lower"] == pytest.approx(0.45)
+    assert test["hodges_lehmann"]["estimate"] == pytest.approx(-0.45)
+    assert test["signed_rank_test"]["one_sided_p_candidate_lower"] < PRIMARY_LEVEL
 
 
 def test_the_primary_analysis_of_a_run_without_one_of_the_two_evolutions_says_so():

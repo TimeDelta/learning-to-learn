@@ -78,13 +78,20 @@ the interval that inverts the test, and the share of problems on which the candi
 (``update_rule_statistics.compare_candidate_with_baseline``). The mean difference is kept as a description
 that depends on the cap and never stands next to a p-value. Failures are counted: for every rule and family
 the problems that diverged and the problems that end above their initial validation loss (a diverged problem
-counts as both), and for every pair of rules the two discordant counts of the latter. A claim over several
-families or several rules is an intersection-union claim: it holds when every one-sided test in the
+counts as both), and for every pair of rules the two discordant counts of the latter.
+
+The null hypothesis of one test is that the differences (candidate minus other rule) in that family are
+independent and symmetric about zero, as when the two rules are exchangeable on each problem; for continuous
+differences, a centre of symmetry above zero only lowers the rejection rate. A rejection therefore says that
+the differences tend to be negative in the sense of their pseudo-median (the median of the mean of two
+independent differences, which the Hodges-Lehmann estimate estimates), not that the candidate is lower on most
+problems: with skewed differences a test can reject while the candidate is lower on fewer than half of the
+problems, which is why the share of problems on which it is lower is reported next to every test. A claim over
+several families or several rules is an intersection-union claim: it holds when every one-sided test in the
 candidate's favour rejects, and its p-value is the largest of their p-values (Berger 1982). Its null hypothesis
-is the union of the single null hypotheses (in some family, or against some rule, the candidate is not lower),
-and it keeps the level of the single tests whatever the dependence between them. For one
-comparison, one candidate, one family and one score field, the one-sided p-values against all other rules
-form one family for Holm's adjustment (Holm 1979).
+is the union of the null hypotheses of its tests, and it keeps the level of the single tests whatever the
+dependence between them. For one comparison, one candidate, one family and one score field, the one-sided
+p-values against all other rules form one family for Holm's adjustment (Holm 1979).
 
 Primary analysis, fixed in ``protocol.json`` before anything is scored: the rule of the structure search
 (``evolved``) is compared at ``--steps`` on the held-out problems of the training families, in the score field
@@ -128,7 +135,8 @@ logs their names (``files_of_an_earlier_run``). All JSON files write a missing n
     ``primary_analysis``: ``candidate``, ``candidate_search_mode``, ``candidate_is_run`` and
     ``reason_without_candidate`` (null when the candidate is run), ``comparison`` (the key of
     ``summary.json["comparison"]``), ``horizon_steps``, ``problems``, ``families``, ``score_field``,
-    ``difference``, ``test``, ``direction``, ``estimate``, ``combination_over_families``, ``level``,
+    ``difference``, ``test``, ``null_hypothesis``, ``direction``, ``estimate``, ``combination_over_families``,
+    ``level``,
     ``claims`` (for each: ``name``, ``comparator``, ``comparator_resolution``, ``comparator_is_run``) and
     ``multiplicity``.
     ``secondary_analyses``: what the other tests are and how Holm's adjustment is applied to them.
@@ -1596,6 +1604,15 @@ def primary_analysis_specification(
             "exact Wilcoxon signed-rank test with Pratt's treatment of zero differences, mid-ranks for ties and"
             " the exact conditional null distribution (update_rule_statistics.exact_signed_rank_test), in each"
             " family on its own"
+        ),
+        "null_hypothesis": (
+            "in each family on its own, the differences are independent and symmetric about zero, as when the two"
+            " rules are exchangeable on each problem (for continuous differences, a centre of symmetry above zero"
+            " only lowers the rejection rate); the null hypothesis of a claim is the union of these over the"
+            " families. A rejection says that the differences tend to be negative in the sense of their"
+            " pseudo-median (the median of the mean of two independent differences, which the Hodges-Lehmann"
+            " estimate estimates), not that the candidate is lower on most problems: with skewed differences a"
+            " claim can hold while the candidate is lower on fewer than half of the problems of a family"
         ),
         "direction": "one-sided: the candidate is lower (one_sided_p_candidate_lower)",
         "estimate": (
