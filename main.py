@@ -27,20 +27,17 @@ from computation_graphs.functions.activation import *
 from computation_graphs.functions.aggregation import *
 from genes import *
 from graph_ir import export_script_module_to_graph_ir
-from loop_blocks import (
-    DEFAULT_BLOCK_PAYLOAD_VALUE_DIM,
-    encode_block_payload,
-    register_graph_blocks,
-    snapshot_registry,
-)
+from loop_blocks import DEFAULT_BLOCK_PAYLOAD_VALUE_DIM, encode_block_payload, register_graph_blocks, snapshot_registry
 from population import *
 from population import _INVALID_REASON_COUNTER
 from relative_rank_stagnation import RelativeRankStagnation
 from reproduction import *
 from torchscript_utils import serialize_script_module
-from utility import MemoryUsageTracker, log_timing
+from utility import MemoryUsageTracker, log_timing, repository_file
 
 GUIDED_POPULATION_SECTION = "GuidedPopulation"
+REPOSITORY_ROOT = Path(__file__).resolve().parent
+SEED_OPTIMIZER_DIRECTORY = REPOSITORY_ROOT / "computation_graphs" / "optimizers"
 
 
 logger = logging.getLogger(__name__)
@@ -361,24 +358,30 @@ def create_initial_genome(config, optimizer):
     return genome
 
 
+def seed_optimizer_paths(directory: Path = SEED_OPTIMIZER_DIRECTORY) -> list[str]:
+    """Paths of the built seed optimizers (.pt) in ``directory``, sorted by name, one per distinct content."""
+    unique_paths = []
+    seen_hashes = set()
+    for path in sorted(Path(directory).glob("*.pt")):
+        md5_hash = hashlib.md5(path.read_bytes()).hexdigest()
+        if md5_hash in seen_hashes:
+            continue
+        seen_hashes.add(md5_hash)
+        unique_paths.append(str(path))
+    if not unique_paths:
+        raise FileNotFoundError(
+            f"No seed optimizer (.pt file) in {directory}. Build them with: python scripts/build_seed_optimizers.py"
+        )
+    return unique_paths
+
+
 def override_initial_population(population, config):
     """
     Overrides the initial genomes in the population with copies of the exact initial genome.
     """
     with log_timing(logger, "Loading TorchScript seed optimizers") as timing:
         new_population = {}
-        unique_paths = []
-        seen_hashes = set()
-        for fname in os.listdir("computation_graphs/optimizers/"):
-            if not fname.endswith(".pt"):
-                continue
-            path = f"computation_graphs/optimizers/{fname}"
-            with open(path, "rb") as fh:
-                md5_hash = hashlib.md5(fh.read()).hexdigest()
-            if md5_hash in seen_hashes:
-                continue
-            seen_hashes.add(md5_hash)
-            unique_paths.append(path)
+        unique_paths = seed_optimizer_paths()
         for key, path in zip(population.population.keys(), unique_paths):
             optimizer = torch.jit.load(path)
             new_genome = create_initial_genome(config, optimizer)
@@ -898,6 +901,7 @@ if __name__ == "__main__":
         parser = _build_arg_parser()
         args = parser.parse_args()
         args.mlflow_tags = _parse_mlflow_tags(args.mlflow_tags)
+        args.config_file = repository_file(args.config_file)
         return args
 
     args = _parse_args()

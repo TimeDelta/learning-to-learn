@@ -6,3 +6,22 @@ target-version = ["py310"]
 
 [tool.isort]
 profile = "black"
+# black wraps at 120; without this the black profile of isort wraps imports at 88
+line_length = 120
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# a test parametrized over an empty list is an error, not a silent skip
+empty_parameter_set_mark = "fail_at_collect"
+filterwarnings = [
+    # neat-python warns once for every config key that is left at its default
+    "ignore:Using default .* for '.*':DeprecationWarning:neat.config",
+]
+
+[tool.coverage.run]
+source = ["."]
+omit = ["tests/*"]
+
+[tool.coverage.report]
+# scripts/ and computation_graphs/ have no __init__.py and would otherwise be left out of the report
+include_namespace_packages = true

@@ -1,5 +1,3 @@
-import glob
-import os
 import pathlib
 import sys
 
@@ -15,6 +13,7 @@ tests_dir = pathlib.Path(__file__).resolve().parent
 if str(tests_dir) not in sys.path:
     sys.path.insert(0, str(tests_dir))
 
+from conftest import SEED_OPTIMIZER_NAMES
 from factories import make_neat_config
 
 from attributes import FloatAttribute, IntAttribute, StringAttribute
@@ -238,9 +237,9 @@ def compare_custom_data(original: torch.jit.ScriptModule, rebuilt: torch.jit.Scr
 
 
 @pytest.mark.parametrize("strip_serialized", [False, True])
-@pytest.mark.parametrize("pt_path", glob.glob(os.path.join("computation_graphs", "optimizers", "*.pt")))
-def test_graph_builder_rebuilds_pt(pt_path, strip_serialized):
-    original = torch.jit.load(pt_path)
+@pytest.mark.parametrize("seed_optimizer_name", SEED_OPTIMIZER_NAMES)
+def test_graph_builder_rebuilds_pt(seed_optimizer_name, strip_serialized, seed_optimizer_directory):
+    original = torch.jit.load(str(seed_optimizer_directory / f"{seed_optimizer_name}.pt"))
     graph_dict = dict(optimizer_to_graph_dict(original))
     if strip_serialized:
         graph_dict.pop("serialized_module", None)
@@ -296,8 +295,8 @@ def test_genome_from_graph_dict_hydrates_structure():
     assert genome.connections[(0, 1)].enabled
 
 
-def test_optimizer_to_graph_dict_includes_graph_ir():
-    original = torch.jit.load(os.path.join("computation_graphs", "optimizers", "adam_backprop.pt"))
+def test_optimizer_to_graph_dict_includes_graph_ir(seed_optimizer_directory):
+    original = torch.jit.load(str(seed_optimizer_directory / "adam_backprop.pt"))
     graph_dict = optimizer_to_graph_dict(original)
 
     graph_ir = graph_dict.get("graph_ir")

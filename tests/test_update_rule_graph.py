@@ -27,6 +27,7 @@ from update_rule_graph import (
     scale_update,
     update_scale_of,
 )
+from utility import repository_file
 
 
 @pytest.fixture(scope="module")
@@ -38,7 +39,7 @@ def neat_config():
             neat.DefaultReproduction,
             neat.DefaultSpeciesSet,
             neat.DefaultStagnation,
-            "neat-config-update-rules",
+            repository_file("neat-config-update-rules"),
         )
 
 

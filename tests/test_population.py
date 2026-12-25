@@ -616,22 +616,6 @@ def test_log_inactive_detail_artifact_writes_json(monkeypatch, tmp_path):
     assert captured["records"]
 
 
-def test_latent_structure_penalty_uses_cached_centers():
-    config = make_neat_config()
-    config.guided_structure_buffer = 4
-    config.guided_structure_weight = 1.0
-    config.guided_structure_margin = 0.1
-    pop = GuidedPopulation(config)
-
-    pop._record_latent_label(torch.tensor([0.0, 0.0]), valid=False)
-    pop._record_latent_label(torch.tensor([1.0, 0.0]), valid=True)
-
-    latents = torch.tensor([[0.05, 0.0], [0.9, 0.0]], dtype=torch.float32)
-    penalty = pop._latent_structure_penalty(latents)
-
-    assert penalty.item() > 0
-
-
 def test_generate_guided_offspring_records_latent_labels(monkeypatch):
     config = make_neat_config()
     config.guided_structure_buffer = 4

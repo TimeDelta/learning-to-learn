@@ -82,6 +82,7 @@ from update_rule_statistics import (
     sign_test_two_sided_p_value,
     wilcoxon_test,
 )
+from utility import repository_file
 
 TRAINING_FAMILIES = ["teacher_student_streaming", "least_squares"]
 
@@ -94,7 +95,7 @@ def _load_neat_config():
             neat.DefaultReproduction,
             neat.DefaultSpeciesSet,
             neat.DefaultStagnation,
-            "neat-config-update-rules",
+            repository_file("neat-config-update-rules"),
         )
 
 

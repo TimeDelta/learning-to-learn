@@ -99,6 +99,7 @@ from update_rule_vae_bridge import (  # noqa: E402
     graph_to_genome,
     register_update_rule_vocabulary,
 )
+from utility import repository_file  # noqa: E402
 
 logger = logging.getLogger("evaluate_latent_guidance")
 
@@ -856,7 +857,11 @@ def main(argv: Optional[Sequence[str]] = None) -> Dict:
     os.makedirs(args.output_dir, exist_ok=True)
 
     config = neat.Config(
-        UpdateRuleGenome, neat.DefaultReproduction, neat.DefaultSpeciesSet, neat.DefaultStagnation, args.config_file
+        UpdateRuleGenome,
+        neat.DefaultReproduction,
+        neat.DefaultSpeciesSet,
+        neat.DefaultStagnation,
+        repository_file(args.config_file),
     )
     if args.memorize:
         summary, file_name = run_memorization_check(args, config), "memorization.json"

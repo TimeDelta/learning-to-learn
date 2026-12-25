@@ -37,9 +37,11 @@ from main import load_guided_population_overrides, override_initial_population  
 from population import GuidedPopulation  # noqa: E402
 from relative_rank_stagnation import RelativeRankStagnation  # noqa: E402
 from reproduction import GuidedReproduction  # noqa: E402
+from utility import repository_file  # noqa: E402
 
 
 def build_population(config_file: str) -> tuple[GuidedPopulation, neat.Config]:
+    config_file = repository_file(config_file)
     config = neat.Config(
         OptimizerGenome, GuidedReproduction, neat.DefaultSpeciesSet, RelativeRankStagnation, config_file
     )

@@ -20,7 +20,7 @@ from warnings import warn
 
 import torch
 import torch.nn.functional as F
-from neat.population import Population
+from neat.population import CompleteExtinctionException, Population
 from torch_geometric.data import Batch, Data
 from torch_geometric.loader import DataLoader
 

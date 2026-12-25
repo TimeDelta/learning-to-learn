@@ -489,37 +489,6 @@ class OptimizerGenome(object):
         self.next_node_id += 1
         return node
 
-    def crossover(self, other: "Genome") -> "Genome":
-        # TODO find better crossover method than this code from the superclass
-        if genome1.fitness > genome2.fitness:
-            parent1, parent2 = genome1, genome2
-        else:
-            parent1, parent2 = genome2, genome1
-
-        # Inherit connection genes
-        for key, cg1 in parent1.connections.items():
-            cg2 = parent2.connections.get(key)
-            if cg2 is None:
-                # Excess or disjoint gene: copy from the fittest parent.
-                self.connections[key] = cg1.copy()
-            else:
-                # Homologous gene: combine genes from both parents.
-                self.connections[key] = cg1.crossover(cg2)
-
-        # Inherit node genes
-        parent1_set = parent1.nodes
-        parent2_set = parent2.nodes
-
-        for key, ng1 in parent1_set.items():
-            ng2 = parent2_set.get(key)
-            assert key not in self.nodes
-            if ng2 is None:
-                # Extra gene: copy from the fittest parent
-                self.nodes[key] = ng1.copy()
-            else:
-                # Homologous gene: combine genes from both parents.
-                self.nodes[key] = ng1.crossover(ng2)
-
     def __str__(self):
         return f"Genome(nodes={self.nodes}, connections={self.connections})"
 

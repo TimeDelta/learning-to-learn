@@ -19,6 +19,7 @@ from graph_builder import rebuild_and_script
 from population import GuidedPopulation
 from relative_rank_stagnation import RelativeRankStagnation
 from reproduction import GuidedReproduction
+from utility import repository_file
 
 
 def _build_population(config_path: str) -> GuidedPopulation:
@@ -27,7 +28,7 @@ def _build_population(config_path: str) -> GuidedPopulation:
         GuidedReproduction,
         neat.DefaultSpeciesSet,
         RelativeRankStagnation,
-        config_path,
+        repository_file(config_path),
     )
     return GuidedPopulation(config)
 

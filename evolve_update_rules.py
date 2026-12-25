@@ -105,6 +105,7 @@ from update_rule_problems import (  # noqa: F401  (re-exported for scripts and t
     problem_indices_by_family,
 )
 from update_rule_statistics import holm_adjusted_p_values, largest_p_value, paired_comparison
+from utility import repository_file
 
 logger = logging.getLogger(__name__)
 
@@ -836,7 +837,11 @@ def _load_config(config_file: str):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return neat.Config(
-            UpdateRuleGenome, neat.DefaultReproduction, neat.DefaultSpeciesSet, neat.DefaultStagnation, config_file
+            UpdateRuleGenome,
+            neat.DefaultReproduction,
+            neat.DefaultSpeciesSet,
+            neat.DefaultStagnation,
+            repository_file(config_file),
         )
 
 
