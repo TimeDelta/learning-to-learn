@@ -11,15 +11,19 @@ node stands directly after the weight nodes of its incoming connections, and the
 output is directly followed by that output's pin, a node with one incoming edge and no attribute.
 
 The conversion loses nothing a rule computes, and it does not depend on the keys of the hidden nodes or on
-the order in which connections were added: the computing nodes are placed depth first from the outputs, and
+the order in which connections were added: the computing nodes are placed depth first from the live outputs, and
 the sources of a node are visited in an order that their structure decides (``canonical_node_order``). Two
 genomes with the same structure therefore give the same node types and edges, and a decoder that emits one
 node after the other sees one sequence per structure.
 
+Only the live part of a rule is written (``update_rule_graph.live_node_keys``): the nodes that can influence
+the parameter update, directly or through a state slot. A state output whose slot nothing live reads gives
+no node and no pin, whatever is connected to it.
+
 Only what differs from a default is stored. A bias of 0 and a response of 1 give no attribute; with the
-shipped config no mutation changes the response, so most computing nodes have no attribute at all. A state
-output that is the constant zero (a sum node without input and without bias, which nothing reads) gives no
-node and no pin; a graph without the pin of a state output is read back as that constant.
+shipped config no mutation changes the response, so most computing nodes have no attribute at all. A live
+state output that is the constant zero (a sum node without input and without bias) gives no node and no
+pin either; a graph without the pin of a state output is read back as that constant.
 
 Decoding is lenient where a repair is unambiguous and strict otherwise:
 
@@ -55,8 +59,7 @@ from update_rule_graph import (
     OUTPUT_NAMES,
     UpdateRuleGenome,
     _new_connection_gene,
-    enabled_connections,
-    required_node_keys,
+    live_incoming_connections,
 )
 
 NODE_TYPE_PREFIX = "update_rule::"
@@ -141,12 +144,12 @@ def _scalar(attribute_value, default: float) -> float:
     return number if math.isfinite(number) else default
 
 
-def _sources_by_target(genome, required: set) -> Dict[int, List[int]]:
-    sources_by_target: Dict[int, List[int]] = {node_key: [] for node_key in required}
-    for source_key, target_key in enabled_connections(genome):
-        if target_key in required:
-            sources_by_target[target_key].append(source_key)
-    return sources_by_target
+def _live_sources_by_target(genome) -> Dict[int, List[int]]:
+    """For every live node (``update_rule_graph.live_node_keys``), the keys of its enabled sources."""
+    return {
+        node_key: [source_key for source_key, _ in node_inputs]
+        for node_key, node_inputs in live_incoming_connections(genome).items()
+    }
 
 
 def _node_describer(
@@ -207,17 +210,16 @@ def _is_constant_zero(node_gene, ordered_sources: Dict[int, List[int]]) -> bool:
 
 
 def canonical_node_order(genome) -> Tuple[List[int], Dict[int, List[int]]]:
-    """Order the computing nodes that reach an output, and the sources of each, by structure alone.
+    """Order the live computing nodes, and the sources of each, by structure alone.
 
     Returns the node keys in the order in which the graph format holds them and, for every node, its
-    sources in the order of its weight nodes. The nodes are placed depth first from the outputs in
+    sources in the order of its weight nodes. The nodes are placed depth first from the live outputs in
     ``OUTPUT_NAMES`` order, each node after all of its sources. The sources of a node are visited by their
     structure first, so that rules of one structure share one order, and by their constants second. Node
     keys decide only between sources that compute the same expression with the same constants.
-    A state output that is the constant zero is left out unless another node reads it.
+    A live state output that is the constant zero is left out unless another node reads it directly.
     """
-    required = required_node_keys(genome)
-    sources_by_target = _sources_by_target(genome, required)
+    sources_by_target = _live_sources_by_target(genome)
     structure_of = _node_describer(genome, sources_by_target, weight_decimals=None)
     constants_of = _node_describer(genome, sources_by_target, weight_decimals=ORDERING_DECIMALS)
     ordered_sources: Dict[int, List[int]] = {}
@@ -250,13 +252,15 @@ def canonical_node_order(genome) -> Tuple[List[int], Dict[int, List[int]]]:
 
     for output_name in OUTPUT_NAMES:
         output_key = OUTPUT_KEY_BY_NAME[output_name]
+        if output_key not in sources_by_target:  # not live: nothing that reaches the update reads the slot
+            continue
         if output_name == "parameter_update" or not _is_constant_zero(genome.nodes[output_key], ordered_sources):
             place(output_key)
     return ordered_node_keys, ordered_sources
 
 
 def genome_to_graph_data(genome) -> Data:
-    """Return the part of ``genome`` that reaches an output as a torch_geometric ``Data`` for the VAE."""
+    """Return the live part of ``genome`` as a torch_geometric ``Data`` for the VAE."""
     type_index_by_name = register_update_rule_vocabulary()
     ordered_node_keys, ordered_sources = canonical_node_order(genome)
 
@@ -478,18 +482,21 @@ def graph_to_genome(
 
 
 def _output_descriptions(genome, weight_decimals: Optional[int]) -> Tuple:
-    required = required_node_keys(genome)
-    describe = _node_describer(genome, _sources_by_target(genome, required), weight_decimals)
+    """One description per output in ``OUTPUT_NAMES`` order; None for an output that is not live."""
+    sources_by_target = _live_sources_by_target(genome)
+    describe = _node_describer(genome, sources_by_target, weight_decimals)
     return tuple(
-        describe(OUTPUT_KEY_BY_NAME[output_name]) if OUTPUT_KEY_BY_NAME[output_name] in genome.nodes else None
+        describe(OUTPUT_KEY_BY_NAME[output_name]) if OUTPUT_KEY_BY_NAME[output_name] in sources_by_target else None
         for output_name in OUTPUT_NAMES
     )
 
 
 def structure_form(genome) -> Tuple:
-    """Aggregations, activations and wiring of every output, without node keys and without constants.
+    """Aggregations, activations and wiring of every live output, without node keys and without constants.
 
-    Two genomes with equal structure forms differ at most in weights, biases and responses.
+    Two genomes with equal structure forms differ at most in weights, biases and responses of their live
+    parts, and they give the same node types and edges in the graph format. An output that is not live
+    (``update_rule_graph.live_node_keys``) is None.
     """
     return _output_descriptions(genome, weight_decimals=None)
 
@@ -497,8 +504,9 @@ def structure_form(genome) -> Tuple:
 def canonical_form(genome, weight_decimals: int = 3) -> Tuple:
     """A key-independent description of what a genome computes, for comparing a rule with its reconstruction.
 
-    Each output is written as a nested tuple of its inputs, so two genomes that differ only in hidden node
-    keys or in the order connections were added compare equal. Weights and biases are compared by sign and
-    by log10 magnitude rounded to ``weight_decimals``.
+    Each live output is written as a nested tuple of its inputs, so two genomes that differ only in hidden
+    node keys, in the order connections were added or in parts that cannot influence the parameter update
+    compare equal. Weights and biases are compared by sign and by log10 magnitude rounded to
+    ``weight_decimals``.
     """
     return _output_descriptions(genome, weight_decimals=weight_decimals)

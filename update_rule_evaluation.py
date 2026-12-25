@@ -50,7 +50,7 @@ from update_rule_graph import (
     ACTIVATION_FUNCTIONS,
     AGGREGATION_FUNCTIONS,
     UpdateRuleOptimizer,
-    required_node_keys,
+    live_incoming_connections,
     update_scale_of,
 )
 from update_rule_problems import EvaluationProblem, problem_indices_by_family
@@ -313,8 +313,12 @@ class FamilyStandardization:
 
 
 def rule_content_key(genome) -> Hashable:
-    """Everything the interpreter reads from a genome: two genomes with equal keys compute the same updates."""
-    required = required_node_keys(genome)
+    """Everything the interpreter reads from a genome: two genomes with equal keys compute the same updates.
+
+    The key covers the live part alone (``update_rule_graph.live_node_keys``), so genomes that differ only
+    in nodes and connections that cannot influence the parameter update share one key and are run once.
+    """
+    incoming = live_incoming_connections(genome)
     nodes = tuple(
         sorted(
             (
@@ -324,14 +328,14 @@ def rule_content_key(genome) -> Hashable:
                 float(genome.nodes[node_key].bias),
                 float(genome.nodes[node_key].response),
             )
-            for node_key in required
+            for node_key in incoming
         )
     )
     connections = tuple(
         sorted(
-            (source_key, target_key, float(connection.weight))
-            for (source_key, target_key), connection in genome.connections.items()
-            if connection.enabled and target_key in required
+            (source_key, target_key, weight)
+            for target_key, node_inputs in incoming.items()
+            for source_key, weight in node_inputs
         )
     )
     return nodes, connections, update_scale_of(genome)

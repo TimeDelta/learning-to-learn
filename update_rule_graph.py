@@ -31,7 +31,6 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 import neat
 import torch
 from neat.genes import DefaultConnectionGene, DefaultNodeGene
-from neat.graphs import required_for_output
 
 STATE_SLOT_COUNT = 3
 INPUT_NAMES: List[str] = ["gradient", "parameter", "loss", "previous_loss", "step"] + [
@@ -41,9 +40,10 @@ OUTPUT_NAMES: List[str] = ["parameter_update"] + [f"next_state_{slot_index}" for
 # neat-python's convention: input pins have keys -1, -2, ...; output pins have keys 0, 1, ...
 INPUT_KEY_BY_NAME: Dict[str, int] = {name: -(index + 1) for index, name in enumerate(INPUT_NAMES)}
 OUTPUT_KEY_BY_NAME: Dict[str, int] = {name: index for index, name in enumerate(OUTPUT_NAMES)}
-PIN_NAME_BY_KEY: Dict[int, str] = {
-    **{key: name for name, key in INPUT_KEY_BY_NAME.items()},
-    **{key: name for name, key in OUTPUT_KEY_BY_NAME.items()},
+INPUT_NAME_BY_KEY: Dict[int, str] = {key: name for name, key in INPUT_KEY_BY_NAME.items()}
+PIN_NAME_BY_KEY: Dict[int, str] = {**INPUT_NAME_BY_KEY, **{key: name for name, key in OUTPUT_KEY_BY_NAME.items()}}
+STATE_SLOT_BY_INPUT_KEY: Dict[int, int] = {
+    INPUT_KEY_BY_NAME[f"state_{slot_index}"]: slot_index for slot_index in range(STATE_SLOT_COUNT)
 }
 
 # Name of the genome attribute that holds the factor set by scale_update.
@@ -207,34 +207,116 @@ def enabled_connections(genome) -> List[Tuple[int, int]]:
     return [key for key, connection in genome.connections.items() if connection.enabled]
 
 
-def required_node_keys(genome) -> set:
-    """Hidden and output nodes that can influence an output pin."""
-    return required_for_output(
-        list(INPUT_KEY_BY_NAME.values()), list(OUTPUT_KEY_BY_NAME.values()), enabled_connections(genome)
-    )
+# --------------------------------------------------------------------------------------------------
+# The live part of a rule
+# --------------------------------------------------------------------------------------------------
+def live_node_keys(genome) -> set:
+    """Hidden and output nodes that can influence the parameter update at some step.
+
+    A node is live when enabled connections lead from it to ``parameter_update``, directly or through a
+    state slot: a live node that reads ``state_k`` makes ``next_state_k`` live. Nothing else can change a
+    parameter: not a value written to a state slot that no live node reads, and not a node whose way to the
+    update was deleted or disabled. Complexity, the interpreter, the printed formula, the content key of the
+    score cache, the structure signature and the VAE graph format all describe the live part and nothing
+    else.
+    """
+    source_keys_by_target: Dict[int, List[int]] = {}
+    for source_key, target_key in enabled_connections(genome):
+        source_keys_by_target.setdefault(target_key, []).append(source_key)
+    live: set = set()
+    frontier = [OUTPUT_KEY_BY_NAME["parameter_update"]]
+    while frontier:
+        node_key = frontier.pop()
+        if node_key in live or node_key not in genome.nodes:
+            continue
+        live.add(node_key)
+        for source_key in source_keys_by_target.get(node_key, []):
+            if source_key in STATE_SLOT_BY_INPUT_KEY:
+                frontier.append(OUTPUT_KEY_BY_NAME[f"next_state_{STATE_SLOT_BY_INPUT_KEY[source_key]}"])
+            elif source_key >= 0:
+                frontier.append(source_key)
+    return live
+
+
+# The name under which scripts/evaluate_latent_guidance.py still imports the node set of a rule.
+required_node_keys = live_node_keys
+
+
+def live_incoming_connections(genome) -> Dict[int, List[Tuple[int, float]]]:
+    """For every live node, its enabled connections as (source key, weight)."""
+    live = live_node_keys(genome)
+    incoming: Dict[int, List[Tuple[int, float]]] = {node_key: [] for node_key in live}
+    for (source_key, target_key), connection in genome.connections.items():
+        # A source is an input pin or, being connected to a live node, a live node itself; a connection
+        # from a node that the genome does not hold is ignored.
+        if connection.enabled and target_key in live and (source_key in live or source_key in INPUT_NAME_BY_KEY):
+            incoming[target_key].append((source_key, float(connection.weight)))
+    return incoming
 
 
 def rule_complexity(genome) -> int:
-    """Nodes that influence an output, plus the enabled edges among those nodes and the input pins."""
-    required = required_node_keys(genome)
-    edge_count = sum(1 for source, target in enabled_connections(genome) if target in required)
-    hidden_count = sum(1 for key in required if key not in PIN_NAME_BY_KEY)
-    return hidden_count + edge_count
+    """Number of live hidden nodes plus number of enabled connections into live nodes."""
+    incoming = live_incoming_connections(genome)
+    hidden_count = sum(1 for node_key in incoming if node_key not in PIN_NAME_BY_KEY)
+    return hidden_count + sum(len(node_inputs) for node_inputs in incoming.values())
+
+
+def structure_signature(genome) -> Tuple:
+    """What the live part of a rule computes, without node keys and without constants.
+
+    Two rules have the same signature when they differ at most in weights, biases, responses, the keys of
+    their hidden nodes and in nodes that only pass one value on. For each output in ``OUTPUT_NAMES`` order
+    the signature holds a nested tuple of activations, aggregations and inputs, or None when the output is
+    not live. Three kinds of edit leave it unchanged because they cannot change the kind of function a rule
+    computes: an identity node with a single input is replaced by that input (splitting a connection adds
+    such a node), the aggregation of a node with fewer than two inputs is ignored, and a node without
+    input is a constant whatever its activation. A rule counts as a new structure when its signature differs
+    from that of every seed rule.
+    """
+    incoming = live_incoming_connections(genome)
+    description_by_node_key: Dict[int, Tuple] = {}
+    being_described: set = set()
+
+    def describe(node_key: int) -> Tuple:
+        if node_key < 0:
+            return ("input", PIN_NAME_BY_KEY[node_key])
+        if node_key not in description_by_node_key:
+            if node_key in being_described:
+                raise ValueError("update-rule graph contains a cycle")
+            being_described.add(node_key)
+            node = genome.nodes[node_key]
+            source_keys = [source_key for source_key, _ in incoming[node_key]]
+            if not source_keys:
+                description: Tuple = ("constant",)
+            elif len(source_keys) == 1 and node.activation == "identity":
+                description = describe(source_keys[0])
+            else:
+                aggregation = node.aggregation if len(source_keys) > 1 else ""
+                source_descriptions = tuple(sorted(describe(source_key) for source_key in source_keys))
+                description = (node.activation, aggregation, source_descriptions)
+            description_by_node_key[node_key] = description
+        return description_by_node_key[node_key]
+
+    return tuple(
+        describe(OUTPUT_KEY_BY_NAME[output_name]) if OUTPUT_KEY_BY_NAME[output_name] in incoming else None
+        for output_name in OUTPUT_NAMES
+    )
 
 
 # --------------------------------------------------------------------------------------------------
 # Interpreter
 # --------------------------------------------------------------------------------------------------
 class UpdateRuleOptimizer:
-    """Runs one genome as an optimizer over a list of named parameter tensors."""
+    """Runs one genome as an optimizer over a list of named parameter tensors.
+
+    Only the live part of the genome is evaluated (``live_node_keys``). An output that is not live has no
+    value: without a live ``parameter_update`` node the update is zero, and a state slot whose
+    ``next_state`` output is not live keeps its value, which is the zero it starts with. A live node
+    without an enabled input is the constant ``activation(bias)``.
+    """
 
     def __init__(self, genome, genome_config):
-        self.required = required_node_keys(genome)
-        incoming: Dict[int, List[Tuple[int, float]]] = {key: [] for key in self.required}
-        for (source, target), connection in genome.connections.items():
-            if connection.enabled and target in self.required:
-                if source in self.required or source in PIN_NAME_BY_KEY and source < 0:
-                    incoming[target].append((source, float(connection.weight)))
+        incoming = live_incoming_connections(genome)
         self.evaluation_order = self._topological_order(incoming)
         self.node_specifications = []
         for node_key in self.evaluation_order:
@@ -278,7 +360,7 @@ class UpdateRuleOptimizer:
         self.step_count = 0
 
     def evaluate_graph(self, input_values: Dict[int, torch.Tensor]) -> Dict[int, torch.Tensor]:
-        """Return the value of every required node, given the value of every input pin."""
+        """Return the value of every live node, given the value of every input pin."""
         values = dict(input_values)
         for node_key, activation, aggregation, bias, response, node_inputs in self.node_specifications:
             if node_inputs:
@@ -319,7 +401,7 @@ class UpdateRuleOptimizer:
             values = self.evaluate_graph(input_values)
 
             update = values.get(OUTPUT_KEY_BY_NAME["parameter_update"])
-            if update is None:
+            if update is None:  # the genome has no parameter_update node
                 update = torch.zeros_like(parameter)
             if self.update_scale != 1.0:
                 update = update * self.update_scale
@@ -327,7 +409,7 @@ class UpdateRuleOptimizer:
             next_state = []
             for slot_index in range(STATE_SLOT_COUNT):
                 slot_value = values.get(OUTPUT_KEY_BY_NAME[f"next_state_{slot_index}"])
-                if slot_value is None:
+                if slot_value is None:  # nothing live reads the slot, so nothing is written to it
                     slot_value = state[slot_index]
                 next_state.append(slot_value.expand_as(parameter).clone())
             self.state_by_parameter_name[parameter_name] = next_state
@@ -342,12 +424,8 @@ def _format_number(value: float) -> str:
 
 
 def describe_update_rule(genome) -> str:
-    """Return the rule as one line per output pin that has an enabled input, in infix notation."""
-    required = required_node_keys(genome)
-    incoming: Dict[int, List[Tuple[int, float]]] = {key: [] for key in required}
-    for (source, target), connection in genome.connections.items():
-        if connection.enabled and target in required:
-            incoming[target].append((source, float(connection.weight)))
+    """Return the live part of the rule in infix notation, one line per live output that has an input."""
+    incoming = live_incoming_connections(genome)
     use_count: Dict[int, int] = {}
     for node_inputs in incoming.values():
         for source, _ in node_inputs:

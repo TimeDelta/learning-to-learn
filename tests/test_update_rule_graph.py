@@ -5,6 +5,7 @@ import warnings
 import neat
 import pytest
 import torch
+from update_rule_test_helpers import connect
 
 from evolve_update_rules import (
     INVALID_FITNESS,
@@ -434,15 +435,20 @@ def test_each_output_pin_follows_the_node_that_produces_it(neat_config):
             assert len(pin_indices) == expected_pins[seed_name], seed_name
 
 
-def test_a_state_output_that_is_a_constant_other_than_zero_is_kept(neat_config):
+def test_a_state_output_that_is_read_and_is_a_constant_other_than_zero_is_kept(neat_config):
     from update_rule_vae_bridge import canonical_form, genome_to_graph_data, graph_to_genome
 
     config = neat_config
     sgd = build_seed_genomes(config.genome_config)["sgd"]
-    with_constant_state = copy.deepcopy(sgd)
+    reading_the_slot = copy.deepcopy(sgd)
+    connect(reading_the_slot, "state_1", "parameter_update", 0.5)
+    # The slot is read and its output is the constant zero: one more weight node, no node and no pin.
+    graph_reading_the_slot = genome_to_graph_data(reading_the_slot)
+    assert graph_reading_the_slot.node_types.numel() == genome_to_graph_data(sgd).node_types.numel() + 1
+    with_constant_state = copy.deepcopy(reading_the_slot)
     with_constant_state.nodes[OUTPUT_KEY_BY_NAME["next_state_1"]].bias = 2.0
     graph = genome_to_graph_data(with_constant_state)
-    assert graph.node_types.numel() == genome_to_graph_data(sgd).node_types.numel() + 2  # the node and its pin
+    assert graph.node_types.numel() == graph_reading_the_slot.node_types.numel() + 2  # the node and its pin
     rebuilt_genome, report = graph_to_genome(
         graph.node_types, graph.edge_index, graph.node_attributes, config.genome_config, genome_key=3
     )

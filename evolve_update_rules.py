@@ -84,16 +84,16 @@ from update_rule_evaluation import (  # noqa: F401  (re-exported for scripts and
     run_rule_on_problem,
     score_rule,
 )
-from update_rule_graph import (
+from update_rule_graph import (  # noqa: F401  (structure_signature is re-exported for scripts and tests)
     SEED_RULES,
     UpdateRuleGenome,
     build_seed_genomes,
     describe_update_rule,
-    required_node_keys,
     rule_complexity,
     sample_seed_hyperparameters,
     scale_learning_rate,
     scale_update,
+    structure_signature,
     update_scale_of,
 )
 from update_rule_problems import (  # noqa: F401  (re-exported for scripts and tests)
@@ -452,16 +452,6 @@ def tune_seed_hyperparameters(
 # --------------------------------------------------------------------------------------------------
 # Evolution
 # --------------------------------------------------------------------------------------------------
-def structure_signature(genome) -> Tuple:
-    """Topology and node functions of the part of the graph that reaches an output, ignoring weights."""
-    required = required_node_keys(genome)
-    nodes = tuple(sorted((key, genome.nodes[key].activation, genome.nodes[key].aggregation) for key in required))
-    edges = tuple(
-        sorted(key for key, connection in genome.connections.items() if connection.enabled and key[1] in required)
-    )
-    return nodes, edges
-
-
 class GenerationRecorder(neat.reporting.BaseReporter):
     """Keeps, per generation, the best score and the population's validity and novelty."""
 
