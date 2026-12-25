@@ -1629,10 +1629,18 @@ class GraphDecoder(nn.Module):
                 probability (True) or take the decision whose probability exceeds one half (False).
                 With False one latent always decodes to the same graph.
         max_nodes: without teacher forcing, the largest number of nodes to decode (never below the
-                   decoder's required minimum, never above its own limit ``self.max_nodes``). A decoder that
-                   has not learned when to stop otherwise runs to that limit, which is at least 250 nodes.
+                   decoder's required minimum, never above its own limit ``self.max_nodes``, which is at
+                   least 250 nodes). A decoder that has not learned when to stop otherwise runs until
+                   ``_apply_node_continue_decay`` stops it, which lowers the probability to continue once
+                   the larger of the required minimum and ``int(0.85 * self.max_nodes) - 16`` nodes are out:
+                   with ``sample=False``, ``self.max_nodes`` 250 and a required minimum of at most 196, a
+                   decoder whose stop head never stops emits 222 nodes.
+
+        ``self.max_nodes`` is the largest number of nodes a graph gets from the node loop, at least one.
+        Under teacher forcing the loop still computes the stop decision after the last node allowed, so that
+        a target with exactly that many nodes learns to stop there.
         """
-        node_limit = self.max_nodes + 1
+        node_limit = max(1, int(self.max_nodes))
         if max_nodes is not None:
             node_limit = max(1, min(node_limit, int(max_nodes)))
         _forward_prof = torch.autograd.profiler.record_function("GraphDecoder.forward")
@@ -1785,7 +1793,9 @@ class GraphDecoder(nn.Module):
                         while True:
                             logger.debug(f"Decoding node {t}")
                             node_loop_iters += 1
-                            if t >= node_limit:
+                            # t nodes are emitted. At t == node_limit only teacher forcing goes on, to compute
+                            # the stop decision after the last node allowed; the check below then ends the loop.
+                            if t > node_limit or (t == node_limit and not teacher_force_nodes):
                                 hit_max_nodes_cap = True
                                 logger.debug("max nodes reached")
                                 if DEBUG_DECODER and decode_stats is not None:

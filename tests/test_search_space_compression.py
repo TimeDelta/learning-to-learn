@@ -1149,11 +1149,59 @@ def test_decoding_stops_at_the_node_budget_of_the_caller():
     assert graph["_decoder_max_nodes"] == 6
 
 
-def test_node_budget_of_the_caller_cannot_exceed_the_limit_of_the_decoder():
+def _decoder_that_stops_only_at_its_limit(monkeypatch, node_limit):
     decoder = _decoder_that_never_stops()
-    decoder.max_nodes = 3  # the decoder's own limit allows nodes 0 to 3; its soft stop may end the graph sooner
+    decoder.max_nodes = node_limit
+    # The soft stop lowers the probability to continue near the limit; without it only the limit ends a graph.
+    monkeypatch.setattr(decoder, "_apply_node_continue_decay", lambda continue_prob, **_: continue_prob)
+    return decoder
+
+
+def test_node_budget_of_the_caller_cannot_exceed_the_limit_of_the_decoder(monkeypatch):
+    decoder = _decoder_that_stops_only_at_its_limit(monkeypatch, 3)
     graph = decoder(torch.zeros(1, decoder.latent_dim), sample=False, max_nodes=50)[0]
-    assert 1 <= graph["node_types"].numel() <= 4
+    assert graph["node_types"].numel() == 3
+    assert graph["_max_nodes_hit"] is True
+    assert graph["_decoder_max_nodes"] == 3
+
+
+@pytest.mark.parametrize("node_limit", [1, 3, 5])
+def test_a_decode_without_teacher_emits_at_most_the_node_limit_of_the_decoder(monkeypatch, node_limit):
+    decoder = _decoder_that_stops_only_at_its_limit(monkeypatch, node_limit)
+    graph = decoder(torch.zeros(1, decoder.latent_dim), sample=False)[0]
+    assert graph["node_types"].numel() == node_limit
+    assert graph["_max_nodes_hit"] is True
+    assert graph["_decoder_max_nodes"] == node_limit
+
+
+def _teacher_forced_chain_decode(decoder, node_count):
+    chain = torch.zeros(node_count, node_count)
+    for node in range(1, node_count):
+        chain[node - 1, node] = 1.0
+    graphs, decoder_aux = decoder(
+        torch.zeros(1, decoder.latent_dim),
+        teacher_attr_targets=[[[decoder.shared_attr_vocab.eos_index] for _ in range(node_count)]],
+        teacher_adj_targets=[chain],
+        teacher_node_types=[torch.zeros(node_count, dtype=torch.long)],
+    )
+    return graphs[0], decoder_aux
+
+
+def test_teacher_forcing_trains_the_stop_after_the_last_node_of_a_target_at_the_node_limit(monkeypatch):
+    decoder = _decoder_that_stops_only_at_its_limit(monkeypatch, 3)
+    decoder.train()
+    graph, decoder_aux = _teacher_forced_chain_decode(decoder, 3)
+    assert graph["node_types"].numel() == 3
+    assert not graph.get("_max_nodes_hit")
+    # four stop decisions: to go on before each of the three nodes and to stop after the last; the decoder that
+    # never stops gets only the last one wrong, and the loss of that one decision is log(1 + e^20), about 20
+    assert decoder_aux["node_tokens"] == 4
+    assert decoder_aux["stop_correct"] == 3
+    assert float(decoder_aux["node_loss"]) > 19.0
+    # a target larger than the limit is cut at the limit
+    graph, _ = _teacher_forced_chain_decode(decoder, 5)
+    assert graph["node_types"].numel() == 3
+    assert graph["_max_nodes_hit"] is True
 
 
 def test_decoder_can_drop_latent_dimensions():

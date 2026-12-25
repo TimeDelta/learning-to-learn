@@ -185,7 +185,7 @@ This is not implemented yet: each guided offspring is decoded, after a gradient 
 The implemented module (called *SelfCompressingFitnessRegularizedDAGVAE*, in [`search_space_compression.py`](search_space_compression.py)) is meant to act as a **generative recombination mechanism** or a "cross-species mating system" for networks; in `main.py` it currently generates offspring from single latents:
 
 * **Graph Encoding and Decoding:**
-The VAE encodes computation graphs into a continuous latent vector space and decodes a latent vector back into a graph, one node at a time, up to a fixed maximum number of nodes (at present `GraphDecoder.max_nodes` + 1, because the limit check lets one node more through; `max_nodes` is at least 250).
+The VAE encodes computation graphs into a continuous latent vector space and decodes a latent vector back into a graph, one node at a time, up to a fixed maximum number of nodes (`GraphDecoder.max_nodes`, at least 250).
 This gives networks of different topologies one common representation. Mapping graphs to a continuous latent space and back follows D-VAE ([59](#references)) and GraphVAE ([54](#references)); GraphVAE's decoder instead outputs a whole probabilistic graph (all nodes and edges, up to a predefined maximum number of nodes) in one pass.
 * **Fitness-Regularized Compression:**
 The VAE's training is not just a standard graph autoencoding.
