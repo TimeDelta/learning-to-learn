@@ -240,9 +240,14 @@ def _weisfeiler_lehman_histograms(
 
 
 class DAGAttention(MessagePassing):
-    """
-    DAG-specific attention aggregator (Chen et al. 2021).
-    Each node attends over its predecessors + itself (node context).
+    """Attention of each node over its predecessors and itself, as in a single-head graph attention layer.
+
+    The score of an edge follows Veličković et al., "Graph Attention Networks" (ICLR 2018, arXiv:1710.10903): a
+    learned vector applied to the transformed states of the node and of one of its predecessors (or of itself),
+    then a LeakyReLU, then a softmax over the predecessors and the node itself. All nodes are updated at once from
+    the states of the previous layer, and a ReLU follows. DAGNN (Thost and Chen, "Directed Acyclic Graph Neural
+    Networks", ICLR 2021, arXiv:2101.07965) also attends over the predecessors of a node, but it visits the nodes
+    in topological order and attends over the states that the predecessors have in the same layer.
     """
 
     def __init__(self, in_channels, out_channels, negative_slope=0.2):
@@ -2806,9 +2811,14 @@ class InputConvexNN(nn.Module):
 
 
 class FitnessPredictor(nn.Module):
-    """
-    Heteroscedastic fitness predictor implemented as a single ICNN head
-    (see "Input Convex Neural Networks" by Brandon Amos, Lei Xu, J. Zico Kolter [2017]).
+    """Fitness predictor: one ICNN head and one learned log-scale per metric.
+
+    The head is an input convex network (Amos, Xu and Kolter, "Input Convex Neural Networks", ICML 2017,
+    arXiv:1609.07152). The log-scales do not depend on the input, so one learned scale weighs a metric for every
+    graph. The trainer divides each metric's squared error by the exponential of its log-scale, adds the
+    log-scale and multiplies the result by the metric's guidance weight. Up to a factor of 2, this is the loss of
+    Kendall, Gal and Cipolla (CVPR 2018, arXiv:1705.07115, Eq. 7 with s = log σ²), which weighs tasks by their
+    homoscedastic (task-dependent) uncertainty.
     """
 
     def __init__(
