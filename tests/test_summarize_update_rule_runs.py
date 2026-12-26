@@ -968,9 +968,13 @@ def test_the_extract_holds_no_path_no_directory_name_and_no_name_of_an_untracked
     def add_an_untracked_file(protocol, selection, summary):
         protocol["code"]["git_untracked_files"] = ["untracked_notes_that_must_not_reach_the_extract.txt"]
 
+    # The runs of the fixture record the untracked files of the checkout that runs the tests.
+    def record_no_untracked_file(protocol, selection, summary):
+        protocol["code"]["git_untracked_files"] = []
+
     directories = [
         copy_of_run(smallest_runs / f"run_{task_seed}", tmp_path / f"directory_name_kept_out_{task_seed}", change=add)
-        for task_seed, add in ((1, add_an_untracked_file), (2, None))
+        for task_seed, add in ((1, add_an_untracked_file), (2, record_no_untracked_file))
     ]
     extract_path = tmp_path / "extract" / "runs.json"
     summarize.main([str(directory) for directory in directories] + ["--extract-output", str(extract_path)])
