@@ -8,9 +8,11 @@ training families. That comparison can decide a claim only on a family whose hel
 separate tuned standard optimizers at all. This script measures that for every family and task seed and lists the
 families that are eligible as training families and as held-out families.
 
-The default task seeds are 41 and 42 (``DEFAULT_TASK_SEEDS``). Task seed 40 was used for the cost estimate of the
-gate, whose results were seen before criterion 1 was revised, and task seeds 20 to 39 and 50 to 52 stay for the
-confirmatory runs of the search and their pilot.
+The default task seeds are 60 and 61 (``DEFAULT_TASK_SEEDS``), which no earlier run of the gate or of the search
+used. Task seed 40 was used for the cost estimate of the gate, whose results were seen before criterion 1 was
+revised; reviews of the code scored rules in smaller runs of the gate at task seeds 40 and 41 and in smaller runs
+of the search at task seeds 20 to 25, 31 and 41. Task seeds 70 to 72 and 80 to 99 stay for the pilot and the
+confirmatory runs of the search.
 
 What the script does for each task seed
 ---------------------------------------
@@ -211,8 +213,11 @@ SCORE_FIELD = evolve_update_rules.SCORE_FIELD_BY_SELECTION_OBJECTIVE[TUNING_SELE
 # results were seen before criterion 1 was revised. Its meta-training problems and the first 8 held-out problems of
 # every family are those of a full run at task seed 40: make_problems draws the problems of a family one after another
 # from one seed, so a draw of more problems begins with the problems of a draw of fewer. The gate therefore leaves
-# task seed 40 out. Task seeds 20 to 39 and 50 to 52 stay for the confirmatory runs of the search and their pilot.
-DEFAULT_TASK_SEEDS = (41, 42)
+# task seed 40 out. For the same reason it leaves out task seed 41, at which a review scored rules in a smaller run
+# of the gate (3 meta-training and 7 held-out problems per family, 10 steps), and the task seeds at which reviews
+# made smaller runs of the search (20 to 25, 31 and 41). Task seeds 70 to 72 and 80 to 99 stay for the pilot and
+# the confirmatory runs of the search.
+DEFAULT_TASK_SEEDS = (60, 61)
 # Names of the two horizons in the output: the options that set them.
 HORIZON_NAMES = ("steps", "long_horizon_steps")
 TRAINING_FAMILY_CRITERIA = ("ranking", "separation", "rise_of_validation_loss")
@@ -740,9 +745,9 @@ def build_argument_parser() -> argparse.ArgumentParser:
         type=int,
         nargs="+",
         default=list(DEFAULT_TASK_SEEDS),
-        help=f"Task seeds whose problems are checked; default: {default_task_seeds_text}. Task seed 40 is not in the"
-        " default because the cost estimate of the gate used it before criterion 1 was revised, and task seeds 20 to 39"
-        " and 50 to 52 stay for the confirmatory runs of the search and their pilot.",
+        help=f"Task seeds whose problems are checked; default: {default_task_seeds_text}, which no earlier run of the"
+        " gate or of the search used. Task seeds 70 to 72 and 80 to 99 stay for the pilot and the confirmatory runs of"
+        " the search.",
     )
     parser.add_argument(
         "--families",

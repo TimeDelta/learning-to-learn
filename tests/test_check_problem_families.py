@@ -651,11 +651,12 @@ def test_the_thresholds_are_those_of_the_brief():
 
 
 def test_the_defaults_are_those_of_the_brief():
-    # the revision of criterion 1 left out task seed 40, which the cost estimate used, and task seeds 20 to 39 and 50
-    # to 52, which stay for the confirmatory runs of the search and their pilot
-    assert gate.DEFAULT_TASK_SEEDS == (41, 42)
+    # no earlier run of the gate or of the search used task seeds 60 and 61: the cost estimate used task seed 40,
+    # reviews scored rules at task seeds 40 and 41 (gate) and 20 to 25, 31 and 41 (search); task seeds 70 to 72 and
+    # 80 to 99 stay for the pilot and the confirmatory runs of the search
+    assert gate.DEFAULT_TASK_SEEDS == (60, 61)
     assert vars(gate.build_argument_parser().parse_args(["--output", "gate.json"])) == {
-        "task_seeds": [41, 42],
+        "task_seeds": [60, 61],
         "families": list(PROBLEM_FAMILIES),
         "meta_training_problems": 8,
         "held_out_problems": 40,
@@ -666,12 +667,11 @@ def test_the_defaults_are_those_of_the_brief():
     }
 
 
-def test_the_help_of_the_task_seeds_names_the_default_task_seeds_and_why_task_seed_40_is_left_out():
+def test_the_help_of_the_task_seeds_names_the_default_task_seeds_and_the_task_seeds_kept_for_the_search():
     help_text = " ".join(gate.build_argument_parser().format_help().split())
     assert (
-        "Task seeds whose problems are checked; default: 41 42. Task seed 40 is not in the default because the cost"
-        " estimate of the gate used it before criterion 1 was revised, and task seeds 20 to 39 and 50 to 52 stay for"
-        " the confirmatory runs of the search and their pilot."
+        "Task seeds whose problems are checked; default: 60 61, which no earlier run of the gate or of the search"
+        " used. Task seeds 70 to 72 and 80 to 99 stay for the pilot and the confirmatory runs of the search."
     ) in help_text
 
 
