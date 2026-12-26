@@ -361,12 +361,20 @@ def test_a_run_whose_code_changed_while_it_ran_is_refused_without_the_flag(small
 
 
 def test_commits_changed_files_and_platforms_are_listed_but_do_not_refuse_runs(smallest_runs, tmp_path):
+    # The runs of the fixture record the git state of the working tree that runs the tests, which may have
+    # changed files of its own; the first run is given a clean tree so that the second run's change is a difference.
+    def record_a_clean_tree(protocol, selection, summary):
+        protocol["code"]["git_changed_tracked_files"] = []
+
     def change(protocol, selection, summary):
         protocol["code"]["git_commit"] = "0" * 40
         protocol["code"]["git_changed_tracked_files"] = ["README.md"]
         protocol["environment"]["platform"] = "another platform"
 
-    directories = [smallest_runs / "run_1", copy_of_run(smallest_runs / "run_2", tmp_path / "run_2", change=change)]
+    directories = [
+        copy_of_run(smallest_runs / "run_1", tmp_path / "run_1", change=record_a_clean_tree),
+        copy_of_run(smallest_runs / "run_2", tmp_path / "run_2", change=change),
+    ]
     extract = summarize.build_extract(directories)
     listed_entries = [difference["entry"] for difference in extract["analysis"]["differences"]["listed_only"]]
     assert listed_entries == ["git commit", "changed tracked files", "platform"]
