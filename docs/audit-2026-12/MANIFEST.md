@@ -15,7 +15,8 @@ The test suite does not collect them: without a path pytest collects only `tests
 Black, isort and ruff skip this directory (`extend-exclude` under `[tool.black]`, `extend_skip_glob` under `[tool.isort]` and `extend-exclude` under `[tool.ruff]` in [`pyproject.toml`](../../pyproject.toml)).
 They also skip its files when the command line names them, as pre-commit does (`force-exclude` under `[tool.black]` and `[tool.ruff]`, `filter_files` under `[tool.isort]`).
 Coverage leaves this directory out (`omit` under `[tool.coverage.run]`).
-The [`.gitignore`](.gitignore) here re-includes 20 files that the rules `mlruns/`, `artifacts/` and `*.mmd` of the repository's `.gitignore` would leave out of a commit.
+The [`.gitignore`](.gitignore) here re-includes 20 files that the rules `mlruns/`, `artifacts/` and `*.mmd` of the repository's `.gitignore` left out of a commit when this directory was made.
+The deletion of the TorchScript pipeline removed the rules `mlruns/` and `*.mmd` from the repository's `.gitignore`; its rule `artifacts/` still applies to one of the 20 files.
 The [`.gitattributes`](.gitattributes) here stops Git from converting line endings, so that a checkout holds the bytes that `SHA256SUMS` lists.
 
 ## What the audit was

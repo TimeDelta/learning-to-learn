@@ -2,6 +2,7 @@ import copy
 import hashlib
 import importlib.util
 import json
+import logging
 import math
 import os
 import random
@@ -18,9 +19,9 @@ import pytest
 import torch
 
 from update_rule_evaluation import INVALID_SCORE, LOG_RATIO_CAP, FamilyStandardization, RuleEvaluator
-from update_rule_graph import UpdateRuleGenome, build_seed_genomes
+from update_rule_graph import INPUT_NAMES, UpdateRuleGenome, build_seed_genomes
 from update_rule_problems import make_problem_suite
-from update_rule_vae_bridge import genome_to_graph_data, graph_to_genome
+from update_rule_vae_bridge import SMALLEST_NODE_COUNT, genome_to_graph_data, graph_to_genome
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT_PATH = REPOSITORY_ROOT / "scripts" / "evaluate_latent_guidance.py"
@@ -329,6 +330,34 @@ def test_a_schedule_that_gives_a_negative_or_not_finite_rate_is_refused(seed_gen
         latent_guidance.train_vae(trainer, len(rules), epochs=1, batch_size=2, kl_weight=0.0, prune=False)
 
 
+def test_the_teacher_force_pass_rehearses_the_extra_graphs_together_with_the_stored_graphs(
+    seed_genomes, standardization
+):
+    """No script calls OnlineTrainer.teacher_force_pass, so this test is the only code that runs it. With a batch
+    larger than the data each epoch is one batch: the two stored rules, and in the second pass also the rule of
+    ``extra_graphs``, which the pass takes as dictionaries in the format that the decoder returns."""
+    _, trainer = _trainer_of_two_rules(seed_genomes, standardization)
+    graph_count_and_weight_of_each_batch = []
+    compute_reconstruction_losses = trainer._compute_reconstruction_losses
+
+    def recording_reconstruction_losses(batch, *arguments, **keyword_arguments):
+        graph_count_and_weight_of_each_batch.append((batch.num_graphs, keyword_arguments["teacher_force_weight"]))
+        return compute_reconstruction_losses(batch, *arguments, **keyword_arguments)
+
+    trainer._compute_reconstruction_losses = recording_reconstruction_losses
+    graph_of_adam = genome_to_graph_data(seed_genomes["adam"])
+    extra_graph = {key: graph_of_adam[key] for key in ("node_types", "edge_index", "node_attributes")}
+    parameters_before = [parameter.detach().clone() for parameter in trainer.model.parameters()]
+    trainer.teacher_force_pass(epochs=1, batch_size=8, teacher_force_weight=3.0, verbose=False)
+    trainer.teacher_force_pass(
+        epochs=1, batch_size=8, teacher_force_weight=3.0, verbose=False, extra_graphs=[extra_graph]
+    )
+    assert graph_count_and_weight_of_each_batch == [(2, 3.0), (3, 3.0)]
+    assert any(
+        not torch.equal(before, after.detach()) for before, after in zip(parameters_before, trainer.model.parameters())
+    )
+
+
 def _parameters_are_equal(first_parameters, second_parameters):
     return first_parameters.keys() == second_parameters.keys() and all(
         torch.equal(first_parameters[name], second_parameters[name]) for name in first_parameters
@@ -400,6 +429,24 @@ def test_node_budget_is_twice_the_largest_rule(seed_genomes):
     rules = [seed_genomes["sgd"], seed_genomes["momentum"]]
     largest = max(int(genome_to_graph_data(genome).node_types.numel()) for genome in rules)
     assert latent_guidance.node_budget(rules) == 2 * largest
+
+
+@pytest.mark.parametrize("sample", [False, True])
+def test_a_node_budget_below_the_smallest_rule_still_gives_every_input_pin_and_pads_no_node(sample, caplog):
+    """``--max-decoded-nodes`` reaches the decoder as its node budget. Below SMALLEST_NODE_COUNT the node loop of
+    GraphDecoder.forward stops early, and the decoder decodes the missing nodes one by one; padding, which adds
+    nodes without edges and logs a warning, is then not needed."""
+    torch.manual_seed(0)
+    model, _ = latent_guidance.build_vae(latent_dimension=8, learning_rate=1e-3)
+    model.eval()
+    with caplog.at_level(logging.WARNING, logger="search_space_compression"), torch.no_grad():
+        decoded = model.decode(torch.zeros(1, 8), sample=sample, max_nodes=2)
+    graph = (decoded[0] if isinstance(decoded, tuple) else decoded)[0]
+    assert graph["_max_nodes_hit"] is True
+    pins = [(attributes.get("pin_role"), attributes.get("pin_slot_index")) for attributes in graph["node_attributes"]]
+    assert len(pins) == SMALLEST_NODE_COUNT
+    assert pins[: len(INPUT_NAMES)] == [("input", slot) for slot in range(len(INPUT_NAMES))]
+    assert "Padding decoder output" not in caplog.text
 
 
 SMALL_PROBLEM_ARGUMENTS = ["--config-file", str(CONFIG_PATH), "--meta-train-tasks", "1", "--steps", "4"]

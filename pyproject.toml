@@ -37,5 +37,5 @@ source = ["."]
 omit = ["tests/*", "docs/audit-2026-12/*"]
 
 [tool.coverage.report]
-# scripts/ and computation_graphs/ have no __init__.py and would otherwise be left out of the report
+# scripts/ has no __init__.py and would otherwise be left out of the report
 include_namespace_packages = true

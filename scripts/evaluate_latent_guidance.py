@@ -29,8 +29,8 @@ decoding returns them.
 
     python scripts/evaluate_latent_guidance.py --memorize 3 --epochs 400 --output-dir artifacts/memorization
 
-The encoder is ``--message-passing asynchronous`` by default; population.GuidedPopulation uses "attention", so
-pass ``--message-passing attention`` for the encoder that the search uses.
+The encoder is ``--message-passing asynchronous`` by default; ``--message-passing attention`` selects the
+encoder that GraphEncoder builds by default.
 
 ``--random-seed`` sets the problems and the rules, ``--training-seed`` (default: the random seed) the VAE's
 initial weights, batch order and noise, and the draws after training: the noise of the proposals and the
@@ -334,7 +334,7 @@ def build_vae(
     encoder_hidden_dimension: int = 32,
     decoder_seed: Optional[int] = None,
 ):
-    """Build the VAE; apart from the options, with the layer sizes population.GuidedPopulation uses.
+    """Build the VAE; apart from the options, with the layer sizes of the pipeline at tag legacy-torchscript-pipeline.
 
     With ``decoder_seed``, torch's generator is seeded with it right before the decoder is built, so that
     VAEs with different encoders start from the same decoder.
@@ -1172,7 +1172,7 @@ def main(argv: Optional[Sequence[str]] = None) -> Dict:
         "--message-passing",
         choices=MESSAGE_PASSING_SCHEMES,
         default="asynchronous",
-        help='How the encoder reads a graph (see GraphEncoder). population.GuidedPopulation uses "attention".',
+        help='How the encoder reads a graph (see GraphEncoder, whose default is "attention").',
     )
     parser.add_argument("--encoder-hidden-dimension", type=int, default=32, help="Units of the encoder's layers.")
     parser.add_argument(

@@ -793,6 +793,22 @@ def test_git_state_lists_changed_tracked_files_and_untracked_files(tmp_path):
     assert git_state(str(outside)) == {"git_commit": None, "git_changed_tracked_files": [], "git_untracked_files": []}
 
 
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_git_state_does_not_list_the_seed_optimizers_that_the_removed_torchscript_pipeline_built(tmp_path):
+    """Checkouts that built the seed optimizers of the TorchScript pipeline keep these files after the pipeline was
+    removed; the .gitignore of the repository keeps them out of the untracked files that every run records."""
+    repository = tmp_path / "repository"
+    repository.mkdir()
+    _git(repository, "init", "-q")
+    shutil.copyfile(os.path.join(evolve_update_rules.REPOSITORY_DIRECTORY, ".gitignore"), repository / ".gitignore")
+    _git(repository, "add", ".gitignore")
+    _git(repository, "commit", "-q", "-m", "first")
+    built_seed_optimizer = repository / "computation_graphs" / "optimizers" / "adam_backprop.pt"
+    built_seed_optimizer.parent.mkdir(parents=True)
+    built_seed_optimizer.write_bytes(b"")
+    assert git_state(str(repository))["git_untracked_files"] == []
+
+
 def test_code_state_holds_the_sha256_of_the_named_source_files_and_of_the_config(tmp_path):
     (tmp_path / "module.py").write_text("value = 1\n")
     config_file = tmp_path / "config"

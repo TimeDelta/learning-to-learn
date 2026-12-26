@@ -1207,6 +1207,44 @@ def test_a_decode_without_teacher_emits_at_most_the_node_limit_of_the_decoder(mo
     assert graph["_decoder_max_nodes"] == node_limit
 
 
+@pytest.mark.parametrize("edge_decoder", ["recurrent", "pairwise"])
+@pytest.mark.parametrize("feed_node_types", [False, True])
+@pytest.mark.parametrize("sample", [False, True])
+def test_a_node_budget_below_the_required_minimum_still_decodes_every_required_node(
+    edge_decoder, feed_node_types, sample
+):
+    """A caller's budget below the decoder's minimum (scripts/evaluate_latent_guidance.py with a small
+    ``--max-decoded-nodes``) ends the node loop early; the decoder then decodes the missing nodes one by one.
+
+    Padding would add nodes of type 0 without edges, so the type of every node and the edge into the output pin
+    show that the nodes after the first were decoded."""
+    vocabulary = SharedAttributeVocab([], embedding_dim=4)
+    decoder = GraphDecoder(
+        num_node_types=3,
+        latent_dim=8,
+        shared_attr_vocab=vocabulary,
+        hidden_dim=4,
+        required_input_count=2,
+        required_output_slots=[0],
+        min_nodes=5,
+        edge_decoder=edge_decoder,
+        feed_node_types=feed_node_types,
+    )
+    with torch.no_grad():
+        decoder.type_head.weight.zero_()
+        # every decoded node gets type 2, also when types are drawn (another type has probability 2 / (2 + e^50))
+        decoder.type_head.bias.copy_(torch.tensor([0.0, 0.0, 50.0]))
+    decoder.eval()
+    graph = decoder(torch.zeros(1, decoder.latent_dim), sample=sample, max_nodes=1)[0]
+    assert graph["_max_nodes_hit"] is True
+    assert graph["node_types"].tolist() == [2, 2, 2, 2, 2]
+    pins = [(attributes.get("pin_role"), attributes.get("pin_slot_index")) for attributes in graph["node_attributes"]]
+    assert pins == [("input", 0), ("input", 1), ("output", 0), (None, None), (None, None)]
+    edge_targets = graph["edge_index"][1].tolist()
+    assert 2 in edge_targets  # an edge into the output pin
+    assert all(source < target for source, target in graph["edge_index"].t().tolist())
+
+
 def _teacher_forced_chain_decode(decoder, node_count):
     chain = torch.zeros(node_count, node_count)
     for node in range(1, node_count):
@@ -1930,3 +1968,107 @@ def test_the_mean_over_nodes_shrinks_a_difference_in_one_node_as_the_graphs_grow
             latent_mean, _ = attention_encoder(*graphs, num_graphs=2)
             distances.append(float((latent_mean[0] - latent_mean[1]).norm()))
     assert distances[1] < 0.2 * distances[0]
+
+
+def test_online_trainer_deduplicates_graphs():
+    model = MinimalGuide()
+    optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
+    trainer = OnlineTrainer(model, optimizer, metric_keys=[AreaUnderTaskMetrics])
+
+    base_attrs = [
+        {"alpha": torch.tensor([1.0])},
+        {"beta": torch.tensor([-0.5, 0.25])},
+    ]
+    edge_index = torch.tensor([[0], [1]], dtype=torch.long)
+    graph = Data(node_types=torch.tensor([0, 1], dtype=torch.long), edge_index=edge_index, node_attributes=base_attrs)
+
+    trainer.add_data([graph], [{AreaUnderTaskMetrics: 0.1}])
+    trainer.add_data([graph.clone()], [{AreaUnderTaskMetrics: 0.2}])
+    assert len(trainer.dataset) == 1
+
+    variant_attrs = [
+        {"alpha": torch.tensor([1.0])},
+        {"beta": torch.tensor([-0.25, 0.5])},
+    ]
+    variant_graph = Data(
+        node_types=torch.tensor([0, 1], dtype=torch.long),
+        edge_index=edge_index,
+        node_attributes=variant_attrs,
+    )
+    trainer.add_data([variant_graph], [{AreaUnderTaskMetrics: 0.3}])
+    assert len(trainer.dataset) == 2
+
+    invalid_graph = Data(
+        node_types=torch.tensor([0, 1], dtype=torch.long),
+        edge_index=torch.tensor([[1], [0]], dtype=torch.long),
+        node_attributes=base_attrs,
+    )
+    trainer.add_data([invalid_graph], [{AreaUnderTaskMetrics: 0.0}], invalid_flags=[True])
+    assert len(trainer.invalid_dataset) == 1
+
+    trainer.add_data([invalid_graph.clone()], [{AreaUnderTaskMetrics: 0.0}], invalid_flags=[True])
+    assert len(trainer.invalid_dataset) == 1
+
+
+def _make_linear_graph(value: float) -> Data:
+    node_attrs = [{"alpha": torch.tensor([value])}]
+    edge_index = torch.zeros((2, 0), dtype=torch.long)
+    return Data(node_types=torch.tensor([0], dtype=torch.long), edge_index=edge_index, node_attributes=node_attrs)
+
+
+def test_online_trainer_sampling_respects_max_and_ratio():
+    model = MinimalGuide()
+    optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
+    trainer = OnlineTrainer(model, optimizer, metric_keys=[AreaUnderTaskMetrics])
+    trainer.configure_dataset_sampling(max_samples=4, valid_ratio=0.5, seed_generations=0)
+
+    valid_graphs = [_make_linear_graph(float(idx)) for idx in range(6)]
+    trainer.add_data(valid_graphs, [{AreaUnderTaskMetrics: float(idx)} for idx in range(6)])
+
+    invalid_graphs = [_make_linear_graph(float(idx) + 100.0) for idx in range(6)]
+    trainer.add_data(
+        invalid_graphs,
+        [{AreaUnderTaskMetrics: float(idx)} for idx in range(6)],
+        invalid_flags=[True] * len(invalid_graphs),
+    )
+
+    sampled = trainer._build_training_samples(generation=5)
+    assert len(sampled) == 4
+    valid_count = sum(1 for sample in sampled if not getattr(sample, "_trainer_invalid", False))
+    invalid_count = sum(1 for sample in sampled if getattr(sample, "_trainer_invalid", False))
+    assert valid_count == 2
+    assert invalid_count == 2
+
+
+def test_online_trainer_seed_lock_keeps_seed_graphs_temporarily():
+    model = MinimalGuide()
+    optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
+    trainer = OnlineTrainer(model, optimizer, metric_keys=[AreaUnderTaskMetrics])
+    trainer.configure_dataset_sampling(max_samples=1, valid_ratio=1.0, seed_generations=2)
+
+    seed_graphs = [_make_linear_graph(float(idx)) for idx in range(2)]
+    trainer.add_data(seed_graphs, [{AreaUnderTaskMetrics: 0.0} for _ in seed_graphs], mark_seed=True)
+
+    extra_graphs = [_make_linear_graph(float(idx) + 10.0) for idx in range(3)]
+    trainer.add_data(extra_graphs, [{AreaUnderTaskMetrics: 1.0} for _ in extra_graphs])
+
+    with_seed_lock = trainer._build_training_samples(generation=0)
+    seed_samples = [sample for sample in with_seed_lock if getattr(sample, "_trainer_seed", False)]
+    assert len(seed_samples) == len(seed_graphs)
+
+    without_seed_lock = trainer._build_training_samples(generation=2)
+    assert len(without_seed_lock) == 1
+
+
+def test_node_attribute_encoder_accepts_tensor_values():
+    shared_vocab = SharedAttributeVocab([], embedding_dim=6)
+    attr_encoder = NodeAttributeDeepSetEncoder(shared_vocab, encoder_hdim=4, aggregator_hdim=4, out_dim=3)
+
+    tensor_value = torch.arange(6.0).reshape(3, 2)
+
+    flattened = attr_encoder.get_value_tensor(tensor_value.clone())
+    assert flattened.shape[0] == attr_encoder.max_value_dim
+    assert torch.allclose(flattened[: tensor_value.numel()], tensor_value.reshape(-1))
+
+    encoded = attr_encoder({"tensor": tensor_value})
+    assert encoded.shape == (attr_encoder.out_dim,)

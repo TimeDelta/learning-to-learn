@@ -43,13 +43,9 @@ jobs:
         run: ruff check --select F821,F811,F823,F403,F405 .
       - name: Tests
         run: python -m pytest -q
-      - name: Seed optimizers build and update parameters
-        run: |
-          python scripts/build_seed_optimizers.py
-          python scripts/verify_optimizers.py
       - name: Entry points answer --help
         run: |
-          for script in main.py evolve_update_rules.py find_inverted_trends_mlflow.py scripts/*.py; do
+          for script in evolve_update_rules.py scripts/*.py; do
             echo "$script"
             python "$script" --help > /dev/null
           done
@@ -81,7 +77,3 @@ jobs:
           pip freeze
       - name: Tests
         run: python -m pytest -q
-      - name: Seed optimizers build and update parameters
-        run: |
-          python scripts/build_seed_optimizers.py
-          python scripts/verify_optimizers.py

@@ -2,10 +2,15 @@ neat-python @ git+https://github.com/CodeReclaimers/neat-python@37bc8bb73fd6153a
 # numpy 1.26 has no wheels for Python 3.13 or newer. Checked 25 December 2026: the tests pass and a small
 # update-rule search gives the same numbers under numpy 1.26.4 (Python 3.12) and numpy 2.5.5 (Python 3.13).
 numpy>=1.23
-# torch 2.16.0 no longer exposes torch.jit.script, torch.jit.load or torch.jit.save, which genome.py,
-# graph_builder.py and computation_graphs/ call. torch_geometric 2.8.1, the newest release on 25 December
-# 2026, calls torch.jit.script when it is imported (torch_geometric/nn/pool/select/base.py:65), so under
-# torch 2.16.0 the VAE cannot be imported either. Checked 25 December 2026: 2.15.0 runs the test suite.
+# torch 2.16.0 no longer exposes torch.jit.script, which torch_geometric 2.8.1, the newest release on
+# 25 December 2026, calls when it is imported (torch_geometric/nn/pool/select/base.py:65), so under torch
+# 2.16.0 search_space_compression.py (the graph VAE) and update_rule_vae_bridge.py cannot be imported. The pin
+# had a second reason, the TorchScript pipeline (torch.jit.script, torch.jit.load and torch.jit.save), which
+# was deleted after commit 2066118. tests/test_genes.py still calls torch.jit.trace to build the TorchScript
+# nodes that genes.NodeGene and genes.register_schema_argument_names read; torch 2.15.0 warns that
+# torch.jit.trace is deprecated, and whether torch 2.16.0 still has it was not checked. Checked 25 December 2026:
+# 2.15.0 runs the test suite. Neither job of .github/workflows/ci.yml installs torch 2.16 or newer, so the code
+# is not tested with it.
 torch<2.16
 torch_geometric
 fbm
@@ -19,10 +24,10 @@ isort==5.12.0
 # checks for undefined names, redefinitions and star imports (see .github/workflows/ci.yml)
 ruff==0.17.8
 scikit-learn
-mlflow
-# imported by data.py, find_inverted_trends_mlflow.py and utility.py
+# imported by data.py and utility.py
 matplotlib
-pandas
 psutil
 pytest
 pytest-cov
+# imported by tests/test_update_rule_protocol.py
+PyYAML
