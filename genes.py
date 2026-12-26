@@ -201,7 +201,7 @@ def _schema_argument_names_for_kind(node_kind: str) -> Dict[str, str]:
     return names
 
 
-def register_schema_argument_names(node: torch._C.Node) -> None:
+def register_schema_argument_names(node: "torch._C.Node") -> None:
     if node is None:
         return
     node_kind = node.kind()
@@ -231,7 +231,7 @@ def node_type_index_from_name(name: str) -> int:
 
 
 def ensure_node_type_registered(name: str) -> int:
-    """Ensure a TorchScript node kind has a stable index, extending vocab if needed."""
+    """Ensure a node type has a stable index, extending the vocabulary if needed."""
     if not name:
         raise KeyError("Empty node type name")
     idx = NODE_TYPE_TO_INDEX.get(name)
@@ -250,7 +250,7 @@ class NodeGene(BaseGene):
         FloatAttribute("attribute_delete_prob"),
     ]
 
-    def __init__(self, node_id: int, node: torch._C.Node = None):
+    def __init__(self, node_id: int, node: "torch._C.Node" = None):
         super().__init__(node_id)
         self.dynamic_attributes = {}
         if node is not None:

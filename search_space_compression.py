@@ -3965,7 +3965,7 @@ class OnlineTrainer:
                 ratio = wl_value / max(non_wl_total, 1e-8)
                 if ratio > 0.5:
                     logger.warning(
-                        "WL structural loss is %.2f%% of total; consider lowering wl_kernel_loss_weight to avoid overpowering reconstruction/fitness terms.",
+                        "WL structural loss is %.2f%% of total; consider lowering wl_loss_weight to avoid overpowering reconstruction/fitness terms.",
                         ratio * 100.0,
                     )
 

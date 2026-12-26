@@ -214,7 +214,7 @@ def test_every_seed_lowers_the_loss(seeds, neat_config):
 
 
 def test_every_mutated_child_executes(seeds, neat_config):
-    """The property the TorchScript genomes lack: a mutated genome is always a runnable rule."""
+    """The property the TorchScript genomes lacked: a mutated genome is always a runnable rule."""
     random.seed(0)
     torch.manual_seed(0)
     initial_values = [torch.randn(3, 2), torch.randn(4)]

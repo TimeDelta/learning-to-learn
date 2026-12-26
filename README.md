@@ -5,13 +5,10 @@
 - [Existing Literature](#existing-literature)
   - [Neural Architecture Search](#neural-architecture-search)
 - [Proposed Solution](#proposed-solution)
-  - [Initial Population](#initial-population)
   - [Multi-Objective Fitness (Pareto Optimization)](#multi-objective-fitness-pareto-optimization)
   - [Canonicalized Metrics for Surrogate Guidance](#canonicalized-metrics-for-surrogate-guidance)
-  - [Handling Invalid Guided Offspring](#handling-invalid-guided-offspring)
   - [Stabilizing Graph Decoding](#stabilizing-graph-decoding)
   - [Module Freeze Scheduling](#module-freeze-scheduling)
-  - [Latent Decoder Relaxation](#latent-decoder-relaxation)
   - [Graph-VAE Offspring and Planned Cross-Species Crossover](#graph-vae-offspring-and-planned-cross-species-crossover)
   - [Other explanations to incorporate](#other-explanations-to-incorporate-todo)
 - [Update-Rule Search](#update-rule-search-added-25-december-2026)
@@ -19,8 +16,7 @@
   - [What it is](#what-it-is)
   - [Results on the first benchmark (commit 57d8c65)](#results-on-the-first-benchmark-commit-57d8c65)
   - [Graph VAE on update-rule graphs](#graph-vae-on-update-rule-graphs)
-- [Experiment Tracking and CLI options](#experiment-tracking-and-cli-options)
-- [Visualizing Final Population Snapshots](#visualizing-final-population-snapshots)
+- [History](#history)
 - [Other Papers that Might be Useful](#other-papers-that-might-be-useful)
 - [Abbreviations](#abbreviations)
 - [References](#references)
@@ -36,10 +32,12 @@ python -m pytest -q
 ```
 
 - `constraints-py312-cpu.txt` lists the package versions with which the tests pass and with which the results in this README were produced. On another platform or Python version, install `requirements.txt` without it.
-- Without the extra index, `pip` installs the CUDA build of PyTorch on Linux: about 3.2 GB of packages in place of 0.44 GB (resolver dry runs, 25 December 2026).
-- `requirements.txt` holds `torch<2.16`. PyTorch 2.16.0 has no `torch.jit.script`, `torch.jit.load` or `torch.jit.save`, which `main.py` and the seed optimizers call.
-- The tests need no generated files and write nothing into the repository. `main.py` needs the TorchScript file of every seed optimizer: build them with `python scripts/build_seed_optimizers.py` (`create-optimizer-graphs.sh` calls the same script).
-- `.github/workflows/ci.yml` runs the formatters in check mode, a check for undefined names and star imports (`ruff check --select F821,F811,F823,F403,F405 .`), the tests, the seed build, `--help` of every entry point and a small run of the update-rule search on every pull request and on every push to `main` or to a `claude/` branch. A second job installs the newest package versions that `requirements.txt` allows, without the constraints file, and runs the tests under Python 3.12 and 3.13 every Monday.
+- Without the extra index, `pip` installs the CUDA build of PyTorch on Linux: about 3.2 GB of packages in place of 0.44 GB (resolver dry runs on 25 December 2026, when `requirements.txt` also held `mlflow`, which pulls in `pandas`).
+- `requirements.txt` holds `torch<2.16`.
+PyTorch 2.16.0 has no `torch.jit.script`, which `torch_geometric` 2.8.1 calls when it is imported, so `search_space_compression.py` (the graph VAE) and `update_rule_vae_bridge.py` cannot be imported under it.
+- The tests need no generated files and write nothing into the repository.
+- `.github/workflows/ci.yml` runs the formatters in check mode, a check for undefined names and star imports (`ruff check --select F821,F811,F823,F403,F405 .`), the tests, `--help` of every entry point and a small run of the update-rule search on every pull request and on every push to `main` or to a `claude/` branch.
+A second job installs the newest package versions that `requirements.txt` allows, without the constraints file, and runs the tests under Python 3.12 and 3.13 every Monday.
 
 ## Existing Literature
 ### Neural Architecture Search
@@ -56,121 +54,74 @@ python -m pytest -q
      Kim et al. adapt the score to spiking neural networks: they normalize the Hamming distance for the sparsity of the spike patterns ([61](#references)).
 
 ## Proposed Solution
-### Initial Population
-`computation_graphs/optimizers/` includes TorchScript optimizers that seed generation 0. The following algorithms are available out of the box:
-
-- Plain SGD family: `gradient_descent_backprop.py`, `momentum_sgd_backprop.py`, `nesterov_sgd_backprop.py`, `sgdw_backprop.py`
-- Classic adaptive methods: `adagrad_backprop.py`, `rmsprop_backprop.py`, `adagrad_norm_backprop.py`, `rmsprop_norm_backprop.py`
-- Adam-family variants: `adam_backprop.py`, `adamw_backprop.py`, `radam_backprop.py`, `qhadam_backprop.py`, `yogi_backprop.py`, `ada_belief_backprop.py`, `lamb_backprop.py`
-- Other adaptive/normalized optimizers: `adafactor_backprop.py`, `adan_backprop.py`, `adanorm_backprop.py`
-- Curvature- or Hessian-aware methods: `adahessian_backprop.py`, `lion_backprop.py`, `scaled_signsgd_backprop.py`
-- Lookahead / proximal hybrids: `lookahead_adam_backprop.py`, `lookahead_rmsprop_backprop.py`, `ftrl_proximal_backprop.py`
-- Resilient backprop family: `rprop_backprop.py`, `irprop_plus_backprop.py`
-
-To generate the corresponding .pt files, run `python scripts/build_seed_optimizers.py` (from any directory).
-
 ### Multi-Objective Fitness (Pareto Optimization)
 
 A central innovation is the use of **Pareto-based multi-objective optimization** for evaluating and selecting candidate networks.
 Each network (or "individual") in the population is evaluated on multiple objectives rather than a single metric.
-One set of objectives reflects task performance and another reflects cost: time and memory in the TorchScript-genome search (`main.py`; at present memory is recorded as 0 for every evaluated genome, because `evaluate_optimizer` never measures it), rule complexity in the update-rule search (`evolve_update_rules.py`; the number of hidden nodes and enabled connections that affect the rule's outputs). The TorchScript-genome search also adds a novelty score by default.
+One set of objectives reflects task performance and another reflects cost: in the update-rule search (`evolve_update_rules.py`) the cost is rule complexity, the number of hidden nodes and enabled connections that affect the rule's outputs.
 Instead of combining these objectives into a single weighted fitness score, the algorithm employs **Pareto ranking** via non-dominated sorting: an individual is considered fitter if it is *Pareto-superior*-that is, better in at least one objective without being worse in any other-compared to others in the population ([53](#references)).
 
-Pareto-based selection identifies in each generation a **Pareto front**: the solutions that no other member of the population dominates, each a different balance of objectives (for example, one network might be fast but less accurate, while another is slower but more accurate).
+Pareto-based selection identifies in each generation a **Pareto front**: the solutions that no other member of the population dominates, each a different balance of objectives (for example, one network might be small but less accurate, while another is larger but more accurate).
 This approach is meant to bring several advantages for evolving learning systems:
 
 * **Robust, Generalizable Solutions (hypothesis):**
 The hypothesis is that multi-objective evolution produces more robust models than optimizing a single metric; this project has not tested it.
-Non-dominated sorting ranks every genome of a better Pareto front above every genome of a worse one, so no single trade-off decides between fronts ([53](#references)); within a front, the TorchScript-genome search breaks ties by the mean of the min–max-normalized metrics (task loss and its area, time, memory (at present always 0) and, by default, the novelty score) and the update-rule search by its selection objective, rather than by NSGA-II's crowding distance.
-Neither search saves its fronts. The TorchScript-genome search logs each evaluated genome's task loss, loss area, time, memory (at present always 0) and fitness, whose integer part identifies the genome's front, so each generation's fronts can be read from that log; the novelty score, an objective by default, is logged only as a mean per species, so the fronts cannot be recomputed from the logged metrics. The update-rule search would need new code to save its fronts.
+Non-dominated sorting ranks every genome of a better Pareto front above every genome of a worse one, so no single trade-off decides between fronts ([53](#references)); within a front, the update-rule search breaks ties by its selection objective rather than by NSGA-II's crowding distance.
+The update-rule search does not save its fronts.
 * **Favoring Minimal Architectures:**
-By treating cost as objectives to minimize (time in the TorchScript-genome search, where memory is also an objective but at present always 0, and rule complexity in the update-rule search), the evolution **favors cheaper networks among otherwise equal ones**; the hope is that the smallest networks that still perform well follow the spirit of the minimum description length (MDL) principle: choose the model that gives the shortest description of the data ([55](#references)).
+By treating cost as an objective to minimize (rule complexity in the update-rule search), the evolution **favors cheaper networks among otherwise equal ones**; the hope is that the smallest networks that still perform well follow the spirit of the minimum description length (MDL) principle: choose the model that gives the shortest description of the data ([55](#references)).
 The smallest networks that still perform well can be seen as what this README calls **minimum description estimates (MDEs)** of the task.
 The hope is that MDEs are also easier to interpret, because they keep only the components that a given function or behavior needs.
 * **No Manual Tuning of Trade-offs:**
-Pareto ranking needs no weights to order the fronts (such as how much to penalize complexity); within a front, and for the reported genome, a fixed rule still decides (equal weights of the normalized metrics, or the selection objective), and guided offspring use per-metric guidance weights.
-Instead of a single "optimal" network according to a weighted sum, non-dominated sorting yields in each generation a set of networks that no other member of the population dominates, which captures different compromises ([53](#references)); each run still reports one best genome (in the TorchScript-genome search the first-front genome with the highest mean of the normalized metrics; in the update-rule search, among the candidates that were best on the meta-training problems, the one with the best selection objective on the separate selection problems).
+Pareto ranking needs no weights to order the fronts (such as how much to penalize complexity); within a front, and for the reported genome, a fixed rule still decides (the selection objective).
+Instead of a single "optimal" network according to a weighted sum, non-dominated sorting yields in each generation a set of networks that no other member of the population dominates, which captures different compromises ([53](#references)); each run still reports one best genome: among the candidates that were best on the meta-training problems, the one with the best selection objective on the separate selection problems.
 This is especially useful in research contexts, where one might prefer simpler models for interpretation unless complexity is absolutely required for performance.
 
-In summary, multi-objective evolutionary selection makes the project optimize not only for how well a network learns, but also for its cost: time in the TorchScript-genome search (memory is also an objective there, but at present it is always 0), rule complexity in the update-rule search.
+In summary, multi-objective evolutionary selection makes the project optimize not only for how well a network learns, but also for its cost: rule complexity in the update-rule search.
 The aim is to keep solutions from bloating and to steer evolution toward networks that **perform well at low cost**; whether it does so has not been measured.
 
 ### Canonicalized Metrics for Surrogate Guidance
 
-The Pareto sorter stays weight-free, but the surrogate (Graph-VAE + predictor) must reason about heterogeneous metrics whose raw scales differ by orders of magnitude.
-Two mechanisms keep the guided offspring search well-behaved:
+The Pareto sorter stays weight-free, but the surrogate (Graph-VAE + predictor) must predict metrics whose raw scales differ.
+Two mechanisms of `OnlineTrainer` (in `search_space_compression.py`) keep the surrogate's fitness loss well-behaved:
 
 - **Signed log-space distances:**
 Each metric advertises a best value (typically 0).
-Before computing the surrogate loss raw scores are converted to `sign(value - best_value) * log1p(|value - best_value|)`, compressing large ranges so that task loss, time and memory are on more similar scales.
+Before computing the surrogate loss raw scores are converted to `sign(value - best_value) * log1p(|value - best_value|)` (`metrics.canonical_log_distance`), compressing large ranges so that the standardized objectives and the rule complexity that `scripts/evaluate_latent_guidance.py` predicts are on more similar scales.
 - **Per-metric guidance weights:**
-Metrics also expose a guidance weight that scales their contribution in the surrogate/predictor losses and the latent optimization loop.
-Pareto ranking remains unbiased; weights only affect how the surrogate prioritizes improvements when generating children.
-
-### Handling Invalid Guided Offspring
-
-The guided decoder sometimes samples latent points that produce unusable computation graphs (e.g., no edges or incompatible tensor shapes), particularly in the first few generations.
-To prevent these invalid or non-operative graphs from biasing the surrogate or inflating Pareto scores, every genome passes explicit validity filters before it is evaluated.
-Any sample that fails (decodes to an empty DAG, cannot be rebuilt, or produces an optimizer that leaves model parameters unchanged) is assigned a deterministic penalty vector: each fitness metric is set to 10^6 times a factor between 0.2 and 1 that depends on the reason, positive for metrics to minimize and negative for metrics to maximize.
-These penalties propagate into the population’s fitness log.
-Invalid graphs are omitted from normalizations for pareto fronts, etc.
-To keep these failures from overwhelming the surrogate model:
-
-* Invalid graph/metric pairs are stored separately from the valid ones with a fixed penalty.
-* Only a small, generation-proportional fraction of the invalid graphs are mixed into each training epoch (capped at 20% of the valid graphs), so early generations focus on valid data while later ones still learn which latent regions to avoid
-
-This subsampling keeps the decoder from collapsing onto invalid DAGs while still providing a clear gradient signal to steer it back toward feasible graphs.
-
-Whenever a guided graph fails these validity filters you can optionally snapshot the offending graph under `debug_guided_offspring/`. Enable this by setting `[GuidedPopulation] guided_debug_dump_enabled = true` in `neat-config`; override the saved-sample budget via `guided_debug_dump_limit` (defaults to 5). Dumps capture the raw Torch tensors that drove each rebuild so you can replay them locally. Separately, the Mermaid `.mmd` visualizations stay controlled by `guided_invalid_viz_enabled`, `guided_invalid_viz_dir`, `guided_invalid_viz_limit`, and `guided_invalid_viz_rankdir` $\element {"LR","RL","TB","BT"}$ (the format is always Mermaid). Use `guided_invalid_viz_limit` to cap how many `.mmd` diagrams are rendered per generation, while `guided_debug_dump_limit` caps how many raw tensor snapshots are serialized overall—the former keeps human-readable diagrams manageable, the latter bounds binary replay artifacts.
-
-Guided offspring previously routed every decoded graph through a heavy repair operator; that entire stage has been removed. Now, if the decoder violates pin quotas, emits empty graphs, or produces duplicate adjacencies, the sample is rejected immediately and logged with a penalty. This keeps guided generation transparent—what you see in the debug dumps or Mermaid visualizations is exactly what the decoder produced—and shaves minutes off each generation because we no longer rebuild block registries or run validator probes twice per child.
-
-The lifecycle table still records per-child latents, node/edge counts, and validator classifications so you can triage invalid bursts, but there is no longer a pre/post repair comparison or salvage accounting.
-
-For deeper diagnostics, the analyzer records each sample’s latent vector and WL-subtree fingerprints:
-
-- Pass `--latent-components k` (with an optional `--latent-csv path/to/coords.csv`) to compute a PCA projection of the buffered latents so you can spot whether the “almost inactive” offspring cluster in a specific region of the latent manifold.
-- Structural drift is summarized through WL entropy/unique-color counts (`--wl-iterations` controls the histogram depth) so you can see if invalid children share a narrow motif family.
+Metrics also expose a guidance weight that scales their contribution to the surrogate's fitness loss (at present every metric has weight 1).
+Pareto ranking remains unbiased; the weights only affect how the surrogate is trained.
 
 ### Stabilizing Graph Decoding
 
-The teacher-forced attribute pass is there because the attr-name GRU kept collapsing to immediate `<EOS>` tokens once the latent ARD mask pruned dimensions: nodes were still emitted, but their hyperparameter dictionaries were empty so the replay buffer could not rebuild optimizers.
+The teacher-forced attribute pass is there because the attr-name GRU kept collapsing to immediate `<EOS>` tokens once the latent ARD mask pruned dimensions: nodes were still emitted, but their hyperparameter dictionaries were empty so the replay buffer of the TorchScript pipeline (see [History](#history)) could not rebuild optimizers.
 Attribute values are only reconstructed after the GRU first names a field, so without positive supervision the sampler never leaves `<EOS>` and the reconstruction loss silently goes to zero.
 Teacher forcing injects real attribute-name sequences so the decoder keeps emitting optimizer knobs while also keeping the node stop head synchronized with the enforced `min_pin_nodes`/required-IO quotas:
 
 - The shared attribute vocabulary assigns explicit `<SOS>`/`<EOS>` tokens and exposes helpers that serialize each node’s dynamic attributes into deterministic name sequences.
   These targets supervise the attr-name GRU whenever ground-truth graphs exist.
 - The graph decoder optionally consumes those targets, drives the GRU with embedded ground-truth tokens, and accumulates a per-step cross-entropy loss.
-- The trainer groups batched node attributes, builds the token targets, passes them through the guide model, and blends the decoder’s cross-entropy into the feature reconstruction term.
-- During that same pass the node-loop stop head is clamped to the larger of the teacher-provided node count and the enforced `min_pin_nodes`/IO quota, ensuring the decoder still synthesizes enough input/output pins even when the replay sample omitted them (mirrors `test_graph_decoder_teacher_forcing_extends_minimum_nodes`).
+- The trainer groups batched node attributes, builds the token targets, passes them through the VAE and blends the decoder’s cross-entropy into the feature reconstruction term.
+- During that same pass the node-loop stop head is clamped to the larger of the teacher-provided node count and the enforced `min_pin_nodes`/IO quota, ensuring the decoder still synthesizes enough input/output pins even when the teacher graph has fewer nodes than the quota (mirrors `test_graph_decoder_teacher_forcing_extends_minimum_nodes` in `tests/test_search_space_compression.py`).
 
 ### Module Freeze Scheduling
 
-The online trainer can rotate which submodules receive gradients each epoch to keep the decoder from collapsing while the surrogate heads learn.
-Configure this with the `[GuidedPopulation]` keys `trainer_freeze_cycle` and `trainer_freeze_verbose` inside `neat-config`:
+`OnlineTrainer` (in `search_space_compression.py`) can rotate which submodules receive gradients each epoch to keep the decoder from collapsing while the surrogate heads learn.
+Set it with `OnlineTrainer.configure_module_freeze_cycle` and `OnlineTrainer.module_freeze_verbose` (no script of the repository sets them):
 
-- `trainer_freeze_cycle` accepts a comma-separated list of phases.
+- `configure_module_freeze_cycle` accepts a comma-separated list of phases (or a sequence of phases).
 Each phase is a `+`-delimited set of module aliases drawn from `{encoder, decoder, fitness}` (`all`/`*` expand to every available module).
-Example: `trainer_freeze_cycle = decoder,encoder+fitness,all` spends one epoch on decoder-only updates, the next on encoder+fitness, and the third on a full joint update before repeating.
-- `trainer_freeze_verbose = true` prints the active phase whenever it changes so you can correlate empty-graph spikes with a specific training slice.
-These phases are also logged to MLflow via the `trainer_module_active_*` metrics and the `active_modules=...` suffix in trainer log lines.
-- `trainer_attr_type_mismatch_skips` tracks how many nodes in that epoch skipped teacher-forced attribute/name/value supervision because the decoder predicted the wrong node type compared to the teacher graph’s `node_types`. When this value spikes, the attr-name RNN is being asked to learn for nodes whose op kind is already incorrect, so the trainer withholds the loss to avoid corrupting the schema-specific vocab; lowering it indicates the decoder is matching operator kinds before emitting attributes.
+Example: `configure_module_freeze_cycle("decoder,encoder+fitness,all")` spends one epoch on decoder-only updates, the next on encoder+fitness and the third on a full joint update before repeating.
+- `module_freeze_verbose = True` logs the active phase at the start of every epoch so you can correlate empty-graph spikes with a specific training slice.
+The active phase also reaches the progress callback (`active_modules`) and the epoch log line (`active=...`) that `OnlineTrainer.train` writes with `verbose=True`, its default.
+- `attr_type_mismatch_skips` (in the progress callback, which gets `None` for 0, and in the epoch log line when it is above 0) tracks how many nodes in that epoch skipped teacher-forced attribute/name/value supervision because the decoder predicted the wrong node type compared to the teacher graph’s `node_types`.
+When this value spikes, the attr-name RNN is being asked to learn for nodes whose op kind is already incorrect, so the trainer withholds the loss to avoid corrupting the schema-specific vocab; lowering it indicates the decoder is matching operator kinds before emitting attributes.
 
-Leaving the cycle unset defaults to a balanced round-robin across whatever modules exist in the current guide.
-The teacher-forcing refresh temporarily unfreezes all heads so the auxiliary rehearsal can update the entire stack regardless of the main-cycle state.
-
-### Latent Decoder Relaxation
-
-During guided offspring generation the latent objective includes an extra "relaxed" decode of each latent. Instead of sampling discrete nodes/edges, this pass tracks the decoder's stop and edge logits directly, which keeps the computation graph differentiable. The relaxed decode penalizes latents whose expected node count falls below the enforced pin quota, whose continue probabilities collapse before hitting the output slots, or whose expected edge mass is near zero. This injects structural feedback early, so the ICNN fitness head is no longer the only source of gradients.
-
-Fine-tune the behavior via the `[GuidedPopulation]` config keys:
-
-- `guided_decoder_relax_weight` (default `0.3`): scales the penalty; set to `0` to disable.
-- `guided_decoder_relax_steps` / `guided_decoder_relax_edge_depth`: cap how many GRU iterations the relaxed decode performs for nodes and edges.
-- `guided_decoder_relax_min_continue`: target minimum continue probability for the first `min_pin_nodes` iterations.
-- `guided_decoder_relax_edge_target` (defaults to the enforced pin budget) and `guided_decoder_relax_edge_weight` (default `2.0`): require a minimum expected edge mass and control how hard that constraint pushes.
-
-The resulting statistics (expected nodes, edges, shortfall, etc.) are logged in the guided-offspring diagnostics so you can see whether latent updates are fighting decoder constraints or the surrogate fitness loss.
+Leaving the cycle unset (the default) trains every module in every epoch.
+`OnlineTrainer.teacher_force_pass` unfreezes all modules, so that its rehearsal updates the entire stack regardless of the cycle; the next epoch of `OnlineTrainer.train` returns to the cycle (no script of the repository calls `teacher_force_pass`).
+The rehearsal minimizes the two reconstruction losses alone, without the KL, fitness and Weisfeiler–Lehman alignment terms of `OnlineTrainer.train`.
+It multiplies the teacher-forced losses of node types, attribute names, attribute values and attribute value lengths by `teacher_force_weight` (2.0 by default; `OnlineTrainer.train` uses 1).
+It rehearses the graphs of `extra_graphs` (dictionaries with the keys `node_types`, `edge_index` and `node_attributes`, as the decoder returns them) together with the stored graphs.
 
 ### Graph-VAE Offspring and Planned Cross-Species Crossover
 
@@ -180,29 +131,27 @@ Those methods struggle to recombine vastly different topologies because the corr
 The approach addresses this by **learning a continuous encoding of network graphs** with a variational autoencoder for directed acyclic graphs.
 It follows D-VAE ([59](#references)) in decoding a graph node by node and is in the line of GraphVAE ([54](#references)), which encodes and generates small molecular graphs.
 It has two encoders.
-The one that `population.GuidedPopulation` uses (`GraphEncoder`'s default, `message_passing="attention"`) attends, like DAGNN's aggregator ([60](#references)), over each node's predecessors, but it also attends over the node itself and updates all nodes at once from the previous layer, as a graph attention layer does, rather than in topological order as DAGNN does; it then takes the mean of the node states.
+The default of `GraphEncoder` (`message_passing="attention"`) attends, like DAGNN's aggregator ([60](#references)), over each node's predecessors, but it also attends over the node itself and updates all nodes at once from the previous layer, as a graph attention layer does, rather than in topological order as DAGNN does; it then takes the mean of the node states.
 The other (`"asynchronous"`, the default of `scripts/evaluate_latent_guidance.py`) follows the encoder of D-VAE (section 3.1 of [59](#references)): once the states of all predecessors of a node are known, a GRU cell computes the node's state from its features and the gated sum of their states, and the state of an added ending node, which the nodes without successors feed, is the state of the graph.
 Networks of entirely different designs then share one latent space, in which they could **mate** by recombining their latent codes.
-This is not implemented yet: each guided offspring is decoded, after a gradient step on the guidance objective, from one latent (that of one of the fittest members of its species, that of a replayed graph plus Gaussian noise, or a standard-normal sample).
+This is not implemented yet: `scripts/evaluate_latent_guidance.py` decodes each proposal from one latent (the latent of one of the best valid training rules, that latent plus Gaussian noise, that latent plus less noise moved downhill on the predicted value or a sample around the training latents).
 
-The implemented module (called *SelfCompressingFitnessRegularizedDAGVAE*, in [`search_space_compression.py`](search_space_compression.py)) is meant to act as a **generative recombination mechanism** or a "cross-species mating system" for networks; in `main.py` it currently generates offspring from single latents:
+The implemented module (called *SelfCompressingFitnessRegularizedDAGVAE*, in [`search_space_compression.py`](search_space_compression.py)) is meant to act as a **generative recombination mechanism** or a "cross-species mating system" for networks; at present only `scripts/evaluate_latent_guidance.py` uses it, to decode single latents:
 
 * **Graph Encoding and Decoding:**
 The VAE encodes computation graphs into a continuous latent vector space and decodes a latent vector back into a graph, one node at a time, up to a fixed maximum number of nodes (`GraphDecoder.max_nodes`, at least 250).
 This gives networks of different topologies one common representation. Mapping graphs to a continuous latent space and back follows D-VAE ([59](#references)) and GraphVAE ([54](#references)); GraphVAE's decoder instead outputs a whole probabilistic graph (all nodes and edges, up to a predefined maximum number of nodes) in one pass.
 * **Fitness-Regularized Compression:**
 The VAE's training is not just a standard graph autoencoding.
-It is **regularized with fitness prediction**: part of the VAE's objective is to predict the network's metrics from the latent encoding (in `main.py` the task loss, its area, time and memory; in `scripts/evaluate_latent_guidance.py` the three objectives of the update-rule search, rule complexity among them).
+It is **regularized with fitness prediction**: part of the VAE's objective is to predict the network's metrics from the latent encoding (in `scripts/evaluate_latent_guidance.py` the standardized final validation loss and training-loss area of a rule and its complexity).
 This means the VAE is encouraged to organize the latent space such that important features (those that correlate with high fitness) are captured in the representation.
 Dimensions of the latent vector that do not contribute to explaining variation in performance tend to be pruned out automatically (using techniques like Automatic Relevance Determination).
 The intended result is a compressed, fitness-informed search space: a smooth landscape where distances reflect differences in network capability. At commit `57d8c65` the latent fitness head ranked held-out update rules no better than a ridge regression on six graph counts (see [Graph VAE on update-rule graphs](#graph-vae-on-update-rule-graphs)).
 * **Convex ICNN Guidance:**
-To keep latent descent smooth, the guide model’s fitness head itself is an Input Convex Neural Network (ICNN), with a learned log-scale per metric, inspired by the convexity-regularized latent space optimization (CR-LSO) paper ([56](#references)).
+To keep latent descent smooth, the VAE’s fitness head itself is an Input Convex Neural Network (ICNN), with a learned log-scale per metric, inspired by the convexity-regularized latent space optimization (CR-LSO) paper ([56](#references)).
 As in CR-LSO, the ICNN keeps the weights on each layer's input from the previous layer (between hidden layers and into the output) non-negative (here a softplus of the raw parameters) and uses convex, non-decreasing activations (here softplus), while the direct connections from the latent vector to each layer are unconstrained; each predicted metric is therefore a convex function of the latent vector.
-Guided offspring generation does not minimize these predictions themselves.
-By default, for each latent, it takes a gradient step on the weighted squared signed-log distance of one randomly chosen metric to its best value, plus a smaller penalty (weight 0.6) on the other metrics' distances beyond a tolerance of 0.05, plus structure, decoder and latent-tether penalties; that objective is not convex in the latent vector.
-Three defects of `population.py` limit this at present: each latent gets a single Adam step, because the step comes after the loop over `latent_steps` (so the latent tether, which measures the distance from the starting latents, is zero at that step and has no effect); with the novelty archive on (the default) the guidance weights are matched to the predictor's outputs by position, so Time Cost gets weight 0; and Memory Cost is 0 for every evaluated genome, because `evaluate_optimizer` never measures memory (penalized genomes get the penalty value instead).
-The intent is to reduce empty or duplicate decodes, assumed to come from a jagged surrogate landscape (not measured); the ICNN is the only fitness head, so no parallel MLP head is needed.
+`scripts/evaluate_latent_guidance.py` takes 20 normalized gradient steps on one predicted metric (that of the selection objective) before it decodes one kind of proposal.
+The intent is to reduce empty or duplicate decodes after such a descent, assumed to come from a jagged surrogate landscape (not measured); the ICNN is the only fitness head, so no parallel MLP head is needed.
 The ICNN predictor is jointly trained alongside the other signals (reconstruction from decoder, KL divergence, and learned L2 log-variance).
 * **Cross-Species Mating via Latent Interpolation (not implemented yet):**
 Once networks are encoded in this latent space, **any two networks** could be recombined by interpolating or randomly mixing their latent vectors and then decoding the result.
@@ -211,37 +160,33 @@ Such a generative crossover would avoid NEAT's gene-matching problem, because it
 * **Sharing Innovations Across Lineages (not implemented yet):** This mechanism would let separate lineages exchange structure.
 A useful structure that arises in one species could be transferred to very different architectures. If a portion of each generation's offspring were generated by latent-space recombination, **new architectures could combine traits of very different ancestors**, and the search could gain structural patterns that mutation or crossover between similar parents might not produce.
 * **Expanded Exploration with Guided Search:** The VAE-decoded offspring are meant to **widen the exploration** of the search space while the fitness-informed latent space guides them toward promising regions.
-The VAE then serves as a **surrogate model** that directs evolution: sampling in latent space is meant to yield networks that the fitness head predicts to perform well. So far no decoded offspring has been valid: a 6-generation `main.py --test` run produced none of 88, but in that search no child, NEAT-bred or decoded, could compute a gradient step (see [Update-Rule Search](#update-rule-search-added-25-december-2026)); on update-rule graphs, at commit `57d8c65`, no decoded proposal was a valid optimizer (see [Graph VAE on update-rule graphs](#graph-vae-on-update-rule-graphs)).
+The VAE would then serve as a **surrogate model** that directs evolution: sampling in latent space is meant to yield networks that the fitness head predicts to perform well.
+In the runs that this README reports, no decoded child or proposal was a valid optimizer: in the TorchScript pipeline no child, bred by NEAT or decoded, could compute a gradient step (see [Why it exists](#why-it-exists)); on update-rule graphs, at commit `57d8c65`, no decoded proposal was a valid optimizer (see [Graph VAE on update-rule graphs](#graph-vae-on-update-rule-graphs)).
 The latent space is meant to compress the combinatorially large search space of all networks into a more tractable form.
 The intended effect is **increased diversity** of candidate solutions and the ability to discover network motifs that conventional genetic operators might miss.
-* **Weisfeiler–Lehman Structural Alignment (NASGEM-inspired):** During VAE training (when `wl_kernel_loss_weight` is above 0), a Weisfeiler–Lehman colour histogram is computed for each graph in a minibatch (the relative frequencies of node colours after the last refinement round), and the mean squared difference between the Euclidean distances among these histograms and the Euclidean distances among latent codes (each scaled by its largest value in the batch) is penalized.
-This WL alignment loss, set by the `[GuidedPopulation]` keys `wl_kernel_loss_weight` (0, the default in code, turns it off; `neat-config` sets 1.0) and `wl_kernel_iterations`, is meant to keep structurally similar optimizers close in latent space and to push apart graphs with distinct WL fingerprints.
+* **Weisfeiler–Lehman Structural Alignment (NASGEM-inspired):** During VAE training (when `OnlineTrainer.wl_loss_weight` is above 0), a Weisfeiler–Lehman colour histogram is computed for each graph in a minibatch (the relative frequencies of node colours after the last refinement round), and the mean squared difference between the Euclidean distances among these histograms and the Euclidean distances among latent codes (each scaled by its largest value in the batch) is penalized.
+This WL alignment loss, set by the `OnlineTrainer` attributes `wl_loss_weight` (0, the default, turns it off) and `wl_kernel_iterations` (refinement rounds, 2 by default), is meant to keep structurally similar optimizers close in latent space and to push apart graphs with distinct WL fingerprints.
 It adapts NASGEM’s kernel-guided encoder training ([58](#references)), which trains the encoder so that the cosine similarity of two graph embeddings matches the WL kernel value of the two graphs (NASGEM prefers cosine similarity to Euclidean distance because it is scale-invariant and bounded, so that it can be compared with the WL kernel value); here Euclidean distances between latent codes are compared with Euclidean distances between WL histograms instead.
-
-The evolutionary algorithm of `main.py` **combines** these VAE-decoded offspring with NEAT-style mating within species.
-Each species keeps its elites unchanged and gets two kinds of new children: (1) NEAT crossover of two parents drawn, with replacement, from its fittest members, followed by mutation (a child that fails the parameter-update check is replaced by a random minimal graph), and (2) **VAE-decoded offspring**, generated for each species from the latents of its fittest members, of replayed graphs plus noise and of standard-normal samples.
-The aim is a balance of **exploitation and exploration**: the population refines known good solutions while it also receives new variations; this has not been measured.
 
 ### Other explanations to incorporate (!!TODO)
 
-Immediately after the seed generation is evaluated, the self-compressing autoencoder (SCAE) undergoes a dedicated 100-epoch warm-up.
-
-Linear ramp up of percentage of population created via guided mechanism to provide SCAE with more training examples before relying so heavily on it (mitigation of mode collapse).
-
 Adaptive metric scaling for the fitness predictor uses a learned log-variance per metric inside the [`FitnessPredictor`](search_space_compression.py).
 Each metric’s squared canonical error is modulated by `exp(-s_i)` and regularized by `s_i`, where `s_i` is the head’s log variance parameter (initialized at 0).
-This is meant to keep gradients for very different metrics (e.g., time cost against the area under the task loss) closer to the same numeric range without per-generation normalization, while each metric's `guidance_weight` still expresses an explicit preference.
+This is meant to keep gradients for very different metrics (e.g., rule complexity against a standardized loss) closer to the same numeric range without per-generation normalization, while each metric's `guidance_weight` still expresses an explicit preference.
 
-*Learnable latent tether.* Guided decoding is meant to keep each latent near its starting value `z_g^0` (for encoded members, a sample of the encoder’s posterior) by penalizing the mean squared difference between `z_g` and `z_g^0`, with a softplus-parameterized weight that is optimized alongside the latents (and softly regularized toward a prior).
-This is meant to let “trust region” radii expand for confident tasks and tighten whenever the decoder starts collapsing to empty graphs. At present the tether has no effect: the single Adam step (see [Graph-VAE Offspring and Planned Cross-Species Crossover](#graph-vae-offspring-and-planned-cross-species-crossover)) is taken while every latent still equals its starting value.
-
-*Teacher-forcing reconstruction refresh.* After every generation, the self-compressing autoencoder now runs an additional joint teacher-forcing pass on the valid graph replay buffer, temporarily unfreezing every module so the decoder, encoder, and surrogate heads stay synchronized.
-This stage replays ground-truth node/attribute sequences for a few extra epochs (`teacher_force_epochs`, default 5) with an amplified cross-entropy weight (`teacher_force_weight`, default 2.0) so the decoder keeps producing non-empty graphs even as the latent mask prunes dimensions.
-The refresh automatically ramps up to more epochs/weight when the previous generation reported many `empty_graph` failures and also mixes in “near-miss” decoder outputs (graphs that decoded with edges but failed later slot/optimizer checks) plus an explicit penalty whenever a decode terminates before creating edges.
-That combination keeps the decoder anchored to the latent manifold that actually yields usable optimizers.
-*Partial latent KL.* The `[GuidedPopulation]` block inside `neat-config` accepts `kl_partial_slice_ratio` (or an explicit `kl_partial_slice_dims`) plus `kl_partial_slice_start`, letting you clamp the KL divergence term to a contiguous slice of the latent bottleneck.
-Set `kl_partial_slice_dims = -1` (the default) to rely on the ratio, or pin it to any non-negative integer to override the ratio entirely—`0` disables the KL term outright.
+*Partial latent KL.* `OnlineTrainer` (in `search_space_compression.py`) has the attributes `kl_partial_slice_ratio` (or an explicit `kl_partial_slice_dims`) and `kl_partial_slice_start`, which clamp the KL divergence term to a contiguous slice of the latent bottleneck (no script of the repository sets them).
+With `kl_partial_slice_dims` at `None` (the default) or below 0 the ratio decides; a non-negative integer overrides the ratio entirely—`0` disables the KL term outright.
+Without a ratio or a number of dimensions (the default) the KL term covers every latent dimension.
 The remaining coordinates float freely until ARD pruning catches up, which helps keep a subset of latents well-structured without forcing every dimension to collapse—useful when the decoder was drifting toward empty graphs under full-latent KL pressure.
+
+*Invalid graphs.* `OnlineTrainer.add_data` keeps the graphs flagged in `invalid_flags` in a list of their own (`invalid_dataset`) and trains on them together with the valid ones; `scripts/evaluate_latent_guidance.py` flags the rules that are not valid optimizers.
+`OnlineTrainer.configure_dataset_sampling` can cap the graphs of an epoch (`max_samples`) and set the share of valid graphs among them (`valid_ratio`); no script of the repository calls it.
+
+*Node-count penalties.* Three `OnlineTrainer` arguments (0 by default) add penalties to the adjacency loss.
+`decoder_missing_node_penalty` and `decoder_excess_node_penalty` add one for each node that a decoded graph lacks or has beyond the nodes of its target graph.
+`decoder_empty_penalty` adds one for each pair of decoded graph and target graph of which at least one has no nodes, and one more when a batch holds no pair to compare.
+The penalties of the pairs are averaged over the graphs of the batch, like the other comparison terms of the adjacency loss.
+No script of the repository sets the three arguments.
 
 ## Update-Rule Search (added 25 December 2026)
 ### Why it exists
@@ -249,11 +194,12 @@ On commit `15d6546`, `python scripts/diagnose_offspring_validity.py --mutations-
 The cause is in `graph_builder.rebuild_and_script`: a genome without `serialized_module` or `graph_ir` is rebuilt as `DynamicOptimizerModule`, which adds slot values along edges and ignores each node's operation, and `OptimizerGenome.mutate()` clears `serialized_module`.
 So no child of the TorchScript search, bred by NEAT or decoded by the graph VAE, could compute a gradient step, and a 6-generation `main.py --test` run produced 0 valid guided offspring of 88.
 Connection genes hold only (source, target), so the argument order of a TorchScript node cannot be recovered from a genome; repairing the rebuild needs a change of representation.
+The scripts and modules named here were removed with the TorchScript pipeline after commit `2066118` (see [History](#history)).
 
 ### What it is
 `update_rule_graph.py` defines a search space in which every acyclic graph executes.
 A genome is a per-parameter update rule: a node computes `activation(bias + response * aggregation(weight_i * input_i))` on tensors, aggregations are commutative (sum, product, max, min) and the outer loop (autograd, the loop over parameters, three state slots) is fixed.
-This is the kind of space searched by Bello et al. (2017, "Neural Optimizer Search with Reinforcement Learning", arXiv:1709.07417) and Chen et al. (2023, "Symbolic Discovery of Optimization Algorithms", arXiv:2302.06675); it gives up the evolution of control flow that the sections above describe.
+This is the kind of space searched by Bello et al. (2017, "Neural Optimizer Search with Reinforcement Learning", arXiv:1709.07417) and Chen et al. (2023, "Symbolic Discovery of Optimization Algorithms", arXiv:2302.06675); it gives up the evolution of control flow (loops), which the TorchScript genomes of the earlier pipeline could hold (see [History](#history)).
 Ten seed rules (SGD, sign-SGD, momentum, Nesterov, Adagrad, RMSProp, Adam, AdamW, AdaBelief, Lion) are built in the same format; `tests/test_update_rule_graph.py` checks seven of them against `torch.optim` step for step.
 
 `evolve_update_rules.py` tunes each seed's learning rate on the meta-training tasks, evolves with NEAT under Pareto ranking of final validation loss, training-loss area and rule complexity, then compares the evolved rule with every tuned seed on tasks it never saw (paired Wilcoxon signed-rank test):
@@ -288,7 +234,7 @@ Geometric mean over the 40 held-out problems of (mean training loss / initial tr
 ### Graph VAE on update-rule graphs
 `update_rule_vae_bridge.py` converts a genome to the VAE's graph format and back. The VAE has no edge attributes, so each connection becomes a node that carries the weight's sign and log10 magnitude; the round trip is exact for all ten seeds and preserves the updates of mutated rules (tested).
 `scripts/evaluate_latent_guidance.py` trains `SelfCompressingFitnessRegularizedDAGVAE` on scored rules and measures prediction, reconstruction and proposals against mutation. It trains without the Weisfeiler–Lehman alignment loss (weight 0).
-It uses the asynchronous encoder by default; `--message-passing attention` selects the encoder of the search.
+It uses the asynchronous encoder by default; `--message-passing attention` selects the attention encoder, the default of `GraphEncoder`.
 `--random-seed` sets the problems and the rules, and `--training-seed` (by default the same value) the initial weights, the batch order, the noise of training and the draws after it, so two encoders can be trained on the same rules from the same initial decoder and compared rule by rule.
 The table was measured at commit `57d8c65`, on the first benchmark; the decoder, the graph format and the script have changed since, and the table does not describe the current code:
 
@@ -304,49 +250,12 @@ The table was measured at commit `57d8c65`, on the first benchmark; the decoder,
 At these settings the VAE adds nothing to the search: its fitness head ranks held-out rules no better than a six-feature ridge regression, the decoder does not reproduce a rule it was trained on even when it has only ten to memorize and no decoded proposal was a valid optimizer.
 Not established: whether the failure lies in training (teacher-forced losses that do not transfer to free-running decoding), in decoding at inference or in settings of this script (one latent size, one KL weight, at most 200 epochs). The memorization case is the one to debug first, because a decoder that cannot return ten memorized graphs cannot guide a search.
 
-## Experiment Tracking and CLI options
-Run `main.py` directly to evolve optimizers. The script now exposes switches for MLflow tracking and general configuration, so you can keep experiments reproducible:
-
-```
-python3 main.py \
-  --config-file neat-config \
-  --num-generations 250 \
-  --enable-mlflow \
-  --mlflow-experiment learning-to-learn \
-  --mlflow-run-name warmup_run \
-  --mlflow-tag stage=warmup --mlflow-tag dataset=cifar10
-```
-
-Key flags:
-
-- `--config-file`: choose an alternate NEAT config.
-- `--num-generations`: change the evolutionary horizon (default 1000).
-- `--enable-mlflow`: turn on MLflow streaming. Pair it with `--mlflow-tracking-uri`, `--mlflow-experiment`, `--mlflow-run-name`, `--mlflow-tag KEY=VALUE`, and `--mlflow-nested` to match your tracking server layout.
-
-When MLflow is enabled, the run logs final winner metrics, the NEAT config artifact, `best_genome.txt`, `trainer_losses.csv`, the population snapshot when one is written and, if any genome was penalized, `invalid_offspring_summary.json`, a count of penalties by reason (a decoded child rejected at decoding is counted twice). The reporter also has code for per-generation fitness statistics, species counts, genome complexity, genetic-distance statistics and a species table, but `GuidedPopulation.run` never calls the hook (`post_evaluate`) that logs them, so these are not logged at present. It now also captures:
-
-- OnlineTrainer epoch summaries (adjacency/attribute reconstruction, KL terms, fitness loss, and totals) so the `Epoch … Loss terms per batch` lines end up in the MLflow run as metrics + `logs/progress.log` text.
-- Per-metric fitness predictor losses (`fitness_predictor_loss_for_<metric_name>` metrics, and `metric_loss_<metric_name>` columns in the `trainer_losses.csv` artifact) so you can see which task objectives dominate each epoch.
-- Guided offspring production stats (`guided_children_*` metrics for requested/created totals and invalid counts per reason) logged once per generation alongside your trainer curves.
-- Attribute supervision health via `trainer_attr_type_mismatch_skips`: this MLflow metric (and the column in `trainer_losses.csv`) counts nodes whose teacher-forced attr loss was skipped because their predicted node type didn’t match the teacher graph. Sustained high values mean the decoder is generating the wrong operator kinds, so attribute CE/value losses are being withheld; once the count drops to near-zero, you know attr supervision is reaching almost every node again.
-- Compatibility-threshold changes. (Genetic-distance statistics and a per-generation species table under `species/generation_*.json` are written only by `post_evaluate`, which is not called at present; the species table still reaches stdout through NEAT's reporter.)
-
-## Visualizing Final Population Snapshots
-Once `main.py` finishes, it saves a serialized population snapshot under `artifacts/final_population/`.
-You can turn those `.pt` files into Mermaid diagrams via `scripts/visualize_final_population.py`:
-
-```
-python3 scripts/visualize_final_population.py \
-  --snapshot artifacts/final_population/population_gen00050_20260128-020455.pt \
-  --top-k 12
-```
-
-Key behaviors:
-
-- If `--snapshot` is omitted, the script grabs the newest `.pt` file under `--snapshot-dir` (default `artifacts/final_population`).
-- For each selected genome it writes one or two `.mmd` files (decoded + repaired variants when available) that preview cleanly in VS Code, GitHub, or [Mermaid Live](https://mermaid.live).
-- `--genome-id` (repeatable) filters by exact ids, `--include-invalid` keeps individuals flagged as invalid, and `--rankdir` flips between left-to-right and top-to-bottom layouts.
-- A JSON manifest (default `summary.json`) is emitted alongside the figures so you can correlate filenames back to genome/fitness metadata.
+## History
+Until 26 December 2026 the repository also held the TorchScript pipeline, an earlier search for optimizers.
+`main.py` evolved optimizers as TorchScript graphs with NEAT (`population.GuidedPopulation`), starting from the 26 seed optimizers in `computation_graphs/optimizers/`.
+In each species the graph VAE was to decode about half of the children that were not elites; NEAT crossover and mutation bred the rest, and a bred child whose optimizer did not update parameters in a short trial run was replaced by a random minimal graph, which was kept even when it failed that trial too.
+No child of the pipeline, bred by NEAT or decoded by the VAE, could compute a gradient step (see [Why it exists](#why-it-exists)).
+The tag `legacy-torchscript-pipeline` marks commit `2066118`, which holds the pipeline with its tests and documentation.
 
 ## Other Papers that Might be Useful
 - [On the Relationship Between Variational Inference and Auto-Associative Memory](https://arxiv.org/abs/2210.08013)

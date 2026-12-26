@@ -2,12 +2,9 @@
 .pytest_cache/
 .coverage
 htmlcov/
-mlflow/
-mlruns/
-mlartifacts/
-mlflow.db
 debug_guided_offspring/
-*.mmd
 artifacts/
 # the environment that the README creates
 .venv/
+# the seed optimizers that the modules of the removed TorchScript pipeline saved; older checkouts still hold them
+computation_graphs/optimizers/*.pt

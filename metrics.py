@@ -9,7 +9,7 @@ class Metric:
     objective: Literal["min", "max"]
     # Numeric target viewed as "perfect" performance for this metric.
     best_value: float = 0.0
-    # Relative importance when guiding surrogate-generated offspring.
+    # Weight of the metric in the surrogate's fitness loss (OnlineTrainer.train).
     guidance_weight: float = 1.0
 
     @classmethod
