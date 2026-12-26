@@ -125,9 +125,10 @@ logs their names (``files_of_an_earlier_run``). All JSON files write a missing n
 
 ``protocol.json``, written after the problems are drawn and before any rule is scored:
     ``arguments``: every command-line argument after defaults are resolved, under its name in the namespace of
-    ``build_argument_parser`` (``population_size``, ``generations``, ``rules_per_search`` and so on);
-    ``output_dir`` and ``config_file`` are left out and replaced by ``output_directory_name`` and
-    ``config_file_name`` (base names).
+    ``build_argument_parser`` (``population_size``, ``generations``, ``rules_per_search`` and so on;
+    ``scoring_path`` says how every rule of the run was trained on its problems, see
+    ``update_rule_evaluation.score_rule``); ``output_dir`` and ``config_file`` are left out and replaced by
+    ``output_directory_name`` and ``config_file_name`` (base names).
     ``task_seed``, ``search_seed`` and ``largest_generation_count`` (``largest_generation_count_for``).
     ``problem_sets``: for ``meta_training``, ``selection``, ``held_out`` and ``retuning``, the ``seed`` passed
     to ``make_problem_suite``, ``families``, ``problems_per_family``, ``seed_by_family`` (seed plus the
@@ -306,8 +307,10 @@ from metrics import Metric
 from pareto import nondominated_sort
 from update_rule_evaluation import score_rule  # noqa: F401  (re-exported for tests)
 from update_rule_evaluation import (
+    DEFAULT_SCORING_PATH,
     LOG_RATIO_CAP,
     SCORE_FIELDS,
+    SCORING_PATHS,
     FamilyStandardization,
     RuleEvaluator,
     RuleScore,
@@ -1359,7 +1362,11 @@ def _failure_counts(score: RuleScore, problem_indices: Sequence[int]) -> Dict[st
 
 
 def check_rules_at_horizon(
-    rules: Dict[str, object], problems: Sequence[EvaluationProblem], steps: int, worker_count: int = 1
+    rules: Dict[str, object],
+    problems: Sequence[EvaluationProblem],
+    steps: int,
+    worker_count: int = 1,
+    scoring_path: str = DEFAULT_SCORING_PATH,
 ) -> Dict:
     """Score every rule on ``problems`` at ``steps`` steps and report in which families it is valid.
 
@@ -1375,7 +1382,7 @@ def check_rules_at_horizon(
         problems_by_family.setdefault(problem.family, []).append(problem)
     scores_by_family: Dict[str, Dict[str, RuleScore]] = {}
     for family, family_problems in problems_by_family.items():
-        with RuleEvaluator(family_problems, steps, worker_count) as evaluator:
+        with RuleEvaluator(family_problems, steps, worker_count, scoring_path) as evaluator:
             scores_by_family[family] = dict(zip(names, evaluator.score_many([rules[name] for name in names])))
     record_by_rule: Dict[str, Dict] = {}
     for name in names:
@@ -1422,6 +1429,7 @@ def compare_on_held_out(
     claim_families: Optional[Sequence[str]] = None,
     worker_count: int = 1,
     rules_reported_separately_by_family: Optional[Dict[str, Sequence[str]]] = None,
+    scoring_path: str = DEFAULT_SCORING_PATH,
 ) -> Dict:
     """Score every named rule on ``problems`` and compare each candidate with every other rule, family by family.
 
@@ -1469,7 +1477,7 @@ def compare_on_held_out(
     test, in the order of ``problem_families``; ``families`` lists the families in order of first appearance.
     """
     names = list(rules)
-    with RuleEvaluator(problems, steps, worker_count) as evaluator:
+    with RuleEvaluator(problems, steps, worker_count, scoring_path) as evaluator:
         scores = dict(zip(names, evaluator.score_many([rules[name] for name in names])))
     indices_by_family = problem_indices_by_family(problems)
     families = list(indices_by_family)
@@ -2452,6 +2460,16 @@ def build_argument_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--workers", type=int, default=1, help="Worker processes that score rules.")
     parser.add_argument(
+        "--scoring-path",
+        choices=SCORING_PATHS,
+        default=DEFAULT_SCORING_PATH,
+        help="How every rule is trained on the problems it is scored on: batched evaluates the rule's graph once per"
+        " step for all problems together (update_rule_evaluation.run_rule_on_problems), per_problem trains on one"
+        " problem after another (run_rule_on_problem, the reference; slower). The two paths gave bit-identical"
+        " scores with torch 2.15.0 on a CPU with AVX512, but PyTorch does not promise that its scalar and vector"
+        " kernels round alike; a difference in one step is carried into the later steps.",
+    )
+    parser.add_argument(
         "--output-dir",
         default=None,
         help="Directory for the files of the run; default: artifacts/update_rules/task_seed_<t>_search_seed_<s>.",
@@ -2604,6 +2622,7 @@ def _comparisons_at_both_horizons(
             claim_families=claim_families,
             worker_count=args.workers,
             rules_reported_separately_by_family=rules_not_valid_by_family if is_long_horizon else None,
+            scoring_path=args.scoring_path,
         )
         mark_rules_not_valid_before_held_out_scoring(
             comparison,
@@ -2694,7 +2713,7 @@ def _search_on_meta_training(
     method_by_rule_name: Dict[str, Tuple[str, Optional[str]]] = {}
     evolution_records: Dict[str, Dict] = {}
     meta_training_problems = problem_sets["meta_training"].problems
-    with RuleEvaluator(meta_training_problems, args.steps, args.workers) as meta_training_evaluator:
+    with RuleEvaluator(meta_training_problems, args.steps, args.workers, args.scoring_path) as meta_training_evaluator:
         stage_start_time = time.perf_counter()
         seed_tuning = tune_seeds(
             tuning_config.genome_config,
@@ -2797,7 +2816,7 @@ def _select_rules(
     selection_problems = problem_sets[selection_problem_set].problems
     rules: Dict[str, object] = {}
     method_records: Dict[str, Dict] = {}
-    with RuleEvaluator(selection_problems, args.steps, args.workers) as selection_evaluator:
+    with RuleEvaluator(selection_problems, args.steps, args.workers, args.scoring_path) as selection_evaluator:
         for rule_name, rule_candidates in searches.candidates_by_rule_name.items():
             rules[rule_name], selection_record = select_on_problems(
                 rule_candidates, selection_evaluator, args.selection_objective, seed_tuning.standardization
@@ -2813,13 +2832,17 @@ def _select_rules(
     long_horizon_check_on_retuning_problems = None
     if args.long_horizon_steps != args.steps:
         long_horizon_check = {
-            **check_rules_at_horizon(rules, selection_problems, args.long_horizon_steps, args.workers),
+            **check_rules_at_horizon(
+                rules, selection_problems, args.long_horizon_steps, args.workers, args.scoring_path
+            ),
             "problem_set": selection_problem_set,
         }
         retuning_problems = problem_sets["retuning"].problems
         if retuning_problems:
             long_horizon_check_on_retuning_problems = {
-                **check_rules_at_horizon(rules, retuning_problems, args.long_horizon_steps, args.workers),
+                **check_rules_at_horizon(
+                    rules, retuning_problems, args.long_horizon_steps, args.workers, args.scoring_path
+                ),
                 "problem_set": "retuning",
             }
         for check in (long_horizon_check, long_horizon_check_on_retuning_problems):
@@ -2919,14 +2942,16 @@ def _compare_with_retuned_update_scales(
         retuning_problems = problem_sets["retuning"].problems_of_family(family)
         if not retuning_problems:
             continue
-        with RuleEvaluator(retuning_problems, args.steps, args.workers) as retuning_evaluator:
+        with RuleEvaluator(retuning_problems, args.steps, args.workers, args.scoring_path) as retuning_evaluator:
             retuned_rules, retuning_record_by_rule = retune_update_scales(
                 rules, retuning_evaluator, args.selection_objective
             )
         retuned_long_horizon_check = None
         if args.long_horizon_steps != args.steps:
             retuned_long_horizon_check = {
-                **check_rules_at_horizon(retuned_rules, retuning_problems, args.long_horizon_steps, args.workers),
+                **check_rules_at_horizon(
+                    retuned_rules, retuning_problems, args.long_horizon_steps, args.workers, args.scoring_path
+                ),
                 "problem_set": "retuning",
             }
         update_scale_retuning[family] = {

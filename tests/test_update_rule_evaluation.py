@@ -357,7 +357,9 @@ def test_a_rule_that_diverges_on_one_problem_is_invalid_even_when_its_mean_impro
     good_outcome = ProblemOutcome(-5.0, -5.0, -5.0, -5.0)
     outcome_by_problem = {id(problem): good_outcome for problem in problems}
     monkeypatch.setattr(
-        update_rule_evaluation, "run_rule_on_problem", lambda optimizer, problem, steps: outcome_by_problem[id(problem)]
+        update_rule_evaluation,
+        "run_rule_on_problems",
+        lambda optimizer, problems, steps: [outcome_by_problem[id(problem)] for problem in problems],
     )
     assert score_rule(seeds["sgd"], neat_config.genome_config, problems, steps=3).valid
     outcome_by_problem[id(problems[2])] = diverged_outcome(problems[2])
@@ -375,8 +377,8 @@ def test_a_rule_must_lower_validation_loss_in_every_family(monkeypatch, seeds, n
     }
     monkeypatch.setattr(
         update_rule_evaluation,
-        "run_rule_on_problem",
-        lambda optimizer, problem, steps: outcome_by_family[problem.family],
+        "run_rule_on_problems",
+        lambda optimizer, problems, steps: [outcome_by_family[problem.family] for problem in problems],
     )
     score = score_rule(seeds["sgd"], neat_config.genome_config, problems, steps=3)
     assert score.final_validation_log_ratio == pytest.approx(-4.4)  # the mean over both families improves

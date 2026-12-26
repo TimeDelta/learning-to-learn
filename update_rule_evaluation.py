@@ -30,6 +30,14 @@ ranks than a problem whose lowest loss is far below its initial loss.
 A rule is valid on a set of problems (``score_rule``) when it diverges on none of them, ends on none of them
 with a validation loss above the initial one and lowers the validation loss on average in every family.
 
+Two functions train a rule and return these outcomes. ``run_rule_on_problem`` trains on one problem and is
+the reference. ``run_rule_on_problems`` trains on many problems together: every operation of a rule is
+elementwise and the scalar inputs ``loss``, ``previous_loss`` and ``step`` are broadcast, so it
+concatenates the flat parameters of all problems and evaluates the rule's graph once per step for all of
+them, with ``loss`` and ``previous_loss`` expanded to one value per element of their problem. Losses,
+gradients and validation losses are still computed problem by problem. ``score_rule`` and ``RuleEvaluator``
+use ``run_rule_on_problems`` unless they are given ``scoring_path="per_problem"`` (``SCORING_PATHS``).
+
 Several families of problems can be scored together. Their log ratios differ in spread (tuned seed rules lie
 much closer together on noisy regression than on least squares), so a plain mean over all problems would be
 decided by one family. ``FamilyStandardization`` puts every family on one scale: (family mean - center) /
@@ -84,6 +92,10 @@ SCORE_FIELDS: Tuple[str, ...] = (
 )
 # FamilyStandardization refuses a smaller scale: the seed rules tie in that family and field.
 SMALLEST_STANDARDIZATION_SCALE = 1.0e-6
+# How score_rule trains a rule on its problems: "batched" with run_rule_on_problems, "per_problem" with
+# run_rule_on_problem on one problem after another.
+SCORING_PATHS: Tuple[str, ...] = ("batched", "per_problem")
+DEFAULT_SCORING_PATH = "batched"
 
 
 @dataclass
@@ -224,9 +236,181 @@ def run_rule_on_problem(optimizer: UpdateRuleOptimizer, problem: EvaluationProbl
     )
 
 
-def check_scoring_arguments(problems: Sequence[EvaluationProblem], steps: int) -> None:
-    """Raise ValueError unless there is a problem, ``steps`` is at least 1 and no streaming problem would
-    use a training sample twice in ``steps`` steps."""
+def _run_one_problem_after_another(
+    optimizer: UpdateRuleOptimizer, problems: Sequence[EvaluationProblem], steps: int
+) -> List[ProblemOutcome]:
+    return [run_rule_on_problem(optimizer, problem, steps) for problem in problems]
+
+
+def _outcome_after_the_last_step(
+    problem: EvaluationProblem,
+    final_flat_parameters: torch.Tensor,
+    initial_validation_loss: float,
+    initial_full_training_loss: Optional[float],
+    batch_losses: List[float],
+    checkpoint_validation_losses: List[float],
+) -> ProblemOutcome:
+    """The outcome of a run that has not diverged before its last step, by the rules of
+    ``run_rule_on_problem``."""
+    final_validation_log_ratio = capped_log_ratio(checkpoint_validation_losses[-1], initial_validation_loss)
+    if final_validation_log_ratio >= LOG_RATIO_CAP:
+        return diverged_outcome(problem)
+    final_training_log_ratio = float("nan")
+    if initial_full_training_loss is not None:
+        with torch.no_grad():
+            final_full_training_loss = float(
+                problem.loss(final_flat_parameters, problem.train_inputs, problem.train_targets)
+            )
+        final_training_log_ratio = capped_log_ratio(final_full_training_loss, initial_full_training_loss)
+    return ProblemOutcome(
+        final_validation_log_ratio=final_validation_log_ratio,
+        training_area_log_ratio=capped_log_ratio(float(np.mean(batch_losses)), batch_losses[0]),
+        validation_area_log_ratio=capped_log_ratio(
+            float(np.mean(checkpoint_validation_losses)), initial_validation_loss
+        ),
+        final_training_log_ratio=final_training_log_ratio,
+    )
+
+
+def run_rule_on_problems(
+    optimizer: UpdateRuleOptimizer, problems: Sequence[EvaluationProblem], steps: int
+) -> List[ProblemOutcome]:
+    """Train the models of all ``problems`` together for ``steps`` steps with ``optimizer`` and return, for
+    every problem, the outcome that ``run_rule_on_problem`` returns for it.
+
+    The flat parameters of the problems are concatenated, and every step evaluates the rule's graph once on
+    the concatenation, with ``loss`` and ``previous_loss`` expanded to one value per element of their
+    problem. Every operation of a rule is elementwise, so every element gets the value that
+    ``run_rule_on_problem`` computes for it, up to the rounding described below. The optimizer state is reset
+    once, and all problems take their steps together, so they share the step count. Losses, gradients and
+    validation losses are computed problem by problem, as in ``run_rule_on_problem``, on a copy of the
+    problem's part of the concatenation (a tensor of its own, as in ``run_rule_on_problem``).
+
+    A problem diverges by the rules of ``run_rule_on_problem``: a loss on a training batch that is not
+    finite, a parameter that is not finite after a step or a final validation log ratio at the cap. From
+    then on its part of the concatenation is still updated, with a zero gradient and a zero loss (its
+    previous loss, the loss of the step before, is zero from the second of these steps on), but no outcome
+    reads it again: only the optimizer step and the finiteness check over the whole concatenation still read
+    it. No operation of a rule combines elements, so the other problems are not affected.
+
+    Two cases do not fit one concatenation with one step count, and in both the problems are trained one
+    after another with ``run_rule_on_problem``: parameters of different data types or devices, and a loss
+    from which no gradient reaches the parameters of its problem (the gradient is None, and
+    ``run_rule_on_problem`` then leaves the parameters and the state alone and does not count the step).
+
+    The two functions can differ: an operation on a scalar input, such as ``tanh(loss)``, acts on a
+    0-dimensional tensor in ``run_rule_on_problem`` and on a vector here, and PyTorch does not promise that
+    its scalar and vector kernels round alike. A difference in the last bit of one step is carried into the
+    parameters and the state of the later steps, so it can grow beyond the last bit of a log ratio. With
+    torch 2.15.0 on a CPU with AVX512 the two functions gave bit-identical outcomes on every rule and problem
+    they were compared on; tests/test_update_rule_batched_scoring.py compares them with a relative tolerance
+    of 1e-6.
+    """
+    data_types_and_devices = {
+        (problem.initial_flat_parameters.dtype, problem.initial_flat_parameters.device) for problem in problems
+    }
+    if len(data_types_and_devices) > 1:
+        return _run_one_problem_after_another(optimizer, problems, steps)
+    optimizer.reset()
+    parameter_counts = [int(problem.initial_flat_parameters.numel()) for problem in problems]
+    flat_parameters_by_problem = [problem.initial_flat_parameters.clone() for problem in problems]
+    concatenated_parameters = torch.cat(flat_parameters_by_problem)
+    device = concatenated_parameters.device
+    problem_index_of_element = torch.repeat_interleave(
+        torch.arange(len(problems), device=device),
+        torch.tensor(parameter_counts, device=device),
+        output_size=concatenated_parameters.numel(),
+    )
+    # The part of a problem that has diverged gets these in place of its gradient and its loss.
+    zero_gradient_by_problem = [torch.zeros_like(flat_parameters) for flat_parameters in flat_parameters_by_problem]
+    zero_loss = torch.zeros((), dtype=concatenated_parameters.dtype, device=device)
+
+    initial_validation_losses: List[float] = []
+    initial_full_training_losses: List[Optional[float]] = []
+    for problem, flat_parameters in zip(problems, flat_parameters_by_problem):
+        initial_validation_losses.append(problem.validation_loss(flat_parameters))
+        initial_full_training_loss = None
+        if not problem.is_streaming:
+            with torch.no_grad():
+                initial_full_training_loss = float(
+                    problem.loss(flat_parameters, problem.train_inputs, problem.train_targets)
+                )
+        initial_full_training_losses.append(initial_full_training_loss)
+    checkpoint_steps = set(validation_checkpoint_steps(steps))
+    previous_loss = torch.zeros(())
+    batch_losses_by_problem: List[List[float]] = [[] for _ in problems]
+    checkpoint_validation_losses_by_problem: List[List[float]] = [[] for _ in problems]
+    has_diverged = [False] * len(problems)
+    for step_index in range(steps):
+        gradients: List[torch.Tensor] = []
+        losses: List[torch.Tensor] = []
+        for problem_index, problem in enumerate(problems):
+            if not has_diverged[problem_index]:
+                leaf_parameters = flat_parameters_by_problem[problem_index].detach().requires_grad_(True)
+                batch_inputs, batch_targets = problem.training_batch(step_index)
+                loss = problem.loss(leaf_parameters, batch_inputs, batch_targets)
+                loss_value = float(loss.detach())
+                if math.isfinite(loss_value):
+                    (gradient,) = torch.autograd.grad(loss, [leaf_parameters], allow_unused=True)
+                    if gradient is None:
+                        return _run_one_problem_after_another(optimizer, problems, steps)
+                    batch_losses_by_problem[problem_index].append(loss_value)
+                    gradients.append(gradient)
+                    losses.append(loss.detach())
+                    continue
+                has_diverged[problem_index] = True
+            gradients.append(zero_gradient_by_problem[problem_index])
+            losses.append(zero_loss)
+        if all(has_diverged):
+            break
+        loss_by_element = torch.stack(losses)[problem_index_of_element]
+        new_values = optimizer.step(
+            loss_by_element,
+            previous_loss,
+            [(FLAT_PARAMETER_NAME, concatenated_parameters)],
+            [torch.cat(gradients)],
+        )
+        concatenated_parameters = new_values[FLAT_PARAMETER_NAME]
+        previous_loss = loss_by_element
+        every_parameter_is_finite = bool(torch.isfinite(concatenated_parameters).all())
+        is_checkpoint = step_index + 1 in checkpoint_steps
+        for problem_index, (problem, flat_parameters) in enumerate(
+            zip(problems, torch.split(concatenated_parameters, parameter_counts))
+        ):
+            if has_diverged[problem_index]:
+                continue
+            if not every_parameter_is_finite and not bool(torch.isfinite(flat_parameters).all()):
+                has_diverged[problem_index] = True
+                continue
+            flat_parameters_by_problem[problem_index] = flat_parameters.clone()
+            if is_checkpoint:
+                checkpoint_validation_losses_by_problem[problem_index].append(
+                    problem.validation_loss(flat_parameters_by_problem[problem_index])
+                )
+    return [
+        (
+            diverged_outcome(problem)
+            if has_diverged[problem_index]
+            else _outcome_after_the_last_step(
+                problem,
+                flat_parameters_by_problem[problem_index],
+                initial_validation_losses[problem_index],
+                initial_full_training_losses[problem_index],
+                batch_losses_by_problem[problem_index],
+                checkpoint_validation_losses_by_problem[problem_index],
+            )
+        )
+        for problem_index, problem in enumerate(problems)
+    ]
+
+
+def check_scoring_arguments(
+    problems: Sequence[EvaluationProblem], steps: int, scoring_path: str = DEFAULT_SCORING_PATH
+) -> None:
+    """Raise ValueError unless there is a problem, ``steps`` is at least 1, no streaming problem would use a
+    training sample twice in ``steps`` steps and ``scoring_path`` is one of ``SCORING_PATHS``."""
+    if scoring_path not in SCORING_PATHS:
+        raise ValueError(f"unknown scoring path {scoring_path!r}; the scoring paths are {', '.join(SCORING_PATHS)}")
     if not problems:
         raise ValueError("a rule cannot be scored on an empty set of problems")
     if steps < 1:
@@ -239,19 +423,31 @@ def check_scoring_arguments(problems: Sequence[EvaluationProblem], steps: int) -
         )
 
 
-def score_rule(genome, genome_config, problems: Sequence[EvaluationProblem], steps: int) -> RuleScore:
+def score_rule(
+    genome,
+    genome_config,
+    problems: Sequence[EvaluationProblem],
+    steps: int,
+    scoring_path: str = DEFAULT_SCORING_PATH,
+) -> RuleScore:
     """Score one genome on every problem.
 
     A rule is valid when it diverges on no problem, ends on no problem with a validation loss above the
     initial one and lowers the validation loss on average in every family. The last condition makes a rule
     that changes no parameter, and so ends every problem at its initial loss, not valid. Validity is decided
     here and nowhere else.
+
+    ``scoring_path`` "batched" trains the rule on all problems together (``run_rule_on_problems``) and
+    "per_problem" on one problem after another (``run_rule_on_problem``, the reference).
     """
-    check_scoring_arguments(problems, steps)
+    check_scoring_arguments(problems, steps, scoring_path)
     try:
         optimizer = UpdateRuleOptimizer(genome, genome_config)
         with one_intra_op_thread():
-            outcomes = [run_rule_on_problem(optimizer, problem, steps) for problem in problems]
+            if scoring_path == "per_problem":
+                outcomes = _run_one_problem_after_another(optimizer, problems, steps)
+            else:
+                outcomes = run_rule_on_problems(optimizer, problems, steps)
     except (ValueError, KeyError, RuntimeError) as error:
         # A graph with a cycle, a genome without the parameter_update node or a rule that cannot be applied
         # to a parameter must not end a search that has scored thousands of other rules.
@@ -374,17 +570,19 @@ def rule_content_key(genome) -> Hashable:
 # State of one worker process, set by _initialize_worker.
 _worker_problems: List[EvaluationProblem] = []
 _worker_steps = 0
+_worker_scoring_path = DEFAULT_SCORING_PATH
 
 
-def _initialize_worker(problems: Sequence[EvaluationProblem], steps: int) -> None:
-    global _worker_problems, _worker_steps
+def _initialize_worker(problems: Sequence[EvaluationProblem], steps: int, scoring_path: str) -> None:
+    global _worker_problems, _worker_steps, _worker_scoring_path
     torch.set_num_threads(1)
     _worker_problems = list(problems)
     _worker_steps = steps
+    _worker_scoring_path = scoring_path
 
 
 def _score_in_worker(genome) -> RuleScore:
-    return score_rule(genome, TENSOR_FUNCTION_SETS, _worker_problems, _worker_steps)
+    return score_rule(genome, TENSOR_FUNCTION_SETS, _worker_problems, _worker_steps, _worker_scoring_path)
 
 
 class RuleEvaluator:
@@ -393,12 +591,20 @@ class RuleEvaluator:
     ``rules_run`` is the number of rules this evaluator has run: the genomes whose content key
     (``rule_content_key``) it had not seen before, a rule that could not be run included. A genome with a
     known key gets the stored score and is not counted again. Search budgets are counted in this number.
+    Every rule is scored with ``scoring_path`` (see ``score_rule``), in this process and in the workers.
     """
 
-    def __init__(self, problems: Sequence[EvaluationProblem], steps: int, worker_count: int = 1) -> None:
-        check_scoring_arguments(problems, steps)
+    def __init__(
+        self,
+        problems: Sequence[EvaluationProblem],
+        steps: int,
+        worker_count: int = 1,
+        scoring_path: str = DEFAULT_SCORING_PATH,
+    ) -> None:
+        check_scoring_arguments(problems, steps, scoring_path)
         self.problems = list(problems)
         self.steps = steps
+        self.scoring_path = scoring_path
         self.worker_count = max(1, int(worker_count))
         self.rules_run = 0
         self._score_by_content_key: Dict[Hashable, RuleScore] = {}
@@ -407,7 +613,9 @@ class RuleEvaluator:
             # "spawn" starts every worker from a fresh interpreter: no thread or lock state is inherited
             # from this process, and the behavior is the same on Linux, macOS and Windows.
             self._pool = multiprocessing.get_context("spawn").Pool(
-                self.worker_count, initializer=_initialize_worker, initargs=(self.problems, self.steps)
+                self.worker_count,
+                initializer=_initialize_worker,
+                initargs=(self.problems, self.steps, self.scoring_path),
             )
 
     def score_many(self, genomes: Sequence) -> List[RuleScore]:
@@ -423,7 +631,8 @@ class RuleEvaluator:
             new_scores = self._pool.map(_score_in_worker, missing_genomes, chunksize=chunk_size)
         else:
             new_scores = [
-                score_rule(genome, TENSOR_FUNCTION_SETS, self.problems, self.steps) for genome in missing_genomes
+                score_rule(genome, TENSOR_FUNCTION_SETS, self.problems, self.steps, self.scoring_path)
+                for genome in missing_genomes
             ]
         for content_key, score in zip(genome_by_missing_key, new_scores):
             self._score_by_content_key[content_key] = score

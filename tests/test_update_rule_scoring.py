@@ -95,7 +95,9 @@ def test_a_problem_that_ends_exactly_at_its_initial_loss_leaves_a_rule_valid_and
         for problem, final_log_ratio in zip(problems, final_log_ratios)
     }
     monkeypatch.setattr(
-        update_rule_evaluation, "run_rule_on_problem", lambda optimizer, problem, steps: outcome_by_problem[id(problem)]
+        update_rule_evaluation,
+        "run_rule_on_problems",
+        lambda optimizer, problems, steps: [outcome_by_problem[id(problem)] for problem in problems],
     )
     score = score_rule(seeds["sgd"], neat_config.genome_config, problems, steps=4)
     assert score.per_problem_final_validation_log_ratio == final_log_ratios
