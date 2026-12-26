@@ -440,6 +440,119 @@ def test_commits_changed_files_platforms_and_thread_counts_are_listed_but_do_not
     assert "do not decide their code (listed, not compared)" in summarize.render_report(extract)
 
 
+def on_another_processor(protocol, selection, summary):
+    """The files of the run as a run on a processor with other instruction sets would have written them."""
+    protocol["environment"]["torch_cpu_capability"] = "a capability of another processor"
+    protocol["environment"]["cpu_instruction_set_flags"] = ["a flag of another processor"]
+    protocol["environment"]["cpu_model"] = "another processor"
+
+
+PROCESSOR_LINE = (
+    "- The entries of the processor, torch_cpu_capability and cpu_instruction_set_flags, are listed, not compared:"
+    " --allow-differing-processors was given."
+)
+
+
+def test_runs_that_differ_only_in_the_processor_are_refused_without_the_processor_flag_and_listed_with_it(
+    smallest_runs, tmp_path
+):
+    directories = [
+        smallest_runs / "run_1",
+        copy_of_run(smallest_runs / "run_2", tmp_path / "run_2", change=on_another_processor),
+    ]
+    with pytest.raises(summarize.RunsRefused, match="--allow-differing-code allows it(.|\n)*torch_cpu_capability"):
+        summarize.build_extract(directories)
+    extract = summarize.build_extract(directories, allow_differing_processors=True)
+    assert extract["allowed_differences"] == {"arguments": False, "code": False, "processors": True}
+    differences = extract["analysis"]["differences"]
+    assert differences["code"] == []
+    values_by_entry = {difference["entry"]: difference["values"] for difference in differences["listed_only"]}
+    assert list(values_by_entry) == ["torch_cpu_capability", "cpu_instruction_set_flags", "cpu_model"]
+    assert values_by_entry["cpu_instruction_set_flags"][1] == {
+        "value": ["a flag of another processor"],
+        "runs": ["task seed 2 (search seed 2)"],
+    }
+    report_lines = summarize.render_report(extract).splitlines()
+    assert PROCESSOR_LINE in report_lines
+    listed_line = '; "a capability of another processor" in task seed 2 (search seed 2)'
+    assert any(line.startswith("  - torch_cpu_capability: ") and line.endswith(listed_line) for line in report_lines)
+    without_the_flag = summarize.build_extract([smallest_runs / "run_1", smallest_runs / "run_2"])
+    assert PROCESSOR_LINE not in summarize.render_report(without_the_flag).splitlines()
+
+
+@pytest.mark.parametrize(
+    "entry",
+    ["SHA-256 of update_rule_statistics.py", "neat_python_commit", "torch_blas_info", "environment variable MKL_CBWR"],
+)
+def test_with_the_processor_flag_runs_that_differ_in_another_entry_of_the_code_version_are_still_refused(
+    smallest_runs, tmp_path, entry
+):
+    def change(protocol, selection, summary):
+        on_another_processor(protocol, selection, summary)
+        if entry == "SHA-256 of update_rule_statistics.py":
+            protocol["code"]["source_file_sha256"]["update_rule_statistics.py"] = "0" * 64
+        elif entry == "environment variable MKL_CBWR":
+            protocol["environment"]["instruction_set_variables"]["MKL_CBWR"] = "a value of the test"
+        else:
+            protocol["environment"][entry] = "a value of the test"
+
+    directories = [smallest_runs / "run_1", copy_of_run(smallest_runs / "run_2", tmp_path / "run_2", change=change)]
+    with pytest.raises(summarize.RunsRefused, match="--allow-differing-code allows it") as refusal:
+        summarize.build_extract(directories, allow_differing_processors=True)
+    # the refusal names the entry alone, not the entries of the processor
+    assert [line.split(":")[0] for line in str(refusal.value).splitlines()[1:]] == [entry]
+    # --allow-differing-code still lifts the whole code version
+    extract = summarize.build_extract(directories, allow_differing_code=True, allow_differing_processors=True)
+    assert [difference["entry"] for difference in extract["analysis"]["differences"]["code"]] == [entry]
+
+
+def test_with_the_processor_flag_a_run_and_its_copy_on_another_processor_are_one_run_listed_twice(
+    smallest_runs, tmp_path
+):
+    directories = [
+        smallest_runs / "run_1",
+        copy_of_run(smallest_runs / "run_1", tmp_path / "on_another_processor", change=on_another_processor),
+    ]
+    with pytest.raises(summarize.RunsRefused, match="--allow-differing-code allows it"):
+        summarize.build_extract(directories)
+    with pytest.raises(summarize.RunsRefused, match="are one run listed twice"):
+        summarize.build_extract(directories, allow_differing_processors=True)
+
+
+def test_the_extract_stores_the_processor_flag_and_from_extract_applies_it_again(smallest_runs, tmp_path):
+    directories = [
+        str(smallest_runs / "run_1"),
+        str(copy_of_run(smallest_runs / "run_2", tmp_path / "run_2", change=on_another_processor)),
+    ]
+    summarize.main(
+        directories
+        + ["--allow-differing-processors", "--extract-output", str(tmp_path / "a.json")]
+        + ["--report-output", str(tmp_path / "a.md")]
+    )
+    summarize.main(["--from-extract", str(tmp_path / "a.json"), "--report-output", str(tmp_path / "b.md")])
+    assert (tmp_path / "a.md").read_text() == (tmp_path / "b.md").read_text()
+    assert PROCESSOR_LINE in (tmp_path / "b.md").read_text().splitlines()
+    extract = summarize.load_extract(tmp_path / "a.json")
+    assert extract["allowed_differences"]["processors"] is True
+    # an extract of the format before the flag, which does not store it, is refused
+    earlier = copy.deepcopy(extract)
+    earlier["format"] = "extract of scripts/summarize_update_rule_runs.py, version 3"
+    del earlier["allowed_differences"]["processors"]
+    summarize.write_extract(tmp_path / "version_3.json", earlier)
+    with pytest.raises(summarize.RunsRefused, match="is not an extract of this script"):
+        summarize.load_extract(tmp_path / "version_3.json")
+    # an extract of this format without the flag was edited
+    earlier["format"] = summarize.EXTRACT_FORMAT
+    summarize.write_extract(tmp_path / "without_the_flag.json", earlier)
+    with pytest.raises(summarize.RunsRefused, match="allowed_differences does not hold the flags .* was edited"):
+        summarize.load_extract(tmp_path / "without_the_flag.json")
+    # stored without the flag, the runs are refused again
+    extract["allowed_differences"]["processors"] = False
+    summarize.write_extract(tmp_path / "edited.json", extract)
+    with pytest.raises(summarize.RunsRefused, match="--allow-differing-code allows it(.|\n)*torch_cpu_capability"):
+        summarize.load_extract(tmp_path / "edited.json")
+
+
 # --------------------------------------------------------------------------------------------------
 # The primary analysis over task seeds
 # --------------------------------------------------------------------------------------------------
@@ -1736,6 +1849,7 @@ def test_the_command_line_refuses_runs_with_exit_code_2_and_says_why(smallest_ru
         (["run_1", "--from-extract", "runs.json"], "give either run directories or --from-extract"),
         (["--from-extract", "runs.json", "--allow-differing-code"], "the flags cannot change that"),
         (["--from-extract", "runs.json", "--allow-differing-arguments"], "the flags cannot change that"),
+        (["--from-extract", "runs.json", "--allow-differing-processors"], "the flags cannot change that"),
     ],
 )
 def test_the_command_line_needs_run_directories_or_an_extract_and_takes_no_flag_with_an_extract(
