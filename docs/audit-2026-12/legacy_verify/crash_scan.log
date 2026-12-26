@@ -1,0 +1,20 @@
+seed  0 input_width= 4 crashed=False rmsprop_norm MSE=58.689 AUC=4858.0 | other 25: MSE 0.505..0.791 AUC 11.5..19.2
+seed  1 input_width= 7 crashed=False rmsprop_norm MSE=727.235 AUC=10781.3 | other 25: MSE 0.623..0.797 AUC 12.6..20.3
+seed  2 input_width= 5 crashed=False rmsprop_norm MSE=71.236 AUC=1594.2 | other 25: MSE 0.466..0.585 AUC 9.4..11.6
+seed  3 input_width= 2 crashed=False rmsprop_norm MSE=13.896 AUC=1459.6 | other 25: MSE 0.807..0.911 AUC 22.2..25.1
+seed  4 input_width=10 crashed=False rmsprop_norm MSE=16.733 AUC=188.2 | other 25: MSE 0.235..0.778 AUC 5.7..16.3
+seed  5 input_width= 6 crashed=False rmsprop_norm MSE=11811.201 AUC=43628.2 | other 25: MSE 0.845..1.142 AUC 17.2..20.7
+seed  6 input_width= 8 crashed=False rmsprop_norm MSE=52.323 AUC=1257.8 | other 25: MSE 0.687..1.254 AUC 10.2..18.0
+seed  7 input_width= 6 crashed=False rmsprop_norm MSE=384.777 AUC=11909.5 | other 25: MSE 0.091..0.161 AUC 2.9..4.9
+seed  8 input_width= 2 crashed=False rmsprop_norm MSE=225440.703 AUC=2168155.4 | other 25: MSE 0.585..0.603 AUC 15.4..20.5
+seed  9 input_width= 5 crashed=False rmsprop_norm MSE=0.815 AUC=19.3 | other 25: MSE 0.804..0.839 AUC 18.7..20.9
+seed 10 input_width= 3 crashed=False rmsprop_norm MSE=0.606 AUC=15.7 | other 25: MSE 0.573..0.611 AUC 15.2..17.2
+seed 11 input_width= 1 crashed=True  RuntimeError: shape '[20, 1]' is invalid for input of size 400
+seed 12 input_width= 1 crashed=True  RuntimeError: shape '[20, 1]' is invalid for input of size 400
+seed 13 input_width= 1 crashed=True  RuntimeError: shape '[20, 1]' is invalid for input of size 400
+seed 14 input_width= 7 crashed=False rmsprop_norm MSE=7.647 AUC=522.2 | other 25: MSE 0.871..1.458 AUC 14.3..21.4
+seed 15 input_width= 4 crashed=False rmsprop_norm MSE=9449.823 AUC=244520.9 | other 25: MSE 0.243..0.676 AUC 8.1..18.4
+seed 16 input_width= 9 crashed=False rmsprop_norm MSE=405.838 AUC=4411.0 | other 25: MSE 0.097..0.131 AUC 2.1..6.3
+seed 17 input_width=10 crashed=False rmsprop_norm MSE=17.782 AUC=1288.0 | other 25: MSE 0.250..0.614 AUC 7.7..14.9
+seed 18 input_width= 8 crashed=False rmsprop_norm MSE=47.079 AUC=518.1 | other 25: MSE 0.154..0.580 AUC 4.3..13.9
+seed 19 input_width= 2 crashed=False rmsprop_norm MSE=66.145 AUC=10223.8 | other 25: MSE 0.558..0.628 AUC 14.5..18.0

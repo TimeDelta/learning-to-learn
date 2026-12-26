@@ -1,0 +1,19 @@
+seed graph rebuilt (no eps in s_t, 1e-8 on root): best factor 30.0 (meta-train area log ratio -0.2791)
+Algorithm 2: eps 1e-8 in s_t and on root: best factor 30.0 (meta-train area log ratio -0.2679)
+reference default: eps 1e-16 in s_t and on root: best factor 30.0 (meta-train area log ratio -0.2791)
+held-out, 30 steps, 40 problems:
+    adabelief seed (tuned)                               area=0.6511 validation=0.7531
+    adam seed (tuned)                                    area=0.6572 validation=0.7405  seed faster on 28/40 (p=2.64e-05)
+    seed graph rebuilt (no eps in s_t, 1e-8 on root)     area=0.6511 validation=0.7531  seed faster on 0/40 (p=1)
+    Algorithm 2: eps 1e-8 in s_t and on root             area=0.6605 validation=0.7340  seed faster on 33/40 (p=2.54e-07)
+    reference default: eps 1e-16 in s_t and on root      area=0.6511 validation=0.7531  seed faster on 14/40 (p=0.125)
+held-out, 150 steps, 40 problems:
+    adabelief seed (tuned)                               area=0.3256 validation=1.3631
+    adam seed (tuned)                                    area=0.3425 validation=1.3243  seed faster on 38/40 (p=1.27e-11)
+    seed graph rebuilt (no eps in s_t, 1e-8 on root)     area=0.3256 validation=1.3631  seed faster on 0/40 (p=1)
+    Algorithm 2: eps 1e-8 in s_t and on root             area=0.3797 validation=1.3034  seed faster on 40/40 (p=1.82e-12)
+    reference default: eps 1e-16 in s_t and on root      area=0.3257 validation=1.3590  seed faster on 17/40 (p=0.942)
+
+real	1m27.422s
+user	1m4.568s
+sys	0m0.132s

@@ -1,0 +1,17 @@
+B paired, first-n rows (seed 4242): median n_train 273, median parameters 561, params > n_train on 16/16  [26s]
+   sgd       area30 0.732 val30 0.740 | area150 0.653 val150 0.751 | val150>val30 on 9/16 | train<noise@150 on 0/16
+   nesterov  area30 0.705 val30 0.741 | area150 0.585 val150 0.860 | val150>val30 on 13/16 | train<noise@150 on 0/16
+   rmsprop   area30 0.684 val30 0.739 | area150 0.568 val150 0.822 | val150>val30 on 12/16 | train<noise@150 on 0/16
+   adam      area30 0.668 val30 0.774 | area150 0.359 val150 1.339 | val150>val30 on 16/16 | train<noise@150 on 10/16
+   adabelief area30 0.662 val30 0.787 | area150 0.341 val150 1.313 | val150>val30 on 16/16 | train<noise@150 on 10/16
+   lion      area30 0.695 val30 0.746 | area150 0.483 val150 1.141 | val150>val30 on 16/16 | train<noise@150 on 7/16
+   Spearman(area, validation) over the 6 seeds: 30 steps -0.66 (p=0.16), 150 steps -0.89 (p=0.02)
+B paired, all 5000 rows (seed 4242): median n_train 2500, median parameters 561, params > n_train on 0/16  [40s]
+   sgd       area30 0.771 val30 0.714 | area150 0.719 val150 0.702 | val150>val30 on 2/16 | train<noise@150 on 0/16
+   nesterov  area30 0.748 val30 0.711 | area150 0.699 val150 0.687 | val150>val30 on 3/16 | train<noise@150 on 0/16
+   rmsprop   area30 0.736 val30 0.709 | area150 0.692 val150 0.686 | val150>val30 on 4/16 | train<noise@150 on 0/16
+   adam      area30 0.737 val30 0.697 | area150 0.651 val150 0.739 | val150>val30 on 9/16 | train<noise@150 on 0/16
+   adabelief area30 0.736 val30 0.696 | area150 0.647 val150 0.747 | val150>val30 on 10/16 | train<noise@150 on 0/16
+   lion      area30 0.746 val30 0.712 | area150 0.680 val150 0.730 | val150>val30 on 10/16 | train<noise@150 on 0/16
+   Spearman(area, validation) over the 6 seeds: 30 steps +0.77 (p=0.07), 150 steps -0.77 (p=0.07)
+   wall-clock ratio 5000 / current: 1.52x

@@ -1,0 +1,7 @@
+epoch    1 steps    10 | stop 0.667 type 4.057 edge 0.633 | name tok  238 ce 1.031 | value tok  156 mse 0.940 | skips 189 | dims 16 | adj 2.076 attr 6.779 kl*b 0.0089 fit*w 45.520 | 2s
+epoch   10 steps   100 | stop 0.155 type 1.382 edge 0.197 | name tok  354 ce 0.119 | value tok  220 mse 0.912 | skips 137 | dims 16 | adj 1.024 attr 2.896 kl*b 1.4282 fit*w 1.191 | 22s
+epoch   20 steps   200 | stop 0.139 type 0.914 edge 0.174 | name tok  417 ce 0.001 | value tok  234 mse 0.749 | skips  88 | dims 16 | adj 1.014 attr 2.349 kl*b 0.4023 fit*w 0.479 | 50s
+epoch   30 steps   300 | stop 0.137 type 0.825 edge 0.136 | name tok  429 ce 0.000 | value tok  246 mse 0.741 | skips  88 | dims 16 | adj 0.973 attr 2.161 kl*b 0.2814 fit*w 0.479 | 78s
+epoch   40 steps   400 | stop 0.138 type 0.806 edge 0.134 | name tok  445 ce 0.000 | value tok  254 mse 0.633 | skips  80 | dims 16 | adj 0.969 attr 2.066 kl*b 0.2188 fit*w 0.411 | 142s
+epoch   50 steps   500 | stop 0.146 type 0.839 edge 0.138 | name tok  437 ce 0.000 | value tok  248 mse 0.740 | skips  82 | dims 16 | adj 0.986 attr 2.182 kl*b 0.1867 fit*w 0.351 | 184s
+saved /tmp/claude-0/s/053510900313/scratchpad/audit/vaestatic_verify/out/n10_e50.pt | 50 epochs = 500 optimizer steps in total; this process 184 s | snapshot calls intercepted 0

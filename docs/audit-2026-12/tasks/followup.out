@@ -1,0 +1,22 @@
+(1) tuned momentum (lr 0.3) on 40 held-out problems, 30 steps: diverged (capped at log 1000) on 2 problems [27, 38] ; geometric mean training-area ratio with them 1.059, without them 0.738 ; on the 8 meta-training problems it diverged on 0
+(2) training-area objective on the 8 meta-training problems at 30 steps (mean log ratio): repository grid vs fine grid (factor 10^(1/6) = 1.47 between points)
+    sgd        coarse factor 3      -> -0.2456 (ratio 0.782) | fine factor 3       -> -0.2456 (ratio 0.782) | gain 0.0000
+    sign_sgd   coarse factor 1      -> -0.2381 (ratio 0.788) | fine factor 0.6813  -> -0.2434 (ratio 0.784) | gain 0.0052
+    momentum   coarse factor 30     -> -0.2321 (ratio 0.793) | fine factor 30      -> -0.2321 (ratio 0.793) | gain 0.0000
+    nesterov   coarse factor 10     -> -0.2475 (ratio 0.781) | fine factor 14.68   -> -0.2542 (ratio 0.776) | gain 0.0067
+    adagrad    coarse factor 3      -> -0.2673 (ratio 0.765) | fine factor 3       -> -0.2673 (ratio 0.765) | gain 0.0000
+    rmsprop    coarse factor 0.3    -> -0.2675 (ratio 0.765) | fine factor 0.3     -> -0.2675 (ratio 0.765) | gain 0.0000
+    adam       coarse factor 30     -> -0.2759 (ratio 0.759) | fine factor 30      -> -0.2759 (ratio 0.759) | gain 0.0000
+    adamw      coarse factor 30     -> -0.2757 (ratio 0.759) | fine factor 30      -> -0.2757 (ratio 0.759) | gain 0.0000
+    adabelief  coarse factor 30     -> -0.2791 (ratio 0.756) | fine factor 30      -> -0.2791 (ratio 0.756) | gain 0.0000
+    lion       coarse factor 100    -> -0.2559 (ratio 0.774) | fine factor 100     -> -0.2559 (ratio 0.774) | gain 0.0000
+    [20s]
+(3) held-out, 40 problems: geometric mean training-area ratio / final-validation ratio at 30 and 150 steps
+    adabelief coarse  factor 30      | 30 steps: area 0.651 validation 0.753 | 150 steps: area 0.326 validation 1.363 | diverged cells 0
+    adabelief fine    factor 30      | 30 steps: area 0.651 validation 0.753 | 150 steps: area 0.326 validation 1.363 | diverged cells 0
+    adam fine         factor 30      | 30 steps: area 0.657 validation 0.741 | 150 steps: area 0.343 validation 1.324 | diverged cells 0
+    sgd coarse        factor 3       | 30 steps: area 0.689 validation 0.697 | 150 steps: area 0.635 validation 0.720 | diverged cells 0
+    fine vs coarse AdaBelief, training area at 30 steps: fine better on 0/40 problems, Wilcoxon p = nan, mean log-ratio difference 0.0000
+    fine vs coarse AdaBelief, training area at 150 steps: fine better on 0/40 problems, Wilcoxon p = nan, mean log-ratio difference 0.0000
+    README run 0: evolved 0.595 / best tuned seed 0.651 (AdaBelief) at 30 steps; evolved 0.233 / 0.326 (AdaBelief) at 150 steps; validation best seed 0.697 and 0.720 (SGD)
+    [33s]

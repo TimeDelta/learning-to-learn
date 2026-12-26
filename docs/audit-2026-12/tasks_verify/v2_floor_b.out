@@ -1,0 +1,9 @@
+replayed generator reproduces every train/validation tensor exactly: True
+p13 lat  9 obs  8 ntr 362 nva 280 | var(y) 0.866 init 0.885 meanpred 0.877 | IS val 0.793 new 0.821 (ESS   1086, 2000k) | HGB val 0.826 new 0.821 | KRR val 0.863 new 0.846 | floor/init 0.896  [117s]
+p14 lat  8 obs  7 ntr 373 nva 161 | var(y) 0.775 init 0.844 meanpred 0.835 | IS val 0.586 new 0.522 (ESS   2697, 2000k) | HGB val 0.598 new 0.546 | KRR val 0.607 new 0.569 | floor/init 0.695  [213s]
+p15 lat  8 obs  3 ntr 498 nva 498 | var(y) 0.877 init 0.898 meanpred 0.888 | IS val 0.889 new 0.876 (ESS  12063, 200k) | HGB val 0.888 new 0.878 | KRR val 0.888 new 0.879 | floor/init 0.988  [228s]
+p16 lat  7 obs  4 ntr 592 nva 255 | var(y) 0.756 init 0.715 meanpred 0.701 | IS val 0.699 new 0.739 (ESS   5178, 200k) | HGB val 0.702 new 0.742 | KRR val 0.697 new 0.757 | floor/init 0.975  [241s]
+p17 lat  5 obs  7 ntr 515 nva 407 | var(y) 0.745 init 0.761 meanpred 0.707 | IS val 0.343 new 0.367 (ESS    640, 200k) | HGB val 0.387 new 0.412 | KRR val 0.439 new 0.461 | floor/init 0.450  [256s]
+p18 lat  6 obs  5 ntr 469 nva 202 | var(y) 0.747 init 0.795 meanpred 0.730 | IS val 0.658 new 0.673 (ESS   2239, 200k) | HGB val 0.668 new 0.680 | KRR val 0.670 new 0.691 | floor/init 0.827  [269s]
+p19 lat  3 obs 10 ntr 401 nva 287 | var(y) 0.711 init 0.796 meanpred 0.758 | IS val 0.103 new 0.109 (ESS    939, 200k) | HGB val 0.113 new 0.118 | KRR val 0.132 new 0.134 | floor/init 0.130  [284s]
+[284s] slice done

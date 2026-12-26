@@ -1,0 +1,18 @@
+arm=proposed generations=5 random_seed=0 (275s)
+gen: valid/pop | 'structurally new' by structure_signature (evolve's own count) | of those, live shape of a seed | best meta-train area so far
+   0: 53/60  new  9  mislabelled  7  best -0.2904
+   1: 50/60  new 12  mislabelled  6  best -0.2904
+   2: 48/60  new 17  mislabelled  8  best -0.3049
+   3: 51/60  new 30  mislabelled 12  best -0.3326
+   4: 51/60  new 41  mislabelled 10  best -0.3326
+total rule evaluations: 300
+
+best rule after 5 generations:
+  n14 = 0.9943*state_1 + 0.01*square(gradient)
+  parameter_update = -0.005766*(gradient * reciprocal(1e-08 + -0.001105*previous_loss + sqrt(0.8733*n14)))
+  next_state_1 = n14
+  structure_signature says new: True; live shape equals seed: NONE (new live structure)
+  rule_complexity 15; live complexity 15
+  held-out  30 steps: area=0.6245 validation=0.7666 | adabelief area=0.6511, rule faster on 26/40 (p=0.00305) | adam area=0.6572, rule faster on 28/40 (p=0.000675)
+  held-out 150 steps: area=0.3543 validation=0.9886 | adabelief area=0.3256, rule faster on 12/40 (p=0.00186)
+exit 0

@@ -1,0 +1,24 @@
+checkpoint /tmp/claude-0/s/053510900313/scratchpad/audit/vaestatic/s3_D_oracle_bs1_gdnid.pt | epochs 334 | args {'out': '/tmp/claude-0/s/053510900313/scratchpad/audit/vaestatic/s3_D_oracle_bs1_gdnid.p
+active latent dims: 16 of 16
+log_alpha_g: [-0.62, -0.23, -0.54, -0.9, 0.47, -0.01, -0.58, -0.12, -0.17, -0.67, 0.04, -0.4, -0.78, -0.88, -0.56, -0.71]
+attribute-name embedding: rows=10 held_by_optimizer=False accumulated_grad_norm=None | norm of all other grads=0.000
+latent means: |mu| per active dim mean 1.41 | posterior std per active dim mean 0.000 (min 0.000 max 0.000)
+distance between latent means of two training graphs: min 9.10 median 9.41 | norm of posterior noise: mean 0.00
+
+minimum (forced) node count at inference: 9
+
+== teacher-forced decisions from the latent mean (threshold 0.5 / argmax) ==
+rule       nodes | stop wrong | types wrong | edges: true  missed  spurious | P(sample has exact node count) | P(sample has exact edge set) | E[spurious sampled edges]
+sgd           13 |          0 |     0 of 13 |           2       0         0 |                       9.73e-01 |                    9.78e-01 |    0.0
+sign_sgd      15 |          0 |     0 of 15 |           4       0         0 |                       9.66e-01 |                    9.05e-01 |    0.0
+momentum      17 |          0 |     0 of 17 |           8       1         0 |                       9.37e-01 |                    6.32e-02 |    1.1
+graphs with every thresholded decision right: stop 3, types 3, edges 2, all three 2 of 3
+mean edge probability on true edges / on non-edges, per graph: ['0.994/0.000', '0.988/0.000', '0.870/0.009']
+
+== free-running decode from the latent mean ==
+rule       | sampled x20: exact node count, exact types, exact edges, readable, same structure | thresholded: nodes(decoded/target) types_ok edges(missing/extra) readable same_structure distinct_gdn_r
+sgd        | 19 19 20 20 20 | 13/13 True   0/ 0 True  True  13 of 13
+sign_sgd   | 19 19 17 20  0 | 15/15 True   0/ 0 True  False 15 of 15
+momentum   | 19 19  1 20  0 | 17/17 True   1/ 0 True  False 17 of 17
+same structure: sampled 20 of 60 decodes; thresholded 1 of 3 graphs; thresholded with exact nodes+types+edges 2 of 3
+distinct thresholded decodes (node types + edges) over the 3 training graphs: 3

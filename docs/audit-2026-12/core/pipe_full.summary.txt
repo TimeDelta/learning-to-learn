@@ -1,0 +1,56 @@
+benchmark=pipeline records=400
+columns: n children; fraction with any gene changed; fraction with structure_signature changed; then the fraction in each class
+(identical = same losses and parameters as the parent; better/worse = learns and training-loss area below/above the parent's;
+ no-learn = finite but final loss not below the initial (quadratic) or score_rule.valid False (pipeline); both = better area AND lower final loss than parent)
+
+full mutate(): all seeds
+                                                     n  genes struct  identical     better      worse   no-learn non-finite   both
+  all seeds                                        400   0.86   0.66       0.23       0.10       0.35       0.15       0.16   0.04
+
+full mutate(): by seed
+                                                     n  genes struct  identical     better      worse   no-learn non-finite   both
+  sgd                                               40   0.70   0.62       0.68       0.05       0.07       0.07       0.12   0.00
+  sign_sgd                                          40   0.80   0.60       0.60       0.10       0.07       0.17       0.05   0.03
+  momentum                                          40   0.68   0.47       0.38       0.25       0.05       0.07       0.25   0.23
+  nesterov                                          40   0.72   0.62       0.33       0.15       0.28       0.10       0.15   0.00
+  adagrad                                           40   0.95   0.55       0.05       0.05       0.65       0.00       0.25   0.00
+  rmsprop                                           40   0.95   0.72       0.05       0.07       0.57       0.17       0.12   0.00
+  adam                                              40   1.00   0.78       0.03       0.10       0.35       0.30       0.23   0.03
+  adamw                                             40   0.97   0.88       0.05       0.03       0.55       0.28       0.10   0.00
+  adabelief                                         40   1.00   0.75       0.00       0.03       0.45       0.25       0.28   0.00
+  lion                                              40   0.85   0.62       0.17       0.15       0.50       0.12       0.05   0.07
+
+full mutate(): by number of distinct mutation events in the child
+                                                     n  genes struct  identical     better      worse   no-learn non-finite   both
+  0 event types                                     55   0.00   0.00       1.00       0.00       0.00       0.00       0.00   0.00
+  1 event types                                    112   1.00   0.44       0.21       0.16       0.40       0.12       0.11   0.08
+  2 event types                                    145   1.00   0.88       0.10       0.12       0.43       0.19       0.17   0.03
+  3 event types                                     63   1.00   1.00       0.00       0.06       0.37       0.22       0.35   0.02
+  4+ event types                                    25   1.00   1.00       0.00       0.00       0.48       0.28       0.24   0.00
+
+full mutate(): children in which the event occurred (events overlap)
+                                                     n  genes struct  identical     better      worse   no-learn non-finite   both
+  activation                                        91   1.00   1.00       0.10       0.04       0.34       0.25       0.26   0.00
+  add_connection                                    81   1.00   1.00       0.19       0.06       0.33       0.17       0.25   0.01
+  add_node                                          65   1.00   1.00       0.20       0.17       0.35       0.12       0.15   0.05
+  aggregation                                       57   1.00   1.00       0.14       0.07       0.46       0.14       0.19   0.02
+  bias                                              69   1.00   0.68       0.04       0.03       0.52       0.22       0.19   0.00
+  delete_connection                                 36   1.00   1.00       0.00       0.06       0.31       0.28       0.36   0.06
+  delete_node                                       16   1.00   1.00       0.00       0.00       0.25       0.44       0.31   0.00
+  enabled_flip                                      27   1.00   1.00       0.00       0.00       0.41       0.22       0.37   0.00
+  weight                                           254   1.00   0.70       0.02       0.14       0.47       0.19       0.18   0.05
+
+full mutate(): children with exactly one event type
+                                                     n  genes struct  identical     better      worse   no-learn non-finite   both
+  only activation                                   11   1.00   1.00       0.45       0.00       0.09       0.18       0.27   0.00
+  only add_connection                                7   1.00   1.00       0.86       0.00       0.00       0.00       0.14   0.00
+  only add_node                                     10   1.00   1.00       0.70       0.00       0.20       0.00       0.10   0.00
+  only aggregation                                   5   1.00   1.00       0.40       0.00       0.60       0.00       0.00   0.00
+  only bias                                          5   1.00   0.00       0.20       0.00       0.40       0.00       0.40   0.00
+  only delete_connection                             9   1.00   1.00       0.00       0.11       0.33       0.44       0.11   0.11
+  only delete_node                                   4   1.00   1.00       0.00       0.00       0.25       0.50       0.25   0.00
+  only enabled_flip                                  3   1.00   1.00       0.00       0.00       0.33       0.33       0.33   0.00
+  only weight                                       58   1.00   0.00       0.03       0.29       0.55       0.09       0.03   0.14
+
+mean number of distinct event types per child: 1.74
+mean event types per child by seed: sgd=1.02, sign_sgd=1.27, momentum=1.10, nesterov=1.52, adagrad=1.62, rmsprop=2.00, adam=2.50, adamw=2.70, adabelief=2.23, lion=1.43

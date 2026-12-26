@@ -1,0 +1,21 @@
+1. are the recorded learning-rate keys exactly the edges into parameter_update, for every seed?
+   True
+2. a child made by neat.DefaultReproduction.reproduce (real call, one generation)
+   58 children, 2 elites carried over
+   children with learning_rate_connection_keys: 0 | with seed_name: 0
+   elites with learning_rate_connection_keys: 2
+   scale_learning_rate(child, 0.1) leaves every weight unchanged in 58/58
+3. returned genomes of my evolution runs (pickles in the verify directory)
+   evolve_weights_only_g10_s0.pkl gen 5: has attribute False, has seed_name False, scale_learning_rate is a no-op: True
+   evolve_weights_only_g10_s0.pkl gen 10: has attribute False, has seed_name False, scale_learning_rate is a no-op: True
+4. generation-0 style children (deepcopy + one mutate), 100 per seed
+   1000 children: attribute kept in 1000; scale_learning_rate raises KeyError in 35; a recorded edge is disabled in 45
+5. evolve_update_rules.tune-style retuning of a reproduce()-made child: ten factors, how many distinct scores?
+   distinct scores: 1 | 'best factor' chosen by min(): 0.01
+6. bridge: update_rule_vae_bridge.py line 316
+   genome.learning_rate_connection_keys = []
+7. the proposed attribute-free scale_update (auditor's function), stricter test: same inputs at every step, is update_t(scaled) == factor * update_t(original) for t = 1..5?
+   2678 mutated children with finite non-zero updates; parameter_update not a plain sum in 254
+   first update scaled exactly: 2678/2678; all five updates scaled exactly: 2678/2678
+   children in which parameter_update feeds another node through an enabled edge: 5; of those, later updates not scaled: 0
+   on the ten seeds scale_update gives the same weights as scale_learning_rate: True

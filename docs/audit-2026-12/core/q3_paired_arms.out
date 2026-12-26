@@ -1,0 +1,22 @@
+held-out, 30 steps, 40 problems; grid-tuned AdaBelief seed: area=0.6511 validation=0.7531
+  5 generations, seed 0
+      full config: area=0.6419 validation=0.7822 | weights-only: area=0.6079 validation=0.8657 | weights-only faster on 33/40 (two-sided Wilcoxon p=2.28e-07)
+  5 generations, seed 1
+      full config: area=0.6405 validation=0.8229 | weights-only: area=0.6226 validation=0.7854 | weights-only faster on 34/40 (two-sided Wilcoxon p=1.06e-06)
+  5 generations, seed 2
+      full config: area=0.6553 validation=0.7188 | weights-only: area=0.6326 validation=0.7748 | weights-only faster on 29/40 (two-sided Wilcoxon p=2.92e-06)
+  8 generations, seed 0 (weights-only: the 10-generation run, best unchanged since generation 6)
+      full config: area=0.6359 validation=0.7656 | weights-only: area=0.6079 validation=0.8590 | weights-only faster on 28/40 (two-sided Wilcoxon p=0.000219)
+  8 generations, seed 1
+      full config: area=0.6450 validation=0.8097 | weights-only: area=0.6235 validation=0.7934 | weights-only faster on 35/40 (two-sided Wilcoxon p=7.88e-07)
+held-out, 150 steps, 40 problems; grid-tuned AdaBelief seed: area=0.3256 validation=1.3631
+  5 generations, seed 0
+      full config: area=0.2916 validation=1.3836 | weights-only: area=0.2631 validation=1.1825 | weights-only faster on 32/40 (two-sided Wilcoxon p=3.81e-06)
+  5 generations, seed 1
+      full config: area=0.2575 validation=1.3996 | weights-only: area=0.3182 validation=1.1750 | weights-only faster on 0/40 (two-sided Wilcoxon p=1.82e-12)
+  5 generations, seed 2
+      full config: area=0.4583 validation=0.9920 | weights-only: area=0.3009 validation=1.3110 | weights-only faster on 40/40 (two-sided Wilcoxon p=1.82e-12)
+  8 generations, seed 0 (weights-only: the 10-generation run, best unchanged since generation 6)
+      full config: area=0.3053 validation=1.3290 | weights-only: area=0.2639 validation=1.1945 | weights-only faster on 35/40 (two-sided Wilcoxon p=1.16e-09)
+  8 generations, seed 1
+      full config: area=0.2736 validation=1.3706 | weights-only: area=0.3050 validation=1.2270 | weights-only faster on 11/40 (two-sided Wilcoxon p=1.67e-05)

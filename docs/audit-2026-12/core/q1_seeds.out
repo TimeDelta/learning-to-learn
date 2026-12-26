@@ -1,0 +1,103 @@
+=== A. sign_sgd, adabelief, lion against hand-written references (float32, quadratic) ===
+ steps=12
+  sign_sgd vs sign_sgd                         max|diff|=0.000e+00  diff/displacement=0.000e+00  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32']
+  adabelief vs adabelief (paper, eps inside s_t) max|diff|=1.061e-05  diff/displacement=6.183e-04  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32']
+  adabelief vs adabelief (no eps inside s_t)   max|diff|=1.192e-07  diff/displacement=6.947e-06  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32']
+  lion vs lion                                 max|diff|=0.000e+00  diff/displacement=0.000e+00  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32']
+ steps=300
+  sign_sgd vs sign_sgd                         max|diff|=0.000e+00  diff/displacement=0.000e+00  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32']
+  adabelief vs adabelief (paper, eps inside s_t) max|diff|=1.788e-05  diff/displacement=1.362e-05  allclose(rtol=1e-4,atol=1e-6)=False  dtypes=['float32', 'float32']
+  adabelief vs adabelief (no eps inside s_t)   max|diff|=1.192e-07  diff/displacement=9.081e-08  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32']
+  lion vs lion                                 max|diff|=0.000e+00  diff/displacement=0.000e+00  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32']
+
+=== B. seven torch-tested seeds: 12 and 300 steps, float32 / float64 / with a 0-dim parameter ===
+ dtype=float32 zero_dim_param=False steps=12
+  sgd                                          max|diff|=2.980e-08  diff/displacement=1.195e-08  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32']
+  momentum                                     max|diff|=7.451e-08  diff/displacement=3.680e-08  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32']
+  nesterov                                     max|diff|=1.192e-07  diff/displacement=7.715e-08  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32']
+  adagrad                                      max|diff|=0.000e+00  diff/displacement=0.000e+00  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32']
+  rmsprop                                      max|diff|=2.980e-08  diff/displacement=5.848e-08  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32']
+  adam                                         max|diff|=1.192e-07  diff/displacement=9.936e-06  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32']
+  adamw                                        max|diff|=4.768e-07  diff/displacement=3.890e-05  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32']
+ dtype=float32 zero_dim_param=False steps=300
+  sgd                                          max|diff|=0.000e+00  diff/displacement=0.000e+00  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32']
+  momentum                                     max|diff|=0.000e+00  diff/displacement=0.000e+00  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32']
+  nesterov                                     max|diff|=0.000e+00  diff/displacement=0.000e+00  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32']
+  adagrad                                      max|diff|=1.192e-07  diff/displacement=3.674e-07  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32']
+  rmsprop                                      max|diff|=0.000e+00  diff/displacement=0.000e+00  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32']
+  adam                                         max|diff|=1.192e-07  diff/displacement=4.073e-07  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32']
+  adamw                                        max|diff|=6.795e-06  diff/displacement=2.276e-05  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32']
+ dtype=float32 zero_dim_param=True steps=12
+  sgd                                          max|diff|=2.980e-08  diff/displacement=1.195e-08  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32', 'float32']
+  momentum                                     max|diff|=1.192e-07  diff/displacement=7.179e-08  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32', 'float32']
+  nesterov                                     max|diff|=1.192e-07  diff/displacement=7.715e-08  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32', 'float32']
+  adagrad                                      max|diff|=0.000e+00  diff/displacement=0.000e+00  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32', 'float32']
+  rmsprop                                      max|diff|=2.980e-08  diff/displacement=5.848e-08  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32', 'float32']
+  adam                                         max|diff|=1.192e-07  diff/displacement=9.936e-06  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32', 'float32']
+  adamw                                        max|diff|=4.768e-07  diff/displacement=3.890e-05  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32', 'float32']
+ dtype=float32 zero_dim_param=True steps=300
+  sgd                                          max|diff|=0.000e+00  diff/displacement=0.000e+00  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32', 'float32']
+  momentum                                     max|diff|=0.000e+00  diff/displacement=0.000e+00  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32', 'float32']
+  nesterov                                     max|diff|=0.000e+00  diff/displacement=0.000e+00  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32', 'float32']
+  adagrad                                      max|diff|=1.192e-07  diff/displacement=3.674e-07  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32', 'float32']
+  rmsprop                                      max|diff|=0.000e+00  diff/displacement=0.000e+00  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32', 'float32']
+  adam                                         max|diff|=1.192e-07  diff/displacement=4.073e-07  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32', 'float32']
+  adamw                                        max|diff|=6.795e-06  diff/displacement=2.276e-05  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32', 'float32']
+ dtype=float64 zero_dim_param=False steps=12
+  sgd                                          max|diff|=5.551e-17  diff/displacement=2.225e-17  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float64', 'float64']
+  momentum                                     max|diff|=2.220e-16  diff/displacement=1.371e-16  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float64', 'float64']
+  nesterov                                     max|diff|=1.110e-16  diff/displacement=7.185e-17  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float64', 'float64']
+  adagrad                                      max|diff|=0.000e+00  diff/displacement=0.000e+00  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float64', 'float64']
+  rmsprop                                      max|diff|=5.551e-17  diff/displacement=1.089e-16  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float64', 'float64']
+  adam                                         max|diff|=1.121e-08  diff/displacement=9.341e-07  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float64', 'float64']
+  adamw                                        max|diff|=1.121e-08  diff/displacement=9.272e-07  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float64', 'float64']
+ dtype=float64 zero_dim_param=False steps=300
+  sgd                                          max|diff|=0.000e+00  diff/displacement=0.000e+00  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float64', 'float64']
+  momentum                                     max|diff|=0.000e+00  diff/displacement=0.000e+00  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float64', 'float64']
+  nesterov                                     max|diff|=0.000e+00  diff/displacement=0.000e+00  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float64', 'float64']
+  adagrad                                      max|diff|=2.220e-16  diff/displacement=6.843e-16  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float64', 'float64']
+  rmsprop                                      max|diff|=5.551e-17  diff/displacement=2.143e-17  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float64', 'float64']
+  adam                                         max|diff|=1.485e-08  diff/displacement=5.078e-08  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float64', 'float64']
+  adamw                                        max|diff|=1.481e-08  diff/displacement=5.036e-08  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float64', 'float64']
+ dtype=float64 zero_dim_param=True steps=12
+  sgd                                          max|diff|=5.551e-17  diff/displacement=2.225e-17  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float64', 'float64', 'float64']
+  momentum                                     max|diff|=2.220e-16  diff/displacement=1.371e-16  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float64', 'float64', 'float64']
+  nesterov                                     max|diff|=1.110e-16  diff/displacement=7.450e-17  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float64', 'float64', 'float64']
+  adagrad                                      max|diff|=0.000e+00  diff/displacement=0.000e+00  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float64', 'float64', 'float64']
+  rmsprop                                      max|diff|=8.327e-17  diff/displacement=1.658e-16  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float64', 'float64', 'float64']
+  adam                                         max|diff|=1.121e-08  diff/displacement=9.341e-07  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float64', 'float64', 'float64']
+  adamw                                        max|diff|=1.121e-08  diff/displacement=9.284e-07  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float64', 'float64', 'float64']
+ dtype=float64 zero_dim_param=True steps=300
+  sgd                                          max|diff|=0.000e+00  diff/displacement=0.000e+00  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float64', 'float64', 'float64']
+  momentum                                     max|diff|=0.000e+00  diff/displacement=0.000e+00  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float64', 'float64', 'float64']
+  nesterov                                     max|diff|=0.000e+00  diff/displacement=0.000e+00  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float64', 'float64', 'float64']
+  adagrad                                      max|diff|=2.220e-16  diff/displacement=6.843e-16  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float64', 'float64', 'float64']
+  rmsprop                                      max|diff|=5.551e-17  diff/displacement=2.143e-17  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float64', 'float64', 'float64']
+  adam                                         max|diff|=1.485e-08  diff/displacement=5.078e-08  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float64', 'float64', 'float64']
+  adamw                                        max|diff|=1.481e-08  diff/displacement=5.039e-08  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float64', 'float64', 'float64']
+
+=== C. gradients that are exactly zero on some coordinates (masked quadratic), 50 steps ===
+  sgd                                          max|diff|=0.000e+00  diff/displacement=0.000e+00  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32']
+  momentum                                     max|diff|=2.980e-08  diff/displacement=1.695e-08  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32']
+  nesterov                                     max|diff|=2.980e-08  diff/displacement=1.643e-08  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32']
+  adagrad                                      max|diff|=0.000e+00  diff/displacement=0.000e+00  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32']
+  rmsprop                                      max|diff|=3.353e-08  diff/displacement=3.046e-08  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32']
+  adam                                         max|diff|=1.192e-07  diff/displacement=2.392e-06  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32']
+  adamw                                        max|diff|=2.384e-06  diff/displacement=4.719e-05  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32']
+  sign_sgd vs sign_sgd                         max|diff|=0.000e+00  diff/displacement=0.000e+00  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32']
+  adabelief vs adabelief (paper, eps inside s_t) max|diff|=5.627e-05  diff/displacement=4.777e-04  allclose(rtol=1e-4,atol=1e-6)=False  dtypes=['float32', 'float32']
+  adabelief vs adabelief (no eps inside s_t)   max|diff|=2.980e-08  diff/displacement=2.554e-07  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32']
+  lion vs lion                                 max|diff|=0.000e+00  diff/displacement=0.000e+00  allclose(rtol=1e-4,atol=1e-6)=True  dtypes=['float32', 'float32']
+
+=== D. a parameter whose gradient is None after it had a gradient (torch skips it; the rule sees 0) ===
+  sgd        unused parameter: max|torch - rule|=5.960e-08   displacement torch=9.559e-01 rule=9.559e-01
+  momentum   unused parameter: max|torch - rule|=5.861e-01   displacement torch=2.643e-01 rule=8.504e-01
+  nesterov   unused parameter: max|torch - rule|=5.076e-01   displacement torch=3.660e-01 rule=8.736e-01
+  adagrad    unused parameter: max|torch - rule|=0.000e+00   displacement torch=2.278e-02 rule=2.278e-02
+  rmsprop    unused parameter: max|torch - rule|=2.980e-08   displacement torch=2.217e-01 rule=2.217e-01
+  adam       unused parameter: max|torch - rule|=3.860e-03   displacement torch=3.000e-03 rule=6.860e-03
+  adamw      unused parameter: max|torch - rule|=3.918e-03   displacement torch=3.025e-03 rule=6.943e-03
+
+=== E. float32 precision of the bias correction 1 - exp(step*ln(decay)) used by the Adam seeds ===
+  decay=0.9: worst relative error of (1 - decay**step) over steps 1..1000 = 2.384e-07 at step 1
+  decay=0.999: worst relative error of (1 - decay**step) over steps 1..1000 = 1.287e-05 at step 1

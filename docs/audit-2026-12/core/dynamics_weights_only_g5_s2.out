@@ -1,0 +1,31 @@
+variant=weights_only generations=5 random_seed=2 (95s)
+generation: valid/population | valid genomes with the live structure of a seed | of those, counted as 'structurally new' by structure_signature | top 30% by fitness with a seed's live structure | best area
+   0: 57/60  seed-structure 57  mislabelled-new  0  top30% seed-structure 18/18  best meta-train area -0.2866
+   1: 56/60  seed-structure 56  mislabelled-new  0  top30% seed-structure 18/18  best meta-train area -0.2982
+   2: 59/60  seed-structure 59  mislabelled-new  0  top30% seed-structure 18/18  best meta-train area -0.2983
+   3: 57/60  seed-structure 57  mislabelled-new  0  top30% seed-structure 18/18  best meta-train area -0.3039
+   4: 59/60  seed-structure 59  mislabelled-new  0  top30% seed-structure 18/18  best meta-train area -0.3074
+
+ancestor seed of the genomes, per generation (whole population | top 30% by fitness):
+   0: {'sgd/none': 6, 'sign_sgd': 6, 'momentum': 6, 'nesterov': 6, 'adagrad': 6, 'rmsprop': 6, 'adam': 6, 'adamw': 6, 'adabelief': 6, 'lion': 6} | {'rmsprop': 6, 'adabelief': 3, 'nesterov': 3, 'adam': 2, 'lion': 2, 'adagrad': 1, 'momentum': 1}
+   1: {'rmsprop': 27, 'adabelief': 15, 'adam': 11, 'lion': 3, 'adagrad': 2, 'momentum': 2} | {'rmsprop': 11, 'adabelief': 4, 'adam': 2, 'adagrad': 1}
+   2: {'rmsprop': 31, 'adabelief': 23, 'adam': 6} | {'adabelief': 12, 'rmsprop': 4, 'adam': 2}
+   3: {'adabelief': 36, 'adam': 17, 'rmsprop': 7} | {'adabelief': 12, 'adam': 6}
+   4: {'adabelief': 35, 'adam': 23, 'rmsprop': 2} | {'adabelief': 12, 'adam': 6}
+
+returned rule:
+  n42 = 0.9*state_0 + 0.1*gradient
+  n44 = 0.9982*state_1 + 0.0007708*square(0.8376*gradient + -1*n42)
+  parameter_update = -0.02843*((n42 * reciprocal(1 + -0.8729*exp(-0.1054*step))) * reciprocal(1e-08 + sqrt((n44 * 0.9243*reciprocal(1 + -1*exp(-0.0009731*step))))))
+  next_state_0 = 0.8267*n42
+  next_state_1 = 0.8727*n44
+  structure_signature says structurally new: False
+  live structure equals the seed: adabelief
+  rule_complexity 33; complexity of the live part 33
+  meta-train area log ratio -0.3074 (best tuned seed -0.2791)
+
+held-out, 30 steps, 40 problems: geometric-mean training area ratio / validation ratio
+  returned   area=0.6326 validation=0.7748
+  adabelief  area=0.6511 validation=0.7531   returned faster on 40/40 (p=1.82e-12)
+  adam       area=0.6572 validation=0.7405   returned faster on 40/40 (p=1.82e-12)
+  sgd        area=0.6890 validation=0.6975   returned faster on 37/40 (p=9.05e-09)

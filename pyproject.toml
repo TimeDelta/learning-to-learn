@@ -3,14 +3,28 @@ line-length = 120
 
 # the Python version the tests run on (see constraints-py312-cpu.txt and .github/workflows/ci.yml)
 target-version = ["py312"]
+# the scripts of the audit of December 2026 are kept byte for byte as they ran (docs/audit-2026-12/MANIFEST.md)
+extend-exclude = "^/docs/audit-2026-12/"
+# also when the command line names their files, as pre-commit does
+force-exclude = "^/docs/audit-2026-12/"
 
 [tool.isort]
 profile = "black"
 # black wraps at 120; without this the black profile of isort wraps imports at 88
 line_length = 120
+extend_skip_glob = ["docs/audit-2026-12/*"]
+# also when the command line names their files, as pre-commit does
+filter_files = true
+
+[tool.ruff]
+extend-exclude = ["docs/audit-2026-12"]
+# also when the command line names their files, as pre-commit does
+force-exclude = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# the defaults of pytest and the audit scripts, which `pytest .` would otherwise import
+norecursedirs = ["*.egg", ".*", "_darcs", "build", "CVS", "dist", "node_modules", "venv", "{arch}", "docs/audit-2026-12"]
 # a test parametrized over an empty list is an error, not a silent skip
 empty_parameter_set_mark = "fail_at_collect"
 filterwarnings = [
@@ -20,7 +34,7 @@ filterwarnings = [
 
 [tool.coverage.run]
 source = ["."]
-omit = ["tests/*"]
+omit = ["tests/*", "docs/audit-2026-12/*"]
 
 [tool.coverage.report]
 # scripts/ and computation_graphs/ have no __init__.py and would otherwise be left out of the report

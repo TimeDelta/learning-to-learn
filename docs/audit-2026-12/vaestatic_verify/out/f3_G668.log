@@ -1,0 +1,15 @@
+epoch  401 steps  1203 | stop 0.001 type 0.001 edge 0.002 | name tok  115 ce 0.000 | value tok   70 mse 0.000 | skips   0 | dims 16 | adj 0.680 attr 0.616 kl*b 1.7248 fit*w -0.560 | 0s
+epoch  420 steps  1260 | stop 0.001 type 0.001 edge 0.001 | name tok  115 ce 0.000 | value tok   70 mse 0.000 | skips   0 | dims 16 | adj 0.679 attr 0.622 kl*b 1.7229 fit*w -0.619 | 7s
+epoch  440 steps  1320 | stop 0.001 type 0.001 edge 0.001 | name tok  115 ce 0.000 | value tok   70 mse 0.000 | skips   0 | dims 16 | adj 0.679 attr 0.616 kl*b 1.7211 fit*w -0.643 | 13s
+epoch  460 steps  1380 | stop 0.000 type 0.001 edge 0.001 | name tok  115 ce 0.000 | value tok   70 mse 0.000 | skips   0 | dims 16 | adj 0.679 attr 0.617 kl*b 1.7195 fit*w -0.741 | 20s
+epoch  480 steps  1440 | stop 0.000 type 0.001 edge 0.001 | name tok  115 ce 0.000 | value tok   70 mse 0.003 | skips   0 | dims 16 | adj 0.679 attr 0.623 kl*b 1.7179 fit*w -0.793 | 27s
+epoch  500 steps  1500 | stop 0.054 type 0.005 edge 0.052 | name tok  115 ce 0.000 | value tok   70 mse 0.013 | skips   0 | dims 16 | adj 0.771 attr 0.637 kl*b 1.7167 fit*w -0.831 | 33s
+epoch  520 steps  1560 | stop 0.040 type 0.115 edge 0.124 | name tok  110 ce 0.000 | value tok   66 mse 0.171 | skips   1 | dims 16 | adj 0.839 attr 0.959 kl*b 1.7159 fit*w -0.898 | 39s
+epoch  540 steps  1620 | stop 0.004 type 0.043 edge 0.023 | name tok  110 ce 0.000 | value tok   66 mse 0.018 | skips   1 | dims 16 | adj 0.702 attr 0.688 kl*b 1.7147 fit*w -0.964 | 46s
+epoch  560 steps  1680 | stop 0.004 type 0.021 edge 0.008 | name tok  115 ce 0.000 | value tok   70 mse 0.003 | skips   0 | dims 16 | adj 0.688 attr 0.638 kl*b 1.7133 fit*w -1.038 | 51s
+epoch  580 steps  1740 | stop 0.002 type 0.009 edge 0.012 | name tok  115 ce 0.000 | value tok   70 mse 0.001 | skips   0 | dims 16 | adj 0.690 attr 0.624 kl*b 1.7121 fit*w -1.111 | 56s
+epoch  600 steps  1800 | stop 0.002 type 0.004 edge 0.004 | name tok  115 ce 0.000 | value tok   70 mse 0.000 | skips   0 | dims 16 | adj 0.682 attr 0.619 kl*b 1.7109 fit*w -1.185 | 61s
+epoch  620 steps  1860 | stop 0.001 type 0.003 edge 0.002 | name tok  115 ce 0.000 | value tok   70 mse 0.000 | skips   0 | dims 16 | adj 0.681 attr 0.618 kl*b 1.7099 fit*w -1.254 | 68s
+epoch  640 steps  1920 | stop 0.001 type 0.002 edge 0.002 | name tok  115 ce 0.000 | value tok   70 mse 0.000 | skips   0 | dims 16 | adj 0.680 attr 0.617 kl*b 1.7090 fit*w -1.126 | 75s
+epoch  660 steps  1980 | stop 0.001 type 0.002 edge 0.001 | name tok  115 ce 0.000 | value tok   70 mse 0.000 | skips   0 | dims 16 | adj 0.680 attr 0.617 kl*b 1.7082 fit*w -1.365 | 82s
+saved /tmp/claude-0/s/053510900313/scratchpad/audit/vaestatic_verify/out/f3_G668.pt | 668 epochs = 2004 optimizer steps in total; this process 84 s | snapshot calls intercepted 0

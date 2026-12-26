@@ -1,0 +1,16 @@
+min(IS, KRR)  [the auditor's definition]   floor/initial: geometric mean 0.617 median 0.803 min 0.124 max 1.004 | above 0.8: 10, above 0.9: 6, above 0.95: 5 of 20
+min(IS, HGB, KRR)                          floor/initial: geometric mean 0.617 median 0.803 min 0.124 max 1.004 | above 0.8: 10, above 0.9: 6, above 0.95: 5 of 20
+IS only                                    floor/initial: geometric mean 0.618 median 0.803 min 0.124 max 1.004 | above 0.8: 10, above 0.9: 6, above 0.95: 5 of 20
+KRR only                                   floor/initial: geometric mean 0.682 median 0.839 min 0.152 max 1.024 | above 0.8: 11, above 0.9: 8, above 0.95: 7 of 20
+HGB only                                   floor/initial: geometric mean 0.640 median 0.819 min 0.140 max 1.020 | above 0.8: 10, above 0.9: 7, above 0.95: 5 of 20
+constant predictor (training mean)         floor/initial: geometric mean 0.930 median 0.954 min 0.742 max 1.035 | above 0.8: 18, above 0.9: 16, above 0.95: 11 of 20
+latent <= 3: [0.21, 0.48, 0.85, 0.12, 0.13] | latent >= 5: [0.78, 0.65, 0.81, 0.95, 0.76, 0.8, 0.97, 1.0, 0.95, 0.9, 0.69, 0.99, 0.97, 0.45, 0.83] | latent == 4: []
+latent >= 5: 15 problems, of which 12 have floor/initial >= 0.71
+KRR below IS on 3 of 20 validation splits ; HGB lowest on 2 ; IS effective sample size < 50: problems [] ; < 300: [0]
+is  |loss on the validation split / loss on fresh samples - 1|: median 0.050, mean 0.055, max 0.166
+hgb |loss on the validation split / loss on fresh samples - 1|: median 0.044, mean 0.051, max 0.142
+krr |loss on the validation split / loss on fresh samples - 1|: median 0.046, mean 0.049, max 0.126
+reference predictor (the lower of IS and KRR on the split): median 0.051, max 0.166 ; as log units: median 0.052 max 0.181
+n_val: min 83 median 202 max 498 ; n_train: min 82 median 367 max 697
+noise variance (pi/10)^2 = 0.0987 ; var(y) mean 0.772 ; floor on fresh samples (IS) / var(y): geometric mean 0.673
+initial loss / var(y) on fresh samples: geometric mean 1.078 ; constant predictor / initial: geometric mean 0.930 ; floor / constant predictor: geometric mean 0.664, median 0.903

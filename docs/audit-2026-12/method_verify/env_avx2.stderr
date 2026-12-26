@@ -1,0 +1,12 @@
+/home/user/learning-to-learn/tasks.py:104: UserWarning: Cosine similarity of task data partitions' outputs low (cos=0.797)
+  warn(f"Cosine similarity of task data partitions' outputs low (cos={cos_sim:.3f})")
+06:06:55 tuned 10 seeds in 23.6s
+06:06:57 generation 0: valid 12/12, structurally new 0, best training_area log ratio -0.1808 (complexity 14)
+06:06:59 generation 1: valid 10/12, structurally new 7, best training_area log ratio -0.1818 (complexity 14)
+06:07:01 generation 2: valid 8/12, structurally new 7, best training_area log ratio -0.1818 (complexity 14)
+06:07:03 generation 3: valid 7/12, structurally new 7, best training_area log ratio -0.1818 (complexity 14)
+06:07:05 generation 4: valid 8/12, structurally new 8, best training_area log ratio -0.1832 (complexity 14)
+06:07:06 generation 5: valid 9/12, structurally new 9, best training_area log ratio -0.1859 (complexity 14)
+06:07:07 generation 6: valid 4/12, structurally new 4, best training_area log ratio -0.1859 (complexity 14)
+06:07:09 generation 7: valid 7/12, structurally new 7, best training_area log ratio -0.1859 (complexity 14)
+06:07:09 evolved 8 generations in 14.3s

@@ -1,0 +1,12 @@
+23:37:32 tuned 10 seed rules (105 rules run) in 1.0s
+23:37:33 random search: 120 rules run in 1.1s
+23:37:33 generation 0: 60 new rules (60 of 120), valid 52/60, structurally new 4, species [60], best final_validation -0.7440
+23:37:33 generation 1: 38 new rules (98 of 120), valid 51/60, structurally new 8, species [60], best final_validation -0.7440
+23:37:34 generation 2: 22 new rules (120 of 120), valid 39/57, structurally new 3, species [60], best final_validation -0.7458
+23:37:34 structure_and_constants: 120 rules run in 3 generations in 1.0s
+23:37:34 generation 0: 60 new rules (60 of 120), valid 51/60, structurally new 0, species [60], best final_validation -0.7440
+23:37:34 generation 1: 22 new rules (82 of 120), valid 59/60, structurally new 0, species [60], best final_validation -0.7440
+23:37:35 generation 2: 16 new rules (98 of 120), valid 56/60, structurally new 0, species [60], best final_validation -0.8097
+23:37:35 generation 3: 11 new rules (109 of 120), valid 58/60, structurally new 0, species [60], best final_validation -0.8097
+23:37:35 generation 4: 11 new rules (120 of 120), valid 57/60, structurally new 0, species [60], best final_validation -0.8097
+23:37:35 constants_only: 120 rules run in 5 generations in 1.0s

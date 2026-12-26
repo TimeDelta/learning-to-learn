@@ -1,0 +1,12 @@
+graph LR
+  %% genome=16 | gen=2 | rank=2 | fitness=5.5384 | species=4 | task=RegressionTask
+  node_0["0: tensor<br/>is_input_pin=0<br/>is_output_pin=1<br/>pin_role=output<br/>pin_slot_index=0"]
+  node_1["1: prim::SetAttr<br/>is_input_pin=0<br/>is_output_pin=0<br/>pin_role=hidden"]
+  node_2["2: aten::len<br/>is_input_pin=0<br/>is_output_pin=0<br/>pin_role=hidden"]
+  node_3["3: tensor<br/>is_input_pin=0<br/>is_output_pin=0<br/>pin_role=hidden"]
+  node_4["4: prim::SetAttr<br/>is_input_pin=0<br/>is_output_pin=0<br/>pin_role=hidden"]
+  node_1 --> node_0
+  node_1 --> node_3
+  node_2 --> node_1
+  node_3 --> node_4
+  node_4 --> node_0

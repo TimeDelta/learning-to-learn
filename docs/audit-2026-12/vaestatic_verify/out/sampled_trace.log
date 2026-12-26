@@ -1,0 +1,16 @@
+momentum   target nodes 17 | sampled node counts min  10 median  21 max  56 | exact count  0 types  0 edges  0 whole graph  0 | readable 20 same structure  0 (repairs in those: []) | comparisons over 8 s: 0 []
+adamw      target nodes 45 | sampled node counts min  16 median  21 max  73 | exact count  0 types  0 edges  0 whole graph  0 | readable 20 same structure  0 (repairs in those: []) | comparisons over 8 s: 0 []
+lion       target nodes 20 | sampled node counts min  12 median  27 max  72 | exact count  0 types  0 edges  0 whole graph  0 | readable 20 same structure  0 (repairs in those: []) | comparisons over 8 s: 0 []
+Timeout (0:00:45)!
+Thread 0x00007fd7b6a2c080 (most recent call first):
+  File "/home/user/.venvs/ltl/lib/python3.12/site-packages/torch/nn/modules/rnn.py", line 1441 in forward
+  File "/home/user/.venvs/ltl/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1798 in _call_impl
+  File "/home/user/.venvs/ltl/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1787 in _wrapped_call_impl
+  File "/home/user/learning-to-learn/search_space_compression.py", line 2060 in forward
+  File "/home/user/.venvs/ltl/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1798 in _call_impl
+  File "/home/user/.venvs/ltl/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1787 in _wrapped_call_impl
+  File "/home/user/learning-to-learn/search_space_compression.py", line 2379 in decode
+  File "/tmp/claude-0/s/053510900313/scratchpad/audit/vaestatic_verify/vcommon.py", line 168 in decode_row
+  File "/home/user/.venvs/ltl/lib/python3.12/site-packages/torch/utils/_contextlib.py", line 158 in no_grad
+  File "<string>", line 42 in <module>
+  File "<string>", line 5 in <module>

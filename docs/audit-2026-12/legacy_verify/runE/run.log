@@ -1,0 +1,146 @@
+/home/user/.venvs/ltl/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+05:57:01 scored 40 distinct rules in 1 s (22 valid)
+05:57:29 trained the VAE for 2 epochs in 27 s; last loss terms [0.13041508197784424, 7.273800373077393, 0.008653086610138416, 38.25630187988281, 0.0]
+05:57:29 prediction: {'test_rules': 8, 'latent_fitness_head_spearman_test': -0.4311454542887732, 'latent_fitness_head_spearman_train': -0.07062926135699402, 'ridge_on_six_graph_features_spearman_test': -0.19162020190612142}
+05:57:29 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:29 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:29 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:29 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:29 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:30 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:30 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:30 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:30 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:30 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:30 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:30 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:30 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:30 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:30 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:30 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:30 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:30 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:30 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:30 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:30 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:30 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:30 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:30 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:30 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:30 reconstruction: {'train': {'rules': 32, 'readable_as_update_rule': 0, 'same_structure_ignoring_constants': 0, 'mean_repairs_per_readable_graph': None}, 'test': {'rules': 8, 'readable_as_update_rule': 0, 'same_structure_ignoring_constants': 0, 'mean_repairs_per_readable_graph': None}}
+05:57:30 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:30 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:30 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:30 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:30 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:30 decoded_from_perturbed_parent_latents: {'proposed': 8, 'readable_as_update_rule': 0, 'valid_optimizers': 0, 'distinct_new_valid_structures': 0, 'better_than_best_training_rule': 0, 'best_training_area_log_ratio': None, 'median_training_area_log_ratio': None}
+05:57:30 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:30 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:30 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:30 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:30 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:31 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:31 decoded_after_descent_on_predicted_area: {'proposed': 8, 'readable_as_update_rule': 0, 'valid_optimizers': 0, 'distinct_new_valid_structures': 0, 'better_than_best_training_rule': 0, 'best_training_area_log_ratio': None, 'median_training_area_log_ratio': None}
+05:57:31 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:31 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:31 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:31 Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+05:57:31 decoded_from_latent_prior_samples: {'proposed': 8, 'readable_as_update_rule': 0, 'valid_optimizers': 0, 'distinct_new_valid_structures': 0, 'better_than_best_training_rule': 0, 'best_training_area_log_ratio': None, 'median_training_area_log_ratio': None}
+05:57:31 one_mutation_children_of_the_same_parents: {'proposed': 8, 'readable_as_update_rule': 8, 'valid_optimizers': 5, 'distinct_new_valid_structures': 2, 'better_than_best_training_rule': 2, 'best_training_area_log_ratio': -0.06316866870336295, 'median_training_area_log_ratio': -0.06022082044558401}
+{
+  "arguments": {
+    "config_file": "neat-config-update-rules",
+    "rules": 40,
+    "max_mutations": 4,
+    "steps": 5,
+    "meta_train_tasks": 2,
+    "epochs": 2,
+    "batch_size": 16,
+    "latent_dimension": 16,
+    "kl_weight": 0.01,
+    "learning_rate": 0.001,
+    "proposals": 8,
+    "parents": 4,
+    "random_seed": 0,
+    "output_dir": "artifacts/latent_guidance"
+  },
+  "rules": {
+    "total": 40,
+    "valid": 22,
+    "train": 32,
+    "test": 8
+  },
+  "seconds": {
+    "scoring_all_rules": 0.990455369999836,
+    "training_the_vae": 26.946507315000417
+  },
+  "active_latent_dimensions": 16,
+  "final_loss_terms": [
+    0.13041508197784424,
+    7.273800373077393,
+    0.008653086610138416,
+    38.25630187988281,
+    0.0
+  ],
+  "prediction": {
+    "test_rules": 8,
+    "latent_fitness_head_spearman_test": -0.4311454542887732,
+    "latent_fitness_head_spearman_train": -0.07062926135699402,
+    "ridge_on_six_graph_features_spearman_test": -0.19162020190612142
+  },
+  "reconstruction": {
+    "train": {
+      "rules": 32,
+      "readable_as_update_rule": 0,
+      "same_structure_ignoring_constants": 0,
+      "mean_repairs_per_readable_graph": null
+    },
+    "test": {
+      "rules": 8,
+      "readable_as_update_rule": 0,
+      "same_structure_ignoring_constants": 0,
+      "mean_repairs_per_readable_graph": null
+    }
+  },
+  "proposal": {
+    "best_training_rule_area_log_ratio": -0.062417529866576574,
+    "decoded_from_perturbed_parent_latents": {
+      "proposed": 8,
+      "readable_as_update_rule": 0,
+      "valid_optimizers": 0,
+      "distinct_new_valid_structures": 0,
+      "better_than_best_training_rule": 0,
+      "best_training_area_log_ratio": null,
+      "median_training_area_log_ratio": null
+    },
+    "decoded_after_descent_on_predicted_area": {
+      "proposed": 8,
+      "readable_as_update_rule": 0,
+      "valid_optimizers": 0,
+      "distinct_new_valid_structures": 0,
+      "better_than_best_training_rule": 0,
+      "best_training_area_log_ratio": null,
+      "median_training_area_log_ratio": null
+    },
+    "decoded_from_latent_prior_samples": {
+      "proposed": 8,
+      "readable_as_update_rule": 0,
+      "valid_optimizers": 0,
+      "distinct_new_valid_structures": 0,
+      "better_than_best_training_rule": 0,
+      "best_training_area_log_ratio": null,
+      "median_training_area_log_ratio": null
+    },
+    "one_mutation_children_of_the_same_parents": {
+      "proposed": 8,
+      "readable_as_update_rule": 8,
+      "valid_optimizers": 5,
+      "distinct_new_valid_structures": 2,
+      "better_than_best_training_rule": 2,
+      "best_training_area_log_ratio": -0.06316866870336295,
+      "median_training_area_log_ratio": -0.06022082044558401
+    }
+  }
+}
+exit=0 wall=42.551830361

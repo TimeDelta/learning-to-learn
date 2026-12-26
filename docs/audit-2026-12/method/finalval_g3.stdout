@@ -1,0 +1,29 @@
+
+Evolved rule (structurally new: False):
+parameter_update = -0.3907*gradient
+
+held_out_30_steps: geometric means of (mean training loss / initial training loss) and of (final validation loss / initial validation loss)
+  sgd        area=0.6762 validation=0.7199 complexity= 1  evolved faster on 2/6 (p=0.312), lower validation on 4/6 (p=0.438)
+  rmsprop    area=0.6912 validation=0.7162 complexity=14  evolved faster on 3/6 (p=0.844), lower validation on 3/6 (p=1)
+  adagrad    area=0.6919 validation=0.7165 complexity=14  evolved faster on 3/6 (p=0.844), lower validation on 3/6 (p=1)
+  momentum   area=0.6976 validation=0.7190 complexity= 5  evolved faster on 5/6 (p=0.438), lower validation on 4/6 (p=0.844)
+  evolved    area=0.7003 validation=0.7186 complexity= 1
+  nesterov   area=0.7101 validation=0.7274 complexity= 8  evolved faster on 5/6 (p=0.312), lower validation on 3/6 (p=0.562)
+  sign_sgd   area=0.7243 validation=0.7200 complexity= 3  evolved faster on 4/6 (p=0.438), lower validation on 2/6 (p=0.844)
+  lion       area=0.7330 validation=0.7267 complexity= 8  evolved faster on 4/6 (p=0.438), lower validation on 4/6 (p=0.312)
+  adam       area=0.7381 validation=0.7221 complexity=32  evolved faster on 5/6 (p=0.312), lower validation on 3/6 (p=1)
+  adamw      area=0.7381 validation=0.7220 complexity=33  evolved faster on 5/6 (p=0.312), lower validation on 3/6 (p=1)
+  adabelief  area=0.7961 validation=0.7418 complexity=33  evolved faster on 6/6 (p=0.0312), lower validation on 3/6 (p=0.688)
+
+held_out_150_steps: geometric means of (mean training loss / initial training loss) and of (final validation loss / initial validation loss)
+  momentum   area=0.4744 validation=0.8971 complexity= 5  evolved faster on 0/6 (p=0.0312), lower validation on 4/6 (p=0.312)
+  lion       area=0.5633 validation=0.8562 complexity= 8  evolved faster on 1/6 (p=0.156), lower validation on 5/6 (p=0.156)
+  sign_sgd   area=0.5808 validation=0.7604 complexity= 3  evolved faster on 1/6 (p=0.312), lower validation on 3/6 (p=0.562)
+  nesterov   area=0.5944 validation=0.8344 complexity= 8  evolved faster on 5/6 (p=0.438), lower validation on 4/6 (p=0.438)
+  evolved    area=0.5974 validation=0.8013 complexity= 1
+  rmsprop    area=0.5975 validation=0.7547 complexity=14  evolved faster on 2/6 (p=0.562), lower validation on 4/6 (p=1)
+  adam       area=0.6035 validation=0.8267 complexity=32  evolved faster on 3/6 (p=1), lower validation on 5/6 (p=0.219)
+  adamw      area=0.6038 validation=0.8263 complexity=33  evolved faster on 3/6 (p=1), lower validation on 5/6 (p=0.219)
+  sgd        area=0.6043 validation=0.7973 complexity= 1  evolved faster on 4/6 (p=0.312), lower validation on 3/6 (p=0.844)
+  adagrad    area=0.6086 validation=0.7448 complexity=14  evolved faster on 2/6 (p=0.844), lower validation on 4/6 (p=1)
+  adabelief  area=0.6502 validation=0.7936 complexity=33  evolved faster on 5/6 (p=0.0625), lower validation on 3/6 (p=1)

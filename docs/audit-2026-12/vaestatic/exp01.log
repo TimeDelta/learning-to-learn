@@ -1,0 +1,27 @@
+seed graphs: name nodes edges
+  sgd        nodes= 13 edges=  2
+  sign_sgd   nodes= 15 edges=  4
+  momentum   nodes= 17 edges=  8
+  nesterov   nodes= 20 edges= 12
+  adagrad    nodes= 26 edges= 18
+  rmsprop    nodes= 26 edges= 18
+  adam       nodes= 44 edges= 40
+  adamw      nodes= 45 edges= 42
+  adabelief  nodes= 45 edges= 42
+  lion       nodes= 20 edges= 12
+
+(a) eval decode of 3 latent rows returned 1 graph(s)
+
+(b) train decode of a 3-graph batch (node counts [13, 44, 17]) returned 1 graph(s)
+    decoded graph node count: 17 (last graph in batch has 17 )
+    stop tokens      got   77  expected for all graphs   77
+    type tokens      got   74  expected for all graphs   74
+    edge tokens      got 1160  expected for all graphs 1160
+    attr-name tokens got    0  all graphs  224, last graph only   45 (mismatch skips: 17)
+    attr-value tokens got    0 all graphs  150, last graph only   28
+
+(c) 3 epochs on 10 seed graphs in one batch: 2.68 s per epoch
+
+(d) vocabulary size now 10 | embedding weight held by the optimizer: False
+    embedding.grad is None: True
+    vocabulary: ['<UNK>', '<EOS>', '<SOS>', 'weight_log10', 'weight_sign', 'bias_log10', 'bias_sign', 'output_slot', 'response', '__value__input']

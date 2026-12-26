@@ -1,0 +1,14 @@
+  start  1.0,  1 weight mutations (sign flips off): P(w >= 1) = 0.494   P(0.5 < w < 1) = 0.485   P(w <= 0.5) = 0.021
+  start  1.0,  5 weight mutations (sign flips off): P(w >= 1) = 0.252   P(0.5 < w < 1) = 0.661   P(w <= 0.5) = 0.087
+  start  1.0, 20 weight mutations (sign flips off): P(w >= 1) = 0.137   P(0.5 < w < 1) = 0.726   P(w <= 0.5) = 0.137
+  start  2.0,  1 weight mutations (sign flips off): P(w >= 1) = 0.977   P(0.5 < w < 1) = 0.023   P(w <= 0.5) = 0.000
+  start  2.0,  5 weight mutations (sign flips off): P(w >= 1) = 0.731   P(0.5 < w < 1) = 0.255   P(w <= 0.5) = 0.015
+  start  2.0, 20 weight mutations (sign flips off): P(w >= 1) = 0.438   P(0.5 < w < 1) = 0.491   P(w <= 0.5) = 0.070
+  start  0.3,  1 weight mutations (sign flips off): P(w >= 1) = 0.000   P(0.5 < w < 1) = 0.069   P(w <= 0.5) = 0.931
+  start  0.3,  5 weight mutations (sign flips off): P(w >= 1) = 0.005   P(0.5 < w < 1) = 0.274   P(w <= 0.5) = 0.721
+  start  0.3, 20 weight mutations (sign flips off): P(w >= 1) = 0.010   P(0.5 < w < 1) = 0.462   P(w <= 0.5) = 0.528
+  start  0.9,  1 weight mutations (sign flips off): P(w >= 1) = 0.000   P(0.5 < w < 1) = 1.000   P(w <= 0.5) = 0.000
+  start  0.9,  5 weight mutations (sign flips off): P(w >= 1) = 0.000   P(0.5 < w < 1) = 0.978   P(w <= 0.5) = 0.022
+  start  0.9, 20 weight mutations (sign flips off): P(w >= 1) = 0.004   P(0.5 < w < 1) = 0.894   P(w <= 0.5) = 0.103
+  start 0.8: reached w >= 1 within 50 weight mutations in 204/4000 walks (a symmetric log-scale walk would in most)
+  start -0.03 (a tuned learning-rate edge), 20 mutations with sign flips on: P(sign flipped at the end) = 0.283

@@ -1,0 +1,4 @@
+on the ten seeds the attribute-free version gives the same weights as scale_learning_rate: True
+999 mutated children with a finite first update (skipped 1); parameter_update node no longer a plain sum in 109
+  attribute-free version: first update == 0.3 * original in 999/999
+  current scale_learning_rate on the same genomes as neat's reproduce() returns them: update unchanged in 999/999

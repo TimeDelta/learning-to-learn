@@ -1,0 +1,3 @@
+run 2: 60 settings in 93s; valid 45; grid-tuned meta area -0.5478; best -0.6220 at lr=0.01919 b1=0.70 b2=0.9038
+   held-out  30: grid-tuned 0.6040 | control 0.5816 (validation 0.6821) | control faster on 40/40, p = 1.82e-12 | README evolved 0.579 -> evolved ahead of the control by 0.4%
+   held-out 150: grid-tuned 0.3323 | control 0.3264 (validation 1.0810) | control faster on 27/40, p = 0.128 | README evolved 0.253 -> evolved ahead of the control by 22.5%

@@ -1,0 +1,26 @@
+/home/user/learning-to-learn/tasks.py:104: UserWarning: Cosine similarity of task data partitions' outputs low (cos=0.824)
+  warn(f"Cosine similarity of task data partitions' outputs low (cos={cos_sim:.3f})")
+1. every activation and aggregation applied to a (2,3) tensor returns shape (2,3) and acts coordinate-wise:
+   True
+2. seeds and mutated children: does changing one gradient coordinate change the update of the others?
+   400 rules: coordinates 0..2 changed in 0
+3. AMSGrad with the max aggregation (my construction) against torch.optim.Adam(amsgrad=True)
+   60 steps: max|graph - torch amsgrad| = 1.19e-07; plain Adam differs from AMSGrad by 0.00e+00; rule_complexity 36
+4. linear warm-up with a constant node and the min aggregation
+   25 steps: max|graph - reference| = 0.00e+00; formula: parameter_update = -0.1*(gradient * (min(0.1*step, 1)))
+5. reductions registered at run time: norm and mean returning 0-dim tensors
+   LARS, 40 steps: max|graph - reference| = 2.91e-07; rule_complexity 15
+   n3200 = norm(parameter)
+   parameter_update = -1*(0.02*n3200 * reciprocal(0.001*n3200 + norm(gradient)) * (0.001*parameter + gradient))
+6. is Adafactor's factored second moment reachable with 0-dim norm/mean? Two coordinates with the same gradient,
+   parameter and history but different rows must get the same update from any rule built from elementwise nodes
+   and whole-tensor scalars; Adafactor gives them different updates.
+   Adafactor (first step, factored): update[0,0] = 3.1327, update[1,0] = 0.7258
+   600 mutated rules with norm/mean available (522 use one): update[0,0] != update[1,0] in 0
+7. per-tensor norm cannot give clipping by the global norm: the interpreter visits each tensor separately
+   per-tensor clip to 0.5: a -> [-0.30000001192092896, -0.4000000059604645], b -> [-0.30000001192092896, -0.4000000059604645] (b's norm is 0.5, left unscaled)
+   torch.nn.utils.clip_grad_norm_ (global norm 5.025) would scale both by 0.0995: a -> [-0.29851117730140686, -0.3980149030685425], b -> [-0.029851118102669716, -0.03980148956179619]
+8. scale of the loss input across problems
+   initial training loss, meta-train (8): min 0.167, max 1.14, max/min 6.85
+   initial training loss, held-out (40): min 0.252, max 1.1, max/min 4.36
+9. counts: INPUT_NAMES 8 | STATE_SLOT_COUNT 3 | activations ['abs', 'clamp', 'exp', 'identity', 'log', 'reciprocal', 'sign', 'sqrt', 'square', 'tanh'] | aggregations ['max', 'min', 'product', 'sum']

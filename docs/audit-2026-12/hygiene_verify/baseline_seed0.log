@@ -1,0 +1,3 @@
+seed 0, 30 steps: best training area 0.651146 (adabelief); validation ranking: nesterov 0.696898, sgd 0.697471, adagrad 0.701889
+seed 0, 150 steps: best training area 0.325609 (adabelief); validation ranking: sgd 0.720154, sign_sgd 0.761793, adagrad 0.790116
+elapsed 85.9s

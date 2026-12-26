@@ -1,0 +1,24 @@
+run 2: tuning 30.8s total 152.3s
+  sgd       factor 3      meta area -0.4071 meta final -0.3437 valid=True next factor area +6.908 (cap 6.908) | held30 area 0.6298 val 0.62989 capped 0 | held150 area 0.5774 val 0.64114 capped 0
+            grid: -0.012 -0.033 -0.095 -0.208 -0.346 -0.407 +6.908 +6.908 +6.908 +6.908
+  sign_sgd  factor 1      meta area -0.4221 meta final -0.3255 valid=True next factor area -0.328 (cap 6.908) | held30 area 0.6474 val 0.65476 capped 0 | held150 area 0.5688 val 0.69108 capped 0
+            grid: -0.024 -0.069 -0.199 -0.359 -0.422 -0.328 +0.430 +2.115 +4.183 +6.174
+  momentum  factor 30     meta area -0.4307 meta final -0.3007 valid=True next factor area +6.071 (cap 6.908) | held30 area 0.6514 val 0.65990 capped 0 | held150 area 0.9105 val 1.65282 capped 2
+            grid: -0.007 -0.020 -0.060 -0.142 -0.260 -0.330 -0.379 -0.431 +6.071 +6.908
+  nesterov  factor 10     meta area -0.4219 meta final -0.3269 valid=True next factor area +2.362 (cap 6.908) | held30 area 0.6273 val 0.62682 capped 0 | held150 area 0.5346 val 0.71558 capped 0
+            grid: -0.007 -0.021 -0.064 -0.150 -0.274 -0.355 -0.422 +2.362 +6.908 +6.908
+  adagrad   factor 3      meta area -0.4736 meta final -0.2944 valid=True next factor area -0.341 (cap 6.908) | held30 area 0.6117 val 0.63556 capped 0 | held150 area 0.5173 val 0.69478 capped 0
+            grid: -0.010 -0.029 -0.090 -0.230 -0.408 -0.474 -0.341 +0.838 +2.878 +5.026
+  rmsprop   factor 0.3    meta area -0.4744 meta final -0.2920 valid=True next factor area -0.341 (cap 6.908) | held30 area 0.6116 val 0.63661 capped 0 | held150 area 0.5146 val 0.70081 capped 0
+            grid: -0.092 -0.233 -0.409 -0.474 -0.341 +0.840 +2.883 +5.006 +6.908 +6.908
+  adam      factor 30     meta area -0.5297 meta final -0.2040 valid=True next factor area -0.327 (cap 6.908) | held30 area 0.6075 val 0.65651 capped 0 | held150 area 0.3471 val 1.08232 capped 0
+            grid: -0.002 -0.007 -0.024 -0.069 -0.192 -0.334 -0.425 -0.530 -0.327 +1.146
+  adamw     factor 30     meta area -0.5289 meta final -0.2055 valid=True next factor area -0.326 (cap 6.908) | held30 area 0.6076 val 0.65605 capped 0 | held150 area 0.3489 val 1.06854 capped 0
+            grid: -0.002 -0.007 -0.024 -0.069 -0.192 -0.334 -0.425 -0.529 -0.326 +1.140
+  adabelief factor 30     meta area -0.5478 meta final -0.1808 valid=True next factor area -0.262 (cap 6.908) | held30 area 0.6040 val 0.66273 capped 0 | held150 area 0.3323 val 1.09755 capped 0
+            grid: -0.004 -0.012 -0.038 -0.104 -0.246 -0.353 -0.441 -0.548 -0.262 +1.361
+  lion      factor 100    meta area -0.4534 meta final -0.2696 valid=True next factor area -0.415 (cap 6.908) | held30 area 0.6323 val 0.64881 capped 0 | held150 area 0.4528 val 0.96227 capped 0
+            grid: -0.000 -0.001 -0.002 -0.007 -0.024 -0.069 -0.196 -0.343 -0.453 -0.415
+  held-out 30: best area adabelief 0.6040; best validation nesterov 0.62682
+  held-out 150: best area adabelief 0.3323; best validation sgd 0.64114
+  best seed on meta-training by area: adabelief -0.5478

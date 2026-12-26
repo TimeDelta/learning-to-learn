@@ -1,0 +1,3 @@
+1000 children after 1 to 4 mutate() calls (cycles skipped: 0):
+  parameter trajectory changed by disabling every non-live edge: 0
+  children whose rule_complexity counts machinery that cannot reach parameter_update: 272 (27%); mean excess 3.7, max 15

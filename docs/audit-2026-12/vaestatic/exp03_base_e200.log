@@ -1,0 +1,38 @@
+checkpoint /tmp/claude-0/s/053510900313/scratchpad/audit/vaestatic/base_e200.pt | epochs 200 | args {'out': '/tmp/claude-0/s/053510900313/scratchpad/audit/vaestatic/base_e200.pt', 'epochs': 100, 'batch_size': 16, 'resume': '/tmp/claude-0/s/053510900313/scratchpad/audit/vaestatic/base_e100.pt', 'subset': None, 'seed': 0, 'kl_weight': 0.01, 'lr': 0.001, 'no_noise': False, 'gdn_identity': False, 'no_prune': False, 'oracle_latent': False, 'fitness_weight': 1.5, 'log_every': 10}
+active latent dims: 11 of 16
+log_alpha_g: [-0.25, -0.23, -0.25, -0.09, -0.18, -0.01, 0.11, -0.24, -0.08, -0.25, -0.18, -0.25, -0.02, -0.23, -0.2, -0.02]
+attribute-name embedding: rows=10 held_by_optimizer=False accumulated_grad_norm=None | norm of all other grads=0.000
+latent means: |mu| per active dim mean 3.06 | posterior std per active dim mean 0.319 (min 0.184 max 0.496)
+distance between latent means of two training graphs: min 0.00 median 0.38 | norm of posterior noise: mean 1.12
+
+minimum (forced) node count at inference: 9
+
+== teacher-forced decisions from the latent mean (threshold 0.5 / argmax) ==
+rule       nodes | stop wrong | types wrong | edges: true  missed  spurious | P(sample has exact node count) | P(sample has exact edge set) | E[spurious sampled edges]
+sgd           13 |          1 |     4 of 13 |           2       2         0 |                       2.47e-02 |                    4.96e-04 |    2.4
+sign_sgd      15 |          1 |     3 of 15 |           4       4         0 |                       3.50e-02 |                    5.15e-05 |    3.8
+momentum      17 |          1 |     3 of 17 |           8       8         0 |                       4.30e-02 |                    1.16e-09 |    5.9
+nesterov      20 |          1 |     4 of 20 |          12      12         0 |                       4.69e-02 |                    4.31e-14 |    9.6
+adagrad       26 |          1 |     7 of 26 |          18      18         0 |                       3.26e-02 |                    4.42e-21 |   14.3
+rmsprop       26 |          1 |     7 of 26 |          18      18         0 |                       3.26e-02 |                    4.42e-21 |   14.3
+adam          44 |          1 |    16 of 44 |          40      40         0 |                       8.09e-03 |                    1.92e-57 |   39.5
+adamw         45 |          1 |    16 of 45 |          42      42         0 |                       7.52e-03 |                    2.05e-61 |   42.4
+adabelief     45 |          1 |    16 of 45 |          42      42         0 |                       7.52e-03 |                    3.41e-60 |   42.2
+lion          20 |          1 |     4 of 20 |          12      12         0 |                       4.69e-02 |                    2.61e-15 |    9.7
+graphs with every thresholded decision right: stop 0, types 0, edges 0, all three 0 of 10
+mean edge probability on true edges / on non-edges, per graph: ['0.080/0.032', '0.257/0.038', '0.226/0.046', '0.233/0.054', '0.211/0.047', '0.211/0.047', '0.154/0.044', '0.152/0.045', '0.156/0.045', '0.219/0.055']
+
+== free-running decode from the latent mean ==
+rule       | sampled x20: exact node count, exact types, exact edges, readable, same structure | thresholded: nodes(decoded/target) types_ok edges(missing/extra) readable same_structure distinct_gdn_rows
+sgd        |  0  0  0 20  3 | 220/13 False  2/ 0 False False 69 of 220
+sign_sgd   |  0  0  0 19  0 | 220/15 False  4/ 0 False False 70 of 220
+momentum   |  1  0  0 20  0 | 220/17 False  8/ 0 False False 69 of 220
+nesterov   |  1  0  0 18  0 | 220/20 False 12/ 0 False False 70 of 220
+adagrad    |  0  0  0 20  0 | 220/26 False 18/ 0 False False 69 of 220
+rmsprop    |  0  0  0 20  0 | 220/26 False 18/ 0 False False 69 of 220
+adam       |  0  0  0 20  0 | 220/44 False 40/ 0 False False 69 of 220
+adamw      |  0  0  0 20  0 | 220/45 False 42/ 0 False False 69 of 220
+adabelief  |  0  0  0 20  0 | 220/45 False 42/ 0 False False 70 of 220
+lion       |  0  0  0 20  0 | 220/20 False 12/ 0 False False 69 of 220
+same structure: sampled 3 of 200 decodes; thresholded 0 of 10 graphs; thresholded with exact nodes+types+edges 0 of 10
+distinct thresholded decodes (node types + edges) over the 10 training graphs: 1

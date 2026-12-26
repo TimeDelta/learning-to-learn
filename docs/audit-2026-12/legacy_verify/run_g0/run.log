@@ -1,0 +1,68 @@
+/home/user/.venvs/ltl/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/home/user/.venvs/ltl/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/home/user/.venvs/ltl/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+2026-12-25 05:42:07 [INFO] genome: setting compatibility_disjoint_coefficient to 1.0
+2026-12-25 05:42:07 [INFO] genome: setting compatibility_weight_coefficient to 0.5
+2026-12-25 05:42:07 [INFO] genome: setting attribute_add_prob to 0.03
+2026-12-25 05:42:07 [INFO] genome: setting attribute_delete_prob to 0.03
+2026-12-25 05:42:07 [INFO] genome: setting conn_add_prob to 0.5
+2026-12-25 05:42:07 [INFO] genome: setting conn_delete_prob to 0.05
+2026-12-25 05:42:07 [INFO] genome: setting node_add_prob to 0.2
+2026-12-25 05:42:07 [INFO] genome: setting node_delete_prob to 0.02
+2026-12-25 05:42:07 [INFO] genome: setting single_structural_mutation to False
+2026-12-25 05:42:07 [INFO] genome: setting structural_mutation_surer to default
+2026-12-25 05:42:07 [INFO] genome: setting num_inputs to 3
+2026-12-25 05:42:07 [INFO] genome: setting num_outputs to 1
+2026-12-25 05:42:07 [INFO] genome: setting node_type_default to random
+2026-12-25 05:42:07 [INFO] genome: setting node_type_options to ['aten::add', 'aten::sub', 'aten::mul', 'aten::div', 'aten::pow', 'aten::matmul', 'aten::transpose', 'aten::max', 'aten::min', 'aten::sum', 'aten::len', 'aten::grad', 'prim::Constant', 'prim::ListConstruct', 'prim::DictConstruct', 'prim::Loop', 'prim::GetAttr', 'prim::SetAttr', 'prim::min', 'tensor']
+2026-12-25 05:42:07 [INFO] genome: setting node_type_mutate_rate to 0.01
+2026-12-25 05:42:07 [INFO] genome: setting attribute_add_prob_default to 1.0
+2026-12-25 05:42:07 [INFO] genome: setting attribute_add_prob_init_mean to 0.0
+2026-12-25 05:42:07 [INFO] genome: setting attribute_add_prob_init_stdev to 1.0
+2026-12-25 05:42:07 [INFO] genome: setting attribute_add_prob_init_type to gaussian
+2026-12-25 05:42:07 [INFO] genome: setting attribute_add_prob_replace_rate to 0.03
+2026-12-25 05:42:07 [INFO] genome: setting attribute_add_prob_mutate_rate to 0.03
+2026-12-25 05:42:07 [INFO] genome: setting attribute_add_prob_mutate_power to 0.5
+2026-12-25 05:42:07 [INFO] genome: setting attribute_add_prob_max_value to 1000.0
+2026-12-25 05:42:07 [INFO] genome: setting attribute_add_prob_min_value to -1000.0
+2026-12-25 05:42:07 [INFO] genome: setting attribute_delete_prob_default to 1.0
+2026-12-25 05:42:07 [INFO] genome: setting attribute_delete_prob_init_mean to 0.0
+2026-12-25 05:42:07 [INFO] genome: setting attribute_delete_prob_init_stdev to 1.0
+2026-12-25 05:42:07 [INFO] genome: setting attribute_delete_prob_init_type to gaussian
+2026-12-25 05:42:07 [INFO] genome: setting attribute_delete_prob_replace_rate to 0.03
+2026-12-25 05:42:07 [INFO] genome: setting attribute_delete_prob_mutate_rate to 0.03
+2026-12-25 05:42:07 [INFO] genome: setting attribute_delete_prob_mutate_power to 0.5
+2026-12-25 05:42:07 [INFO] genome: setting attribute_delete_prob_max_value to 1000.0
+2026-12-25 05:42:07 [INFO] genome: setting attribute_delete_prob_min_value to -1000.0
+2026-12-25 05:42:07 [INFO] genome: setting enabled_default to True
+2026-12-25 05:42:07 [INFO] genome: setting enabled_mutate_rate to 0.01
+2026-12-25 05:42:07 [INFO] genome: setting enabled_rate_to_true_add to 0.0
+2026-12-25 05:42:07 [INFO] genome: setting enabled_rate_to_false_add to 0.0
+2026-12-25 05:42:07 [INFO] __main__: Loading NEAT config (neat-config) completed in 0.001s (pop_size=50, overrides=7, test_mode=1, trainer_batch_cap=256)
+2026-12-25 05:42:07 [INFO] tasks:   Calculating Task Features
+2026-12-25 05:42:07 [INFO] tasks:     Training Data Inputs
+2026-12-25 05:42:07 [INFO] tasks:     Training Data Outputs
+2026-12-25 05:42:07 [INFO] tasks:     Validation Data Inputs
+2026-12-25 05:42:07 [INFO] tasks:     Validation Data Outputs
+2026-12-25 05:42:07 [INFO] population: Validator task configured: samples=64 inputs=2 outputs=2
+2026-12-25 05:42:08 [INFO] __main__: Constructing GuidedPopulation completed in 0.126s (initial_pop=50)
+/home/user/.venvs/ltl/lib/python3.12/site-packages/torch/jit/_serialization.py:176: FutureWarning: `torch.jit.load` is deprecated. Please switch to `torch.export`.
+  warnings.warn(
+/home/user/.venvs/ltl/lib/python3.12/site-packages/torch/jit/_serialization.py:89: FutureWarning: `torch.jit.save` is deprecated. Please switch to `torch.export`.
+  warnings.warn(
+2026-12-25 05:42:08 [INFO] __main__: Loading TorchScript seed optimizers completed in 0.387s (assigned=26 unique_seeds=26)
+2026-12-25 05:42:08 [INFO] __main__: Initial speciation pass completed in 0.035s (species=7)
+
+Best individual in generation None meets fitness threshold - complexity: (25, 27)
+2026-12-25 05:42:08 [INFO] __main__: Evolution loop (0 generations) completed in 0.000s (completed_generations=0)
+2026-12-25 05:42:08 [INFO] __main__: Best genome:
+Genome(nodes={-1: <genes.NodeGene object at 0x7fee05830800>, -2: <genes.NodeGene object at 0x7fee0570c560>, -3: <genes.NodeGene object at 0x7fee0570c5f0>, 0: <genes.NodeGene object at 0x7fee0570c680>, 1: <genes.NodeGene object at 0x7fee05830260>, 2: <genes.NodeGene object at 0x7fee0570c740>, 3: <genes.NodeGene object at 0x7fee0570c770>, 4: <genes.NodeGene object at 0x7fee0570c860>, 5: <genes.NodeGene object at 0x7fee0570c8f0>, 6: <genes.NodeGene object at 0x7fee0570ca10>, 7: <genes.NodeGene object at 0x7fee0574d760>, 8: <genes.NodeGene object at 0x7fee0570cad0>, 9: <genes.NodeGene object at 0x7fee0570ca40>, 10: <genes.NodeGene object at 0x7fee0570cb60>, 11: <genes.NodeGene object at 0x7fee0570cbc0>, 12: <genes.NodeGene object at 0x7fee0570cbf0>, 13: <genes.NodeGene object at 0x7fee0570cc80>, 14: <genes.NodeGene object at 0x7fee0570cd40>, 15: <genes.NodeGene object at 0x7fee0570ce30>, 16: <genes.NodeGene object at 0x7fee0574db50>, 17: <genes.NodeGene object at 0x7fee0570cec0>, 18: <genes.NodeGene object at 0x7fee0570cef0>, 19: <genes.NodeGene object at 0x7fee0570cf50>, 20: <genes.NodeGene object at 0x7fee0570cfe0>, 21: <genes.NodeGene object at 0x7fee0570d010>}, connections={(-3, 5): <genes.ConnectionGene object at 0x7fee058307a0>, (5, 6): <genes.ConnectionGene object at 0x7fee05f77d70>, (4, 6): <genes.ConnectionGene object at 0x7fee0597db20>, (-3, 7): <genes.ConnectionGene object at 0x7fee0570d070>, (6, 7): <genes.ConnectionGene object at 0x7fee0570d040>, (-3, 9): <genes.ConnectionGene object at 0x7fee0570cf80>, (9, 10): <genes.ConnectionGene object at 0x7fee0570d0a0>, (3, 10): <genes.ConnectionGene object at 0x7fee0570d0d0>, (-3, 11): <genes.ConnectionGene object at 0x7fee0570d100>, (11, 12): <genes.ConnectionGene object at 0x7fee0570d130>, (8, 12): <genes.ConnectionGene object at 0x7fee0570d160>, (2, 12): <genes.ConnectionGene object at 0x7fee0570d1c0>, (1, 12): <genes.ConnectionGene object at 0x7fee0570d190>, (3, 12): <genes.ConnectionGene object at 0x7fee0570d1f0>, (-3, 13): <genes.ConnectionGene object at 0x7fee0570d220>, (-3, 14): <genes.ConnectionGene object at 0x7fee0570d250>, (13, 15): <genes.ConnectionGene object at 0x7fee0570d280>, (14, 15): <genes.ConnectionGene object at 0x7fee0570d2b0>, (4, 16): <genes.ConnectionGene object at 0x7fee0570d2e0>, (15, 16): <genes.ConnectionGene object at 0x7fee0570d310>, (-3, 17): <genes.ConnectionGene object at 0x7fee0570d340>, (12, 18): <genes.ConnectionGene object at 0x7fee0570d370>, (17, 19): <genes.ConnectionGene object at 0x7fee0570d3a0>, (18, 19): <genes.ConnectionGene object at 0x7fee0570d3d0>, (19, 20): <genes.ConnectionGene object at 0x7fee0570d400>, (20, 21): <genes.ConnectionGene object at 0x7fee0570d430>, (3, 21): <genes.ConnectionGene object at 0x7fee0570d460>})
+/home/user/learning-to-learn/main.py:1209: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+  timestamp = datetime.utcnow().strftime("%Y%m%d-%H%M%S")
+2026-12-25 05:42:08 [INFO] __main__: Final population snapshot saved to /tmp/claude-0/s/053510900313/scratchpad/audit/legacy_verify/run_g0/final_population/population_gen00000_20261225-054208.pt
+2026-12-25 05:42:08 [INFO] __main__: Serializing final population snapshot completed in 0.033s (path=/tmp/claude-0/s/053510900313/scratchpad/audit/legacy_verify/run_g0/final_population/population_gen00000_20261225-054208.pt)
+2026-12-25 05:42:08 [INFO] population: [invalid-offspring] No penalized guided offspring recorded.
+exit=0 wall=4.407871535

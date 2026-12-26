@@ -1,0 +1,2565 @@
+{
+ "label": "three_kl0",
+ "settings": {
+  "names": [
+   "sgd",
+   "sign_sgd",
+   "momentum"
+  ],
+  "epochs": 200,
+  "batch_size": 16,
+  "kl_weight": 0.0,
+  "latent": 16,
+  "fitness_weight": 1.5,
+  "min_active_dims": 5,
+  "recon_scale": 1.0,
+  "learning_rate": 0.001,
+  "seed": 0,
+  "patches": [],
+  "gdn_layers": null
+ },
+ "seconds": 136.5,
+ "steps": 200,
+ "prune_events": [],
+ "history": [
+  {
+   "epoch": 1,
+   "terms": [
+    0.9029,
+    4.1972,
+    0.0,
+    51.8208
+   ],
+   "skips": 17,
+   "active": 16
+  },
+  {
+   "epoch": 2,
+   "terms": [
+    0.7467,
+    7.385,
+    0.0,
+    52.544
+   ],
+   "skips": 12,
+   "active": 16
+  },
+  {
+   "epoch": 5,
+   "terms": [
+    0.6781,
+    8.0392,
+    0.0,
+    51.458
+   ],
+   "skips": 10,
+   "active": 16
+  },
+  {
+   "epoch": 10,
+   "terms": [
+    0.634,
+    7.8058,
+    0.0,
+    50.809
+   ],
+   "skips": 8,
+   "active": 16
+  },
+  {
+   "epoch": 25,
+   "terms": [
+    0.435,
+    4.172,
+    0.0,
+    47.8855
+   ],
+   "skips": 11,
+   "active": 16
+  },
+  {
+   "epoch": 50,
+   "terms": [
+    0.3303,
+    2.7249,
+    0.0,
+    38.7657
+   ],
+   "skips": 2,
+   "active": 16
+  },
+  {
+   "epoch": 100,
+   "terms": [
+    0.3192,
+    2.3267,
+    0.0,
+    0.8143
+   ],
+   "skips": 2,
+   "active": 16
+  },
+  {
+   "epoch": 150,
+   "terms": [
+    0.3145,
+    2.0713,
+    0.0,
+    0.2067
+   ],
+   "skips": 1,
+   "active": 16
+  },
+  {
+   "epoch": 200,
+   "terms": [
+    0.3055,
+    2.012,
+    0.0,
+    0.1702
+   ],
+   "skips": 4,
+   "active": 16
+  }
+ ],
+ "full_history": [
+  {
+   "epoch": 1,
+   "terms": [
+    0.9029,
+    4.1972,
+    0.0,
+    51.8208
+   ],
+   "skips": 17,
+   "active": 16
+  },
+  {
+   "epoch": 2,
+   "terms": [
+    0.7467,
+    7.385,
+    0.0,
+    52.544
+   ],
+   "skips": 12,
+   "active": 16
+  },
+  {
+   "epoch": 3,
+   "terms": [
+    0.7194,
+    8.2204,
+    0.0,
+    51.4272
+   ],
+   "skips": 13,
+   "active": 16
+  },
+  {
+   "epoch": 4,
+   "terms": [
+    0.6806,
+    7.9114,
+    0.0,
+    51.4017
+   ],
+   "skips": 13,
+   "active": 16
+  },
+  {
+   "epoch": 5,
+   "terms": [
+    0.6781,
+    8.0392,
+    0.0,
+    51.458
+   ],
+   "skips": 10,
+   "active": 16
+  },
+  {
+   "epoch": 6,
+   "terms": [
+    0.6724,
+    8.208,
+    0.0,
+    51.4856
+   ],
+   "skips": 10,
+   "active": 16
+  },
+  {
+   "epoch": 7,
+   "terms": [
+    0.6614,
+    7.5422,
+    0.0,
+    51.8779
+   ],
+   "skips": 10,
+   "active": 16
+  },
+  {
+   "epoch": 8,
+   "terms": [
+    0.6562,
+    8.1084,
+    0.0,
+    50.3226
+   ],
+   "skips": 8,
+   "active": 16
+  },
+  {
+   "epoch": 9,
+   "terms": [
+    0.649,
+    7.8868,
+    0.0,
+    50.7787
+   ],
+   "skips": 8,
+   "active": 16
+  },
+  {
+   "epoch": 10,
+   "terms": [
+    0.634,
+    7.8058,
+    0.0,
+    50.809
+   ],
+   "skips": 8,
+   "active": 16
+  },
+  {
+   "epoch": 11,
+   "terms": [
+    0.63,
+    7.6104,
+    0.0,
+    50.0843
+   ],
+   "skips": 8,
+   "active": 16
+  },
+  {
+   "epoch": 12,
+   "terms": [
+    0.6192,
+    7.3784,
+    0.0,
+    50.0236
+   ],
+   "skips": 10,
+   "active": 16
+  },
+  {
+   "epoch": 13,
+   "terms": [
+    0.6071,
+    6.7814,
+    0.0,
+    50.4247
+   ],
+   "skips": 11,
+   "active": 16
+  },
+  {
+   "epoch": 14,
+   "terms": [
+    0.5941,
+    6.5969,
+    0.0,
+    49.8245
+   ],
+   "skips": 11,
+   "active": 16
+  },
+  {
+   "epoch": 15,
+   "terms": [
+    0.577,
+    6.6551,
+    0.0,
+    50.4522
+   ],
+   "skips": 8,
+   "active": 16
+  },
+  {
+   "epoch": 16,
+   "terms": [
+    0.5544,
+    5.8394,
+    0.0,
+    48.8207
+   ],
+   "skips": 11,
+   "active": 16
+  },
+  {
+   "epoch": 17,
+   "terms": [
+    0.5381,
+    5.9102,
+    0.0,
+    50.0242
+   ],
+   "skips": 8,
+   "active": 16
+  },
+  {
+   "epoch": 18,
+   "terms": [
+    0.5204,
+    5.3181,
+    0.0,
+    49.6992
+   ],
+   "skips": 11,
+   "active": 16
+  },
+  {
+   "epoch": 19,
+   "terms": [
+    0.5004,
+    4.8704,
+    0.0,
+    48.776
+   ],
+   "skips": 10,
+   "active": 16
+  },
+  {
+   "epoch": 20,
+   "terms": [
+    0.4595,
+    5.0335,
+    0.0,
+    49.4011
+   ],
+   "skips": 10,
+   "active": 16
+  },
+  {
+   "epoch": 21,
+   "terms": [
+    0.4471,
+    5.093,
+    0.0,
+    49.0236
+   ],
+   "skips": 10,
+   "active": 16
+  },
+  {
+   "epoch": 22,
+   "terms": [
+    0.4405,
+    4.7149,
+    0.0,
+    48.8051
+   ],
+   "skips": 11,
+   "active": 16
+  },
+  {
+   "epoch": 23,
+   "terms": [
+    0.4366,
+    4.4344,
+    0.0,
+    47.8319
+   ],
+   "skips": 11,
+   "active": 16
+  },
+  {
+   "epoch": 24,
+   "terms": [
+    0.4314,
+    4.4533,
+    0.0,
+    47.6892
+   ],
+   "skips": 10,
+   "active": 16
+  },
+  {
+   "epoch": 25,
+   "terms": [
+    0.435,
+    4.172,
+    0.0,
+    47.8855
+   ],
+   "skips": 11,
+   "active": 16
+  },
+  {
+   "epoch": 26,
+   "terms": [
+    0.4137,
+    4.3156,
+    0.0,
+    49.0154
+   ],
+   "skips": 10,
+   "active": 16
+  },
+  {
+   "epoch": 27,
+   "terms": [
+    0.4183,
+    4.0505,
+    0.0,
+    47.7445
+   ],
+   "skips": 11,
+   "active": 16
+  },
+  {
+   "epoch": 28,
+   "terms": [
+    0.4136,
+    4.0759,
+    0.0,
+    47.2359
+   ],
+   "skips": 11,
+   "active": 16
+  },
+  {
+   "epoch": 29,
+   "terms": [
+    0.3959,
+    3.8705,
+    0.0,
+    47.6622
+   ],
+   "skips": 11,
+   "active": 16
+  },
+  {
+   "epoch": 30,
+   "terms": [
+    0.3884,
+    4.1275,
+    0.0,
+    47.2446
+   ],
+   "skips": 10,
+   "active": 16
+  },
+  {
+   "epoch": 31,
+   "terms": [
+    0.3745,
+    3.6842,
+    0.0,
+    46.1403
+   ],
+   "skips": 10,
+   "active": 16
+  },
+  {
+   "epoch": 32,
+   "terms": [
+    0.3832,
+    3.6043,
+    0.0,
+    47.1581
+   ],
+   "skips": 10,
+   "active": 16
+  },
+  {
+   "epoch": 33,
+   "terms": [
+    0.3804,
+    3.785,
+    0.0,
+    46.5923
+   ],
+   "skips": 10,
+   "active": 16
+  },
+  {
+   "epoch": 34,
+   "terms": [
+    0.3699,
+    3.3319,
+    0.0,
+    45.8359
+   ],
+   "skips": 10,
+   "active": 16
+  },
+  {
+   "epoch": 35,
+   "terms": [
+    0.3687,
+    3.3345,
+    0.0,
+    45.7636
+   ],
+   "skips": 9,
+   "active": 16
+  },
+  {
+   "epoch": 36,
+   "terms": [
+    0.3638,
+    3.4345,
+    0.0,
+    45.7706
+   ],
+   "skips": 6,
+   "active": 16
+  },
+  {
+   "epoch": 37,
+   "terms": [
+    0.3614,
+    3.2063,
+    0.0,
+    45.1501
+   ],
+   "skips": 8,
+   "active": 16
+  },
+  {
+   "epoch": 38,
+   "terms": [
+    0.3561,
+    3.4504,
+    0.0,
+    44.3263
+   ],
+   "skips": 10,
+   "active": 16
+  },
+  {
+   "epoch": 39,
+   "terms": [
+    0.3572,
+    3.0412,
+    0.0,
+    44.6704
+   ],
+   "skips": 10,
+   "active": 16
+  },
+  {
+   "epoch": 40,
+   "terms": [
+    0.3543,
+    3.3541,
+    0.0,
+    43.6932
+   ],
+   "skips": 8,
+   "active": 16
+  },
+  {
+   "epoch": 41,
+   "terms": [
+    0.3517,
+    3.1682,
+    0.0,
+    44.7105
+   ],
+   "skips": 8,
+   "active": 16
+  },
+  {
+   "epoch": 42,
+   "terms": [
+    0.3471,
+    3.2329,
+    0.0,
+    42.9512
+   ],
+   "skips": 8,
+   "active": 16
+  },
+  {
+   "epoch": 43,
+   "terms": [
+    0.344,
+    2.9037,
+    0.0,
+    42.7988
+   ],
+   "skips": 6,
+   "active": 16
+  },
+  {
+   "epoch": 44,
+   "terms": [
+    0.3428,
+    2.7279,
+    0.0,
+    42.9784
+   ],
+   "skips": 8,
+   "active": 16
+  },
+  {
+   "epoch": 45,
+   "terms": [
+    0.3385,
+    2.638,
+    0.0,
+    41.7768
+   ],
+   "skips": 7,
+   "active": 16
+  },
+  {
+   "epoch": 46,
+   "terms": [
+    0.3374,
+    2.8336,
+    0.0,
+    40.7752
+   ],
+   "skips": 3,
+   "active": 16
+  },
+  {
+   "epoch": 47,
+   "terms": [
+    0.3357,
+    2.7785,
+    0.0,
+    40.2329
+   ],
+   "skips": 3,
+   "active": 16
+  },
+  {
+   "epoch": 48,
+   "terms": [
+    0.334,
+    2.7052,
+    0.0,
+    40.2884
+   ],
+   "skips": 3,
+   "active": 16
+  },
+  {
+   "epoch": 49,
+   "terms": [
+    0.3315,
+    2.6765,
+    0.0,
+    40.1414
+   ],
+   "skips": 5,
+   "active": 16
+  },
+  {
+   "epoch": 50,
+   "terms": [
+    0.3303,
+    2.7249,
+    0.0,
+    38.7657
+   ],
+   "skips": 2,
+   "active": 16
+  },
+  {
+   "epoch": 51,
+   "terms": [
+    0.3287,
+    2.5686,
+    0.0,
+    36.9357
+   ],
+   "skips": 9,
+   "active": 16
+  },
+  {
+   "epoch": 52,
+   "terms": [
+    0.3274,
+    2.4671,
+    0.0,
+    36.0959
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 53,
+   "terms": [
+    0.3279,
+    2.3477,
+    0.0,
+    35.8854
+   ],
+   "skips": 6,
+   "active": 16
+  },
+  {
+   "epoch": 54,
+   "terms": [
+    0.3305,
+    2.4715,
+    0.0,
+    35.2911
+   ],
+   "skips": 7,
+   "active": 16
+  },
+  {
+   "epoch": 55,
+   "terms": [
+    0.3292,
+    2.5411,
+    0.0,
+    34.9007
+   ],
+   "skips": 6,
+   "active": 16
+  },
+  {
+   "epoch": 56,
+   "terms": [
+    0.3289,
+    2.3351,
+    0.0,
+    33.3261
+   ],
+   "skips": 5,
+   "active": 16
+  },
+  {
+   "epoch": 57,
+   "terms": [
+    0.326,
+    2.3771,
+    0.0,
+    32.558
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 58,
+   "terms": [
+    0.3234,
+    2.8426,
+    0.0,
+    31.1951
+   ],
+   "skips": 11,
+   "active": 16
+  },
+  {
+   "epoch": 59,
+   "terms": [
+    0.3213,
+    2.9876,
+    0.0,
+    29.4087
+   ],
+   "skips": 11,
+   "active": 16
+  },
+  {
+   "epoch": 60,
+   "terms": [
+    0.3215,
+    2.4022,
+    0.0,
+    28.133
+   ],
+   "skips": 8,
+   "active": 16
+  },
+  {
+   "epoch": 61,
+   "terms": [
+    0.3215,
+    2.6024,
+    0.0,
+    25.9453
+   ],
+   "skips": 1,
+   "active": 16
+  },
+  {
+   "epoch": 62,
+   "terms": [
+    0.327,
+    2.5001,
+    0.0,
+    24.6107
+   ],
+   "skips": 2,
+   "active": 16
+  },
+  {
+   "epoch": 63,
+   "terms": [
+    0.3296,
+    2.5587,
+    0.0,
+    23.6945
+   ],
+   "skips": 7,
+   "active": 16
+  },
+  {
+   "epoch": 64,
+   "terms": [
+    0.3285,
+    2.5338,
+    0.0,
+    21.4988
+   ],
+   "skips": 7,
+   "active": 16
+  },
+  {
+   "epoch": 65,
+   "terms": [
+    0.328,
+    2.2174,
+    0.0,
+    19.0392
+   ],
+   "skips": 7,
+   "active": 16
+  },
+  {
+   "epoch": 66,
+   "terms": [
+    0.3239,
+    2.4158,
+    0.0,
+    17.3614
+   ],
+   "skips": 5,
+   "active": 16
+  },
+  {
+   "epoch": 67,
+   "terms": [
+    0.3206,
+    3.7348,
+    0.0,
+    14.9756
+   ],
+   "skips": 6,
+   "active": 16
+  },
+  {
+   "epoch": 68,
+   "terms": [
+    0.3184,
+    2.586,
+    0.0,
+    12.7433
+   ],
+   "skips": 1,
+   "active": 16
+  },
+  {
+   "epoch": 69,
+   "terms": [
+    0.3174,
+    2.6031,
+    0.0,
+    10.4584
+   ],
+   "skips": 1,
+   "active": 16
+  },
+  {
+   "epoch": 70,
+   "terms": [
+    0.3175,
+    2.4365,
+    0.0,
+    8.0559
+   ],
+   "skips": 8,
+   "active": 16
+  },
+  {
+   "epoch": 71,
+   "terms": [
+    0.3183,
+    2.4318,
+    0.0,
+    6.9359
+   ],
+   "skips": 1,
+   "active": 16
+  },
+  {
+   "epoch": 72,
+   "terms": [
+    0.3194,
+    3.4315,
+    0.0,
+    4.9656
+   ],
+   "skips": 5,
+   "active": 16
+  },
+  {
+   "epoch": 73,
+   "terms": [
+    0.3201,
+    2.2473,
+    0.0,
+    3.3247
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 74,
+   "terms": [
+    0.3201,
+    2.234,
+    0.0,
+    1.7353
+   ],
+   "skips": 6,
+   "active": 16
+  },
+  {
+   "epoch": 75,
+   "terms": [
+    0.3197,
+    2.8392,
+    0.0,
+    0.8762
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 76,
+   "terms": [
+    0.3179,
+    2.3187,
+    0.0,
+    2.4567
+   ],
+   "skips": 3,
+   "active": 16
+  },
+  {
+   "epoch": 77,
+   "terms": [
+    0.3166,
+    2.4948,
+    0.0,
+    4.4642
+   ],
+   "skips": 9,
+   "active": 16
+  },
+  {
+   "epoch": 78,
+   "terms": [
+    0.3164,
+    2.4736,
+    0.0,
+    5.8592
+   ],
+   "skips": 1,
+   "active": 16
+  },
+  {
+   "epoch": 79,
+   "terms": [
+    0.3163,
+    2.5054,
+    0.0,
+    6.7614
+   ],
+   "skips": 10,
+   "active": 16
+  },
+  {
+   "epoch": 80,
+   "terms": [
+    0.3166,
+    3.2068,
+    0.0,
+    6.8157
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 81,
+   "terms": [
+    0.3178,
+    2.2542,
+    0.0,
+    6.8848
+   ],
+   "skips": 3,
+   "active": 16
+  },
+  {
+   "epoch": 82,
+   "terms": [
+    0.321,
+    2.3931,
+    0.0,
+    5.6954
+   ],
+   "skips": 6,
+   "active": 16
+  },
+  {
+   "epoch": 83,
+   "terms": [
+    0.3236,
+    2.276,
+    0.0,
+    5.4896
+   ],
+   "skips": 8,
+   "active": 16
+  },
+  {
+   "epoch": 84,
+   "terms": [
+    0.3254,
+    3.1665,
+    0.0,
+    3.9601
+   ],
+   "skips": 9,
+   "active": 16
+  },
+  {
+   "epoch": 85,
+   "terms": [
+    0.3258,
+    2.5881,
+    0.0,
+    3.0927
+   ],
+   "skips": 8,
+   "active": 16
+  },
+  {
+   "epoch": 86,
+   "terms": [
+    0.3258,
+    3.0003,
+    0.0,
+    1.339
+   ],
+   "skips": 7,
+   "active": 16
+  },
+  {
+   "epoch": 87,
+   "terms": [
+    0.3245,
+    2.7976,
+    0.0,
+    0.2437
+   ],
+   "skips": 7,
+   "active": 16
+  },
+  {
+   "epoch": 88,
+   "terms": [
+    0.3208,
+    2.6805,
+    0.0,
+    0.4041
+   ],
+   "skips": 5,
+   "active": 16
+  },
+  {
+   "epoch": 89,
+   "terms": [
+    0.3186,
+    2.7916,
+    0.0,
+    0.7146
+   ],
+   "skips": 1,
+   "active": 16
+  },
+  {
+   "epoch": 90,
+   "terms": [
+    0.3177,
+    2.5397,
+    0.0,
+    0.8837
+   ],
+   "skips": 10,
+   "active": 16
+  },
+  {
+   "epoch": 91,
+   "terms": [
+    0.3181,
+    2.2952,
+    0.0,
+    0.9568
+   ],
+   "skips": 8,
+   "active": 16
+  },
+  {
+   "epoch": 92,
+   "terms": [
+    0.3183,
+    2.7155,
+    0.0,
+    0.9119
+   ],
+   "skips": 1,
+   "active": 16
+  },
+  {
+   "epoch": 93,
+   "terms": [
+    0.3185,
+    2.7474,
+    0.0,
+    0.8855
+   ],
+   "skips": 2,
+   "active": 16
+  },
+  {
+   "epoch": 94,
+   "terms": [
+    0.3183,
+    2.5025,
+    0.0,
+    0.701
+   ],
+   "skips": 6,
+   "active": 16
+  },
+  {
+   "epoch": 95,
+   "terms": [
+    0.3182,
+    2.4429,
+    0.0,
+    0.647
+   ],
+   "skips": 3,
+   "active": 16
+  },
+  {
+   "epoch": 96,
+   "terms": [
+    0.3182,
+    2.3554,
+    0.0,
+    0.4007
+   ],
+   "skips": 3,
+   "active": 16
+  },
+  {
+   "epoch": 97,
+   "terms": [
+    0.3181,
+    2.1506,
+    0.0,
+    0.2406
+   ],
+   "skips": 3,
+   "active": 16
+  },
+  {
+   "epoch": 98,
+   "terms": [
+    0.3183,
+    2.3885,
+    0.0,
+    0.8906
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 99,
+   "terms": [
+    0.3186,
+    2.4629,
+    0.0,
+    0.8685
+   ],
+   "skips": 5,
+   "active": 16
+  },
+  {
+   "epoch": 100,
+   "terms": [
+    0.3192,
+    2.3267,
+    0.0,
+    0.8143
+   ],
+   "skips": 2,
+   "active": 16
+  },
+  {
+   "epoch": 101,
+   "terms": [
+    0.3198,
+    2.4527,
+    0.0,
+    0.6693
+   ],
+   "skips": 5,
+   "active": 16
+  },
+  {
+   "epoch": 102,
+   "terms": [
+    0.3207,
+    2.3003,
+    0.0,
+    0.3893
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 103,
+   "terms": [
+    0.3214,
+    2.3605,
+    0.0,
+    0.2473
+   ],
+   "skips": 7,
+   "active": 16
+  },
+  {
+   "epoch": 104,
+   "terms": [
+    0.3196,
+    2.2752,
+    0.0,
+    0.2495
+   ],
+   "skips": 3,
+   "active": 16
+  },
+  {
+   "epoch": 105,
+   "terms": [
+    0.3174,
+    2.1934,
+    0.0,
+    0.3607
+   ],
+   "skips": 3,
+   "active": 16
+  },
+  {
+   "epoch": 106,
+   "terms": [
+    0.3157,
+    2.3082,
+    0.0,
+    0.3032
+   ],
+   "skips": 6,
+   "active": 16
+  },
+  {
+   "epoch": 107,
+   "terms": [
+    0.3147,
+    2.3838,
+    0.0,
+    0.325
+   ],
+   "skips": 3,
+   "active": 16
+  },
+  {
+   "epoch": 108,
+   "terms": [
+    0.3142,
+    2.4208,
+    0.0,
+    0.2471
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 109,
+   "terms": [
+    0.3151,
+    2.3056,
+    0.0,
+    0.3003
+   ],
+   "skips": 5,
+   "active": 16
+  },
+  {
+   "epoch": 110,
+   "terms": [
+    0.3165,
+    2.406,
+    0.0,
+    0.2481
+   ],
+   "skips": 5,
+   "active": 16
+  },
+  {
+   "epoch": 111,
+   "terms": [
+    0.3149,
+    2.2932,
+    0.0,
+    0.3566
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 112,
+   "terms": [
+    0.316,
+    2.2832,
+    0.0,
+    0.2644
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 113,
+   "terms": [
+    0.3151,
+    2.2279,
+    0.0,
+    0.2145
+   ],
+   "skips": 6,
+   "active": 16
+  },
+  {
+   "epoch": 114,
+   "terms": [
+    0.3187,
+    2.2603,
+    0.0,
+    0.215
+   ],
+   "skips": 2,
+   "active": 16
+  },
+  {
+   "epoch": 115,
+   "terms": [
+    0.3183,
+    2.2163,
+    0.0,
+    0.2366
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 116,
+   "terms": [
+    0.3175,
+    2.1824,
+    0.0,
+    0.218
+   ],
+   "skips": 2,
+   "active": 16
+  },
+  {
+   "epoch": 117,
+   "terms": [
+    0.3138,
+    2.117,
+    0.0,
+    0.3447
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 118,
+   "terms": [
+    0.3157,
+    2.1867,
+    0.0,
+    0.2747
+   ],
+   "skips": 1,
+   "active": 16
+  },
+  {
+   "epoch": 119,
+   "terms": [
+    0.3193,
+    2.1884,
+    0.0,
+    0.2107
+   ],
+   "skips": 6,
+   "active": 16
+  },
+  {
+   "epoch": 120,
+   "terms": [
+    0.3189,
+    2.1838,
+    0.0,
+    0.1953
+   ],
+   "skips": 7,
+   "active": 16
+  },
+  {
+   "epoch": 121,
+   "terms": [
+    0.3164,
+    2.1887,
+    0.0,
+    0.2503
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 122,
+   "terms": [
+    0.3145,
+    2.2568,
+    0.0,
+    0.2331
+   ],
+   "skips": 3,
+   "active": 16
+  },
+  {
+   "epoch": 123,
+   "terms": [
+    0.315,
+    2.2919,
+    0.0,
+    0.3078
+   ],
+   "skips": 3,
+   "active": 16
+  },
+  {
+   "epoch": 124,
+   "terms": [
+    0.3129,
+    2.2181,
+    0.0,
+    0.2457
+   ],
+   "skips": 5,
+   "active": 16
+  },
+  {
+   "epoch": 125,
+   "terms": [
+    0.3128,
+    2.2522,
+    0.0,
+    0.1909
+   ],
+   "skips": 2,
+   "active": 16
+  },
+  {
+   "epoch": 126,
+   "terms": [
+    0.3116,
+    2.1588,
+    0.0,
+    0.2197
+   ],
+   "skips": 1,
+   "active": 16
+  },
+  {
+   "epoch": 127,
+   "terms": [
+    0.3113,
+    2.0846,
+    0.0,
+    0.265
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 128,
+   "terms": [
+    0.309,
+    2.4187,
+    0.0,
+    0.2367
+   ],
+   "skips": 5,
+   "active": 16
+  },
+  {
+   "epoch": 129,
+   "terms": [
+    0.3104,
+    2.0035,
+    0.0,
+    0.222
+   ],
+   "skips": 9,
+   "active": 16
+  },
+  {
+   "epoch": 130,
+   "terms": [
+    0.3107,
+    2.1145,
+    0.0,
+    0.2136
+   ],
+   "skips": 5,
+   "active": 16
+  },
+  {
+   "epoch": 131,
+   "terms": [
+    0.3133,
+    2.1608,
+    0.0,
+    0.1944
+   ],
+   "skips": 1,
+   "active": 16
+  },
+  {
+   "epoch": 132,
+   "terms": [
+    0.3138,
+    2.0732,
+    0.0,
+    0.2324
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 133,
+   "terms": [
+    0.3129,
+    2.2275,
+    0.0,
+    0.2622
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 134,
+   "terms": [
+    0.3185,
+    11.0758,
+    0.0,
+    0.2337
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 135,
+   "terms": [
+    0.3169,
+    2.1468,
+    0.0,
+    0.2021
+   ],
+   "skips": 5,
+   "active": 16
+  },
+  {
+   "epoch": 136,
+   "terms": [
+    0.3216,
+    2.178,
+    0.0,
+    0.1946
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 137,
+   "terms": [
+    0.3207,
+    2.0903,
+    0.0,
+    0.2283
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 138,
+   "terms": [
+    0.3179,
+    2.085,
+    0.0,
+    0.2744
+   ],
+   "skips": 3,
+   "active": 16
+  },
+  {
+   "epoch": 139,
+   "terms": [
+    0.3138,
+    2.167,
+    0.0,
+    0.2121
+   ],
+   "skips": 5,
+   "active": 16
+  },
+  {
+   "epoch": 140,
+   "terms": [
+    0.3121,
+    2.0816,
+    0.0,
+    0.2116
+   ],
+   "skips": 7,
+   "active": 16
+  },
+  {
+   "epoch": 141,
+   "terms": [
+    0.3138,
+    2.0603,
+    0.0,
+    0.2467
+   ],
+   "skips": 6,
+   "active": 16
+  },
+  {
+   "epoch": 142,
+   "terms": [
+    0.3149,
+    2.0307,
+    0.0,
+    0.2402
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 143,
+   "terms": [
+    0.3153,
+    2.1034,
+    0.0,
+    0.285
+   ],
+   "skips": 3,
+   "active": 16
+  },
+  {
+   "epoch": 144,
+   "terms": [
+    0.3145,
+    2.2505,
+    0.0,
+    0.2161
+   ],
+   "skips": 1,
+   "active": 16
+  },
+  {
+   "epoch": 145,
+   "terms": [
+    0.3111,
+    2.1138,
+    0.0,
+    0.2459
+   ],
+   "skips": 3,
+   "active": 16
+  },
+  {
+   "epoch": 146,
+   "terms": [
+    0.3103,
+    2.1012,
+    0.0,
+    0.2243
+   ],
+   "skips": 3,
+   "active": 16
+  },
+  {
+   "epoch": 147,
+   "terms": [
+    0.3109,
+    1.9805,
+    0.0,
+    0.3101
+   ],
+   "skips": 3,
+   "active": 16
+  },
+  {
+   "epoch": 148,
+   "terms": [
+    0.3119,
+    2.1494,
+    0.0,
+    0.3112
+   ],
+   "skips": 1,
+   "active": 16
+  },
+  {
+   "epoch": 149,
+   "terms": [
+    0.3135,
+    2.0673,
+    0.0,
+    0.2215
+   ],
+   "skips": 3,
+   "active": 16
+  },
+  {
+   "epoch": 150,
+   "terms": [
+    0.3145,
+    2.0713,
+    0.0,
+    0.2067
+   ],
+   "skips": 1,
+   "active": 16
+  },
+  {
+   "epoch": 151,
+   "terms": [
+    0.3138,
+    2.0806,
+    0.0,
+    0.2141
+   ],
+   "skips": 3,
+   "active": 16
+  },
+  {
+   "epoch": 152,
+   "terms": [
+    0.3149,
+    2.0747,
+    0.0,
+    0.2289
+   ],
+   "skips": 1,
+   "active": 16
+  },
+  {
+   "epoch": 153,
+   "terms": [
+    0.3163,
+    1.963,
+    0.0,
+    0.2035
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 154,
+   "terms": [
+    0.314,
+    2.1046,
+    0.0,
+    0.2011
+   ],
+   "skips": 1,
+   "active": 16
+  },
+  {
+   "epoch": 155,
+   "terms": [
+    0.314,
+    1.9517,
+    0.0,
+    0.2004
+   ],
+   "skips": 3,
+   "active": 16
+  },
+  {
+   "epoch": 156,
+   "terms": [
+    0.3103,
+    2.0415,
+    0.0,
+    0.2319
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 157,
+   "terms": [
+    0.3119,
+    1.9978,
+    0.0,
+    0.1924
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 158,
+   "terms": [
+    0.31,
+    2.1187,
+    0.0,
+    0.1983
+   ],
+   "skips": 1,
+   "active": 16
+  },
+  {
+   "epoch": 159,
+   "terms": [
+    0.3082,
+    2.1208,
+    0.0,
+    0.2107
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 160,
+   "terms": [
+    0.3076,
+    2.045,
+    0.0,
+    0.2222
+   ],
+   "skips": 3,
+   "active": 16
+  },
+  {
+   "epoch": 161,
+   "terms": [
+    0.3098,
+    2.1095,
+    0.0,
+    0.1832
+   ],
+   "skips": 1,
+   "active": 16
+  },
+  {
+   "epoch": 162,
+   "terms": [
+    0.3098,
+    2.1033,
+    0.0,
+    0.2329
+   ],
+   "skips": 1,
+   "active": 16
+  },
+  {
+   "epoch": 163,
+   "terms": [
+    0.3094,
+    1.926,
+    0.0,
+    0.2264
+   ],
+   "skips": 3,
+   "active": 16
+  },
+  {
+   "epoch": 164,
+   "terms": [
+    0.3098,
+    2.0843,
+    0.0,
+    0.2246
+   ],
+   "skips": 1,
+   "active": 16
+  },
+  {
+   "epoch": 165,
+   "terms": [
+    0.3125,
+    1.9905,
+    0.0,
+    0.2087
+   ],
+   "skips": 3,
+   "active": 16
+  },
+  {
+   "epoch": 166,
+   "terms": [
+    0.3088,
+    1.9661,
+    0.0,
+    0.2042
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 167,
+   "terms": [
+    0.3099,
+    1.9411,
+    0.0,
+    0.2195
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 168,
+   "terms": [
+    0.3109,
+    1.9394,
+    0.0,
+    0.2859
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 169,
+   "terms": [
+    0.3101,
+    2.0128,
+    0.0,
+    0.2131
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 170,
+   "terms": [
+    0.309,
+    2.0218,
+    0.0,
+    0.203
+   ],
+   "skips": 1,
+   "active": 16
+  },
+  {
+   "epoch": 171,
+   "terms": [
+    0.3131,
+    1.9491,
+    0.0,
+    0.1781
+   ],
+   "skips": 3,
+   "active": 16
+  },
+  {
+   "epoch": 172,
+   "terms": [
+    0.3077,
+    2.0174,
+    0.0,
+    0.2096
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 173,
+   "terms": [
+    0.3099,
+    2.1019,
+    0.0,
+    0.2594
+   ],
+   "skips": 1,
+   "active": 16
+  },
+  {
+   "epoch": 174,
+   "terms": [
+    0.3115,
+    2.0794,
+    0.0,
+    0.18
+   ],
+   "skips": 1,
+   "active": 16
+  },
+  {
+   "epoch": 175,
+   "terms": [
+    0.3089,
+    2.0447,
+    0.0,
+    0.2047
+   ],
+   "skips": 1,
+   "active": 16
+  },
+  {
+   "epoch": 176,
+   "terms": [
+    0.3147,
+    1.9367,
+    0.0,
+    0.1884
+   ],
+   "skips": 3,
+   "active": 16
+  },
+  {
+   "epoch": 177,
+   "terms": [
+    0.309,
+    2.0133,
+    0.0,
+    0.1917
+   ],
+   "skips": 1,
+   "active": 16
+  },
+  {
+   "epoch": 178,
+   "terms": [
+    0.3104,
+    2.0029,
+    0.0,
+    0.1976
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 179,
+   "terms": [
+    0.3097,
+    2.0036,
+    0.0,
+    0.2037
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 180,
+   "terms": [
+    0.3082,
+    2.043,
+    0.0,
+    0.2032
+   ],
+   "skips": 3,
+   "active": 16
+  },
+  {
+   "epoch": 181,
+   "terms": [
+    0.308,
+    1.9579,
+    0.0,
+    0.18
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 182,
+   "terms": [
+    0.3081,
+    2.0596,
+    0.0,
+    0.1838
+   ],
+   "skips": 1,
+   "active": 16
+  },
+  {
+   "epoch": 183,
+   "terms": [
+    0.3067,
+    2.0073,
+    0.0,
+    0.1966
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 184,
+   "terms": [
+    0.308,
+    2.0086,
+    0.0,
+    0.1954
+   ],
+   "skips": 1,
+   "active": 16
+  },
+  {
+   "epoch": 185,
+   "terms": [
+    0.308,
+    1.9263,
+    0.0,
+    0.2187
+   ],
+   "skips": 3,
+   "active": 16
+  },
+  {
+   "epoch": 186,
+   "terms": [
+    0.3078,
+    1.928,
+    0.0,
+    0.1822
+   ],
+   "skips": 3,
+   "active": 16
+  },
+  {
+   "epoch": 187,
+   "terms": [
+    0.3077,
+    2.0628,
+    0.0,
+    0.1785
+   ],
+   "skips": 1,
+   "active": 16
+  },
+  {
+   "epoch": 188,
+   "terms": [
+    0.3078,
+    2.0013,
+    0.0,
+    0.2057
+   ],
+   "skips": 1,
+   "active": 16
+  },
+  {
+   "epoch": 189,
+   "terms": [
+    0.3044,
+    2.0375,
+    0.0,
+    0.1998
+   ],
+   "skips": 3,
+   "active": 16
+  },
+  {
+   "epoch": 190,
+   "terms": [
+    0.3052,
+    1.9964,
+    0.0,
+    0.1839
+   ],
+   "skips": 3,
+   "active": 16
+  },
+  {
+   "epoch": 191,
+   "terms": [
+    0.306,
+    2.016,
+    0.0,
+    0.1815
+   ],
+   "skips": 3,
+   "active": 16
+  },
+  {
+   "epoch": 192,
+   "terms": [
+    0.3075,
+    1.994,
+    0.0,
+    0.1785
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 193,
+   "terms": [
+    0.3075,
+    2.0062,
+    0.0,
+    0.1812
+   ],
+   "skips": 1,
+   "active": 16
+  },
+  {
+   "epoch": 194,
+   "terms": [
+    0.3072,
+    1.9985,
+    0.0,
+    0.1946
+   ],
+   "skips": 1,
+   "active": 16
+  },
+  {
+   "epoch": 195,
+   "terms": [
+    0.3063,
+    2.0551,
+    0.0,
+    0.1941
+   ],
+   "skips": 1,
+   "active": 16
+  },
+  {
+   "epoch": 196,
+   "terms": [
+    0.3041,
+    2.022,
+    0.0,
+    0.1679
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 197,
+   "terms": [
+    0.3074,
+    1.9853,
+    0.0,
+    0.1707
+   ],
+   "skips": 1,
+   "active": 16
+  },
+  {
+   "epoch": 198,
+   "terms": [
+    0.3078,
+    1.9194,
+    0.0,
+    0.1758
+   ],
+   "skips": 3,
+   "active": 16
+  },
+  {
+   "epoch": 199,
+   "terms": [
+    0.3049,
+    1.9712,
+    0.0,
+    0.1757
+   ],
+   "skips": 4,
+   "active": 16
+  },
+  {
+   "epoch": 200,
+   "terms": [
+    0.3055,
+    2.012,
+    0.0,
+    0.1702
+   ],
+   "skips": 4,
+   "active": 16
+  }
+ ],
+ "checkpoints": {},
+ "checkpoints_per_graph": {},
+ "totals": {
+  "graphs": 3,
+  "tf_stop_acc": 0.9375,
+  "tf_true_stops_found": "1/3",
+  "tf_type_acc": 0.8222222222222222,
+  "tf_type": "37/45",
+  "tf_edge_acc": 0.9717868338557993,
+  "tf_true_edge_recall": "7/14",
+  "tf_name_acc": 1.0,
+  "tf_name": "89/89",
+  "tf_attr_tokens_supervised": "89/115",
+  "tf_value_mae": 0.7075048134877131,
+  "tf_value_mse": 0.7491472945878335,
+  "tf_value_n": 52,
+  "tf_graphs_all_right": {
+   "types": 0,
+   "edges": 0,
+   "stops": 0
+  },
+  "posterior_tf": {
+   "stop_acc": 0.9375,
+   "type_acc": 0.8222222222222222,
+   "edge_acc": 0.9717868338557993
+  },
+  "sampled_decodes": 30,
+  "sampled_exact": 0,
+  "sampled_node_count_right": 5,
+  "sampled_readable": 24,
+  "sampled_same_structure": 0,
+  "sampled_same_rule_3_decimals": 0,
+  "sampled_same_rule_1_decimal": 0,
+  "sampled_repairs_total": {
+   "second claim on an output slot made hidden": 117,
+   "missing state output added as constant zero": 48,
+   "direct edge read as weight 1": 136
+  },
+  "greedy_exact": 0,
+  "greedy_same_structure": 0,
+  "greedy_deterministic": true,
+  "active_dims": 16,
+  "latent_mean_distance_mean": 1.23135244846344,
+  "latent_mean_distance_min": 0.4790399372577667,
+  "posterior_std_norm_mean": 0.4595116674900055,
+  "replica_vs_decoder_loss_gap": 3.069639205932617e-06
+ },
+ "per_graph": {
+  "sgd": {
+   "tf": {
+    "nodes": 13,
+    "stop_right": 13,
+    "stop_total": 14,
+    "true_stop_found": false,
+    "type_right": 12,
+    "edge_right": 75,
+    "edge_total": 78,
+    "true_edges": 2,
+    "true_edges_found": 0
+   },
+   "tf_attr": {
+    "attr_tokens_expected": 31,
+    "attr_tokens_supervised": 28,
+    "type_mismatch_skips": 1,
+    "name_right": 28,
+    "name_total": 28,
+    "aux_value_mse": 0.7366832494735718
+   },
+   "p_count": 0.17993784018531772,
+   "p_count_and_edges": 0.0002288216308782801,
+   "sampled": {
+    "node_count_right": 2,
+    "exact": 0,
+    "readable": 6,
+    "repairs": 86,
+    "same_structure": 0,
+    "same_rule_3_decimals": 0,
+    "same_rule_1_decimal": 0
+   },
+   "sampled_distinct": 10,
+   "sampled_node_counts": [
+    12,
+    14.0,
+    19
+   ],
+   "greedy": {
+    "target_nodes": 13,
+    "decoded_nodes": 16,
+    "first_type_difference": 8,
+    "types_right_on_common": 12,
+    "target_edges": 2,
+    "decoded_edges": 4,
+    "missing_edges": 2,
+    "extra_edges": 4,
+    "attr_name_sets_equal": "4/5",
+    "values_within_0.05": "0/16",
+    "output_slots_right": "1/4",
+    "nodes_with_identical_values": "8/8",
+    "exact_types_and_edges": false
+   },
+   "greedy_deterministic": true,
+   "greedy_readable": true,
+   "greedy_repairs": {
+    "second claim on an output slot made hidden": 6,
+    "missing state output added as constant zero": 2,
+    "direct edge read as weight 1": 4
+   },
+   "greedy_same_structure": false,
+   "greedy_same_rule_3_decimals": false,
+   "greedy_same_rule_1_decimal": false
+  },
+  "sign_sgd": {
+   "tf": {
+    "nodes": 15,
+    "stop_right": 15,
+    "stop_total": 16,
+    "true_stop_found": false,
+    "type_right": 12,
+    "edge_right": 104,
+    "edge_total": 105,
+    "true_edges": 4,
+    "true_edges_found": 3
+   },
+   "tf_attr": {
+    "attr_tokens_expected": 39,
+    "attr_tokens_supervised": 28,
+    "type_mismatch_skips": 3,
+    "name_right": 28,
+    "name_total": 28,
+    "aux_value_mse": 0.7442923188209534
+   },
+   "p_count": 0.19157799616535445,
+   "p_count_and_edges": 0.00011726414425993433,
+   "sampled": {
+    "node_count_right": 2,
+    "exact": 0,
+    "readable": 8,
+    "repairs": 81,
+    "same_structure": 0,
+    "same_rule_3_decimals": 0,
+    "same_rule_1_decimal": 0
+   },
+   "sampled_distinct": 10,
+   "sampled_node_counts": [
+    11,
+    13.0,
+    16
+   ],
+   "greedy": {
+    "target_nodes": 15,
+    "decoded_nodes": 16,
+    "first_type_difference": 11,
+    "types_right_on_common": 12,
+    "target_edges": 4,
+    "decoded_edges": 4,
+    "missing_edges": 1,
+    "extra_edges": 1,
+    "attr_name_sets_equal": "5/7",
+    "values_within_0.05": "0/16",
+    "output_slots_right": "1/4",
+    "nodes_with_identical_values": "8/8",
+    "exact_types_and_edges": false
+   },
+   "greedy_deterministic": true,
+   "greedy_readable": true,
+   "greedy_repairs": {
+    "second claim on an output slot made hidden": 6,
+    "missing state output added as constant zero": 2,
+    "direct edge read as weight 1": 4
+   },
+   "greedy_same_structure": false,
+   "greedy_same_rule_3_decimals": false,
+   "greedy_same_rule_1_decimal": false
+  },
+  "momentum": {
+   "tf": {
+    "nodes": 17,
+    "stop_right": 17,
+    "stop_total": 18,
+    "true_stop_found": true,
+    "type_right": 13,
+    "edge_right": 131,
+    "edge_total": 136,
+    "true_edges": 8,
+    "true_edges_found": 4
+   },
+   "tf_attr": {
+    "attr_tokens_expected": 45,
+    "attr_tokens_supervised": 33,
+    "type_mismatch_skips": 4,
+    "name_right": 33,
+    "name_total": 33,
+    "aux_value_mse": 0.763002586364746
+   },
+   "p_count": 0.06972396016918636,
+   "p_count_and_edges": 2.1591286989227456e-10,
+   "sampled": {
+    "node_count_right": 1,
+    "exact": 0,
+    "readable": 10,
+    "repairs": 134,
+    "same_structure": 0,
+    "same_rule_3_decimals": 0,
+    "same_rule_1_decimal": 0
+   },
+   "sampled_distinct": 10,
+   "sampled_node_counts": [
+    12,
+    15.5,
+    18
+   ],
+   "greedy": {
+    "target_nodes": 17,
+    "decoded_nodes": 16,
+    "first_type_difference": 10,
+    "types_right_on_common": 12,
+    "target_edges": 8,
+    "decoded_edges": 4,
+    "missing_edges": 5,
+    "extra_edges": 1,
+    "attr_name_sets_equal": "4/8",
+    "values_within_0.05": "0/16",
+    "output_slots_right": "0/4",
+    "nodes_with_identical_values": "8/8",
+    "exact_types_and_edges": false
+   },
+   "greedy_deterministic": true,
+   "greedy_readable": true,
+   "greedy_repairs": {
+    "second claim on an output slot made hidden": 6,
+    "missing state output added as constant zero": 2,
+    "direct edge read as weight 1": 4
+   },
+   "greedy_same_structure": false,
+   "greedy_same_rule_3_decimals": false,
+   "greedy_same_rule_1_decimal": false
+  }
+ }
+}

@@ -1,0 +1,351 @@
+........................................................................ [ 41%]
+........................................................................ [ 83%]
+.............................                                            [100%]
+=============================== warnings summary ===============================
+../../../../../../../../home/user/.venvs/ltl/lib/python3.12/site-packages/torch/jit/_script.py:1491: 3 warnings
+tests/test_graph_builder.py: 26 warnings
+tests/test_loop_blocks.py: 4 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_genome_limits.py: 2 warnings
+tests/test_graph_builder.py: 53 warnings
+tests/test_loop_blocks.py: 3 warnings
+tests/test_population.py: 34 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/neat/config.py:163: DeprecationWarning: Using default False for 'no_fitness_termination'
+    warnings.warn(f"Using default {p.default!r} for '{p.name!s}'",
+
+tests/test_genome_limits.py: 2 warnings
+tests/test_graph_builder.py: 53 warnings
+tests/test_loop_blocks.py: 3 warnings
+tests/test_population.py: 34 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/neat/config.py:46: DeprecationWarning: Using default 'false' for 'single_structural_mutation'
+    warnings.warn(f"Using default {self.default!r} for '{self.name!s}'", DeprecationWarning)
+
+tests/test_genome_limits.py: 2 warnings
+tests/test_graph_builder.py: 53 warnings
+tests/test_loop_blocks.py: 3 warnings
+tests/test_population.py: 34 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/neat/config.py:46: DeprecationWarning: Using default 'default' for 'structural_mutation_surer'
+    warnings.warn(f"Using default {self.default!r} for '{self.name!s}'", DeprecationWarning)
+
+tests/test_genome_limits.py: 2 warnings
+tests/test_graph_builder.py: 53 warnings
+tests/test_loop_blocks.py: 3 warnings
+tests/test_population.py: 34 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/neat/config.py:46: DeprecationWarning: Using default 'random' for 'node_type_default'
+    warnings.warn(f"Using default {self.default!r} for '{self.name!s}'", DeprecationWarning)
+
+tests/test_genome_limits.py: 2 warnings
+tests/test_graph_builder.py: 22 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/neat/config.py:46: DeprecationWarning: Using default ['aten::add', 'aten::sub', 'aten::mul', 'aten::div', 'aten::pow', 'aten::matmul', 'aten::transpose', 'aten::max', 'aten::min', 'aten::sum', 'aten::len', 'aten::grad', 'prim::Constant', 'prim::ListConstruct', 'prim::DictConstruct', 'prim::Loop', 'prim::GetAttr', 'prim::SetAttr', 'prim::min', 'tensor'] for 'node_type_options'
+    warnings.warn(f"Using default {self.default!r} for '{self.name!s}'", DeprecationWarning)
+
+tests/test_genome_limits.py: 2 warnings
+tests/test_graph_builder.py: 53 warnings
+tests/test_loop_blocks.py: 3 warnings
+tests/test_population.py: 34 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/neat/config.py:46: DeprecationWarning: Using default 1.0 for 'attribute_add_prob_default'
+    warnings.warn(f"Using default {self.default!r} for '{self.name!s}'", DeprecationWarning)
+
+tests/test_genome_limits.py: 2 warnings
+tests/test_graph_builder.py: 53 warnings
+tests/test_loop_blocks.py: 3 warnings
+tests/test_population.py: 34 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/neat/config.py:46: DeprecationWarning: Using default 0.0 for 'attribute_add_prob_init_mean'
+    warnings.warn(f"Using default {self.default!r} for '{self.name!s}'", DeprecationWarning)
+
+tests/test_genome_limits.py: 2 warnings
+tests/test_graph_builder.py: 53 warnings
+tests/test_loop_blocks.py: 3 warnings
+tests/test_population.py: 34 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/neat/config.py:46: DeprecationWarning: Using default 1.0 for 'attribute_add_prob_init_stdev'
+    warnings.warn(f"Using default {self.default!r} for '{self.name!s}'", DeprecationWarning)
+
+tests/test_genome_limits.py: 2 warnings
+tests/test_graph_builder.py: 53 warnings
+tests/test_loop_blocks.py: 3 warnings
+tests/test_population.py: 34 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/neat/config.py:46: DeprecationWarning: Using default 'gaussian' for 'attribute_add_prob_init_type'
+    warnings.warn(f"Using default {self.default!r} for '{self.name!s}'", DeprecationWarning)
+
+tests/test_genome_limits.py: 2 warnings
+tests/test_graph_builder.py: 53 warnings
+tests/test_loop_blocks.py: 3 warnings
+tests/test_population.py: 34 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/neat/config.py:46: DeprecationWarning: Using default 0.03 for 'attribute_add_prob_replace_rate'
+    warnings.warn(f"Using default {self.default!r} for '{self.name!s}'", DeprecationWarning)
+
+tests/test_genome_limits.py: 2 warnings
+tests/test_graph_builder.py: 53 warnings
+tests/test_loop_blocks.py: 3 warnings
+tests/test_population.py: 34 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/neat/config.py:46: DeprecationWarning: Using default 0.03 for 'attribute_add_prob_mutate_rate'
+    warnings.warn(f"Using default {self.default!r} for '{self.name!s}'", DeprecationWarning)
+
+tests/test_genome_limits.py: 2 warnings
+tests/test_graph_builder.py: 53 warnings
+tests/test_loop_blocks.py: 3 warnings
+tests/test_population.py: 34 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/neat/config.py:46: DeprecationWarning: Using default 0.5 for 'attribute_add_prob_mutate_power'
+    warnings.warn(f"Using default {self.default!r} for '{self.name!s}'", DeprecationWarning)
+
+tests/test_genome_limits.py: 2 warnings
+tests/test_graph_builder.py: 53 warnings
+tests/test_loop_blocks.py: 3 warnings
+tests/test_population.py: 34 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/neat/config.py:46: DeprecationWarning: Using default 1000.0 for 'attribute_add_prob_max_value'
+    warnings.warn(f"Using default {self.default!r} for '{self.name!s}'", DeprecationWarning)
+
+tests/test_genome_limits.py: 2 warnings
+tests/test_graph_builder.py: 53 warnings
+tests/test_loop_blocks.py: 3 warnings
+tests/test_population.py: 34 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/neat/config.py:46: DeprecationWarning: Using default -1000.0 for 'attribute_add_prob_min_value'
+    warnings.warn(f"Using default {self.default!r} for '{self.name!s}'", DeprecationWarning)
+
+tests/test_genome_limits.py: 2 warnings
+tests/test_graph_builder.py: 53 warnings
+tests/test_loop_blocks.py: 3 warnings
+tests/test_population.py: 34 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/neat/config.py:46: DeprecationWarning: Using default 1.0 for 'attribute_delete_prob_default'
+    warnings.warn(f"Using default {self.default!r} for '{self.name!s}'", DeprecationWarning)
+
+tests/test_genome_limits.py: 2 warnings
+tests/test_graph_builder.py: 53 warnings
+tests/test_loop_blocks.py: 3 warnings
+tests/test_population.py: 34 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/neat/config.py:46: DeprecationWarning: Using default 0.0 for 'attribute_delete_prob_init_mean'
+    warnings.warn(f"Using default {self.default!r} for '{self.name!s}'", DeprecationWarning)
+
+tests/test_genome_limits.py: 2 warnings
+tests/test_graph_builder.py: 53 warnings
+tests/test_loop_blocks.py: 3 warnings
+tests/test_population.py: 34 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/neat/config.py:46: DeprecationWarning: Using default 1.0 for 'attribute_delete_prob_init_stdev'
+    warnings.warn(f"Using default {self.default!r} for '{self.name!s}'", DeprecationWarning)
+
+tests/test_genome_limits.py: 2 warnings
+tests/test_graph_builder.py: 53 warnings
+tests/test_loop_blocks.py: 3 warnings
+tests/test_population.py: 34 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/neat/config.py:46: DeprecationWarning: Using default 'gaussian' for 'attribute_delete_prob_init_type'
+    warnings.warn(f"Using default {self.default!r} for '{self.name!s}'", DeprecationWarning)
+
+tests/test_genome_limits.py: 2 warnings
+tests/test_graph_builder.py: 53 warnings
+tests/test_loop_blocks.py: 3 warnings
+tests/test_population.py: 34 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/neat/config.py:46: DeprecationWarning: Using default 0.03 for 'attribute_delete_prob_replace_rate'
+    warnings.warn(f"Using default {self.default!r} for '{self.name!s}'", DeprecationWarning)
+
+tests/test_genome_limits.py: 2 warnings
+tests/test_graph_builder.py: 53 warnings
+tests/test_loop_blocks.py: 3 warnings
+tests/test_population.py: 34 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/neat/config.py:46: DeprecationWarning: Using default 0.03 for 'attribute_delete_prob_mutate_rate'
+    warnings.warn(f"Using default {self.default!r} for '{self.name!s}'", DeprecationWarning)
+
+tests/test_genome_limits.py: 2 warnings
+tests/test_graph_builder.py: 53 warnings
+tests/test_loop_blocks.py: 3 warnings
+tests/test_population.py: 34 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/neat/config.py:46: DeprecationWarning: Using default 0.5 for 'attribute_delete_prob_mutate_power'
+    warnings.warn(f"Using default {self.default!r} for '{self.name!s}'", DeprecationWarning)
+
+tests/test_genome_limits.py: 2 warnings
+tests/test_graph_builder.py: 53 warnings
+tests/test_loop_blocks.py: 3 warnings
+tests/test_population.py: 34 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/neat/config.py:46: DeprecationWarning: Using default 1000.0 for 'attribute_delete_prob_max_value'
+    warnings.warn(f"Using default {self.default!r} for '{self.name!s}'", DeprecationWarning)
+
+tests/test_genome_limits.py: 2 warnings
+tests/test_graph_builder.py: 53 warnings
+tests/test_loop_blocks.py: 3 warnings
+tests/test_population.py: 34 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/neat/config.py:46: DeprecationWarning: Using default -1000.0 for 'attribute_delete_prob_min_value'
+    warnings.warn(f"Using default {self.default!r} for '{self.name!s}'", DeprecationWarning)
+
+tests/test_genome_limits.py: 2 warnings
+tests/test_graph_builder.py: 53 warnings
+tests/test_loop_blocks.py: 3 warnings
+tests/test_population.py: 34 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/neat/config.py:46: DeprecationWarning: Using default 0.0 for 'enabled_rate_to_true_add'
+    warnings.warn(f"Using default {self.default!r} for '{self.name!s}'", DeprecationWarning)
+
+tests/test_genome_limits.py: 2 warnings
+tests/test_graph_builder.py: 53 warnings
+tests/test_loop_blocks.py: 3 warnings
+tests/test_population.py: 34 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/neat/config.py:46: DeprecationWarning: Using default 0.0 for 'enabled_rate_to_false_add'
+    warnings.warn(f"Using default {self.default!r} for '{self.name!s}'", DeprecationWarning)
+
+tests/test_genome_limits.py: 2 warnings
+tests/test_graph_builder.py: 53 warnings
+tests/test_loop_blocks.py: 3 warnings
+tests/test_population.py: 34 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/neat/config.py:46: DeprecationWarning: Using default 1e-09 for 'fitness_tolerance'
+    warnings.warn(f"Using default {self.default!r} for '{self.name!s}'", DeprecationWarning)
+
+tests/test_genome_limits.py: 2 warnings
+tests/test_graph_builder.py: 53 warnings
+tests/test_loop_blocks.py: 3 warnings
+tests/test_population.py: 34 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/neat/config.py:46: DeprecationWarning: Using default 1 for 'min_species_size'
+    warnings.warn(f"Using default {self.default!r} for '{self.name!s}'", DeprecationWarning)
+
+tests/test_genome_limits.py: 2 warnings
+tests/test_graph_builder.py: 53 warnings
+tests/test_loop_blocks.py: 3 warnings
+tests/test_population.py: 34 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/neat/config.py:46: DeprecationWarning: Using default 1.0 for 'kl_partial_slice_ratio'
+    warnings.warn(f"Using default {self.default!r} for '{self.name!s}'", DeprecationWarning)
+
+tests/test_genome_limits.py: 2 warnings
+tests/test_graph_builder.py: 53 warnings
+tests/test_loop_blocks.py: 3 warnings
+tests/test_population.py: 34 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/neat/config.py:46: DeprecationWarning: Using default -1 for 'kl_partial_slice_dims'
+    warnings.warn(f"Using default {self.default!r} for '{self.name!s}'", DeprecationWarning)
+
+tests/test_genome_limits.py: 2 warnings
+tests/test_graph_builder.py: 53 warnings
+tests/test_loop_blocks.py: 3 warnings
+tests/test_population.py: 34 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/neat/config.py:46: DeprecationWarning: Using default 0 for 'kl_partial_slice_start'
+    warnings.warn(f"Using default {self.default!r} for '{self.name!s}'", DeprecationWarning)
+
+tests/test_genome_limits.py::test_mutate_add_node_respects_max_cap
+  /home/user/learning-to-learn/genome.py:245: UserWarning: mutate_add_node skipped because genome already reached max_graph_nodes cap
+    warn("mutate_add_node skipped because genome already reached max_graph_nodes cap")
+
+tests/test_graph_builder.py: 53 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/torch/jit/_serialization.py:176: FutureWarning: `torch.jit.load` is deprecated. Please switch to `torch.export`.
+    warnings.warn(
+
+tests/test_graph_builder.py: 53 warnings
+tests/test_loop_blocks.py: 3 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/torch/jit/_serialization.py:89: FutureWarning: `torch.jit.save` is deprecated. Please switch to `torch.export`.
+    warnings.warn(
+
+tests/test_graph_builder.py: 26 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/neat/config.py:46: DeprecationWarning: Using default ['aten::add', 'aten::sub', 'aten::mul', 'aten::div', 'aten::pow', 'aten::matmul', 'aten::transpose', 'aten::max', 'aten::min', 'aten::sum', 'aten::len', 'aten::grad', 'prim::Constant', 'prim::ListConstruct', 'prim::DictConstruct', 'prim::Loop', 'prim::GetAttr', 'prim::SetAttr', 'prim::min', 'tensor', 'aten::remainder', 'aten::eq'] for 'node_type_options'
+    warnings.warn(f"Using default {self.default!r} for '{self.name!s}'", DeprecationWarning)
+
+tests/test_graph_builder.py: 5 warnings
+tests/test_loop_blocks.py: 3 warnings
+tests/test_population.py: 34 warnings
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/neat/config.py:46: DeprecationWarning: Using default ['aten::add', 'aten::sub', 'aten::mul', 'aten::div', 'aten::pow', 'aten::matmul', 'aten::transpose', 'aten::max', 'aten::min', 'aten::sum', 'aten::len', 'aten::grad', 'prim::Constant', 'prim::ListConstruct', 'prim::DictConstruct', 'prim::Loop', 'prim::GetAttr', 'prim::SetAttr', 'prim::min', 'tensor', 'aten::remainder', 'aten::eq', 'aten::item', 'aten::gt'] for 'node_type_options'
+    warnings.warn(f"Using default {self.default!r} for '{self.name!s}'", DeprecationWarning)
+
+tests/test_guided_reproduction.py::test_fallback_min_graph_used_when_validation_fails
+  /home/user/learning-to-learn/reproduction.py:199: UserWarning: NEAT offspring optimizer failed parameter-update check; inserting fallback child.
+    warn("NEAT offspring optimizer failed parameter-update check; inserting fallback child.")
+
+tests/test_loop_blocks.py::test_initial_genome_captures_loop_attributes
+tests/test_loop_blocks.py::test_block_payload_attribute_round_trip
+tests/test_loop_blocks.py::test_guided_population_preserves_block_registry
+  /home/user/learning-to-learn/main.py:288: UserWarning: TorchScript graph exposes fewer inputs than configured; missing pin roles may persist (1 found vs 3 expected).
+    warn(
+
+tests/test_population.py::test_population_replay_helper_adds_edges_for_missing_outputs
+tests/test_population.py::test_seed_latent_structure_from_population
+  /home/user/learning-to-learn/tasks.py:99: UserWarning: Cosine similarity of task data partitions' inputs low (cos=0.828)
+    warn(f"Cosine similarity of task data partitions' inputs low (cos={cos_sim:.3f})")
+
+tests/test_population.py::test_registers_schema_argument_names_for_aten_ops
+  /home/user/.venvs/ltl/lib/python3.12/site-packages/torch/jit/_trace.py:1006: FutureWarning: `torch.jit.trace` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+tests/test_population.py::test_genome_to_data_preserves_graph_ir
+  /home/user/learning-to-learn/tasks.py:99: UserWarning: Cosine similarity of task data partitions' inputs low (cos=0.843)
+    warn(f"Cosine similarity of task data partitions' inputs low (cos={cos_sim:.3f})")
+
+tests/test_population.py::test_generate_guided_offspring_skips_exact_duplicates
+  /home/user/learning-to-learn/tasks.py:99: UserWarning: Cosine similarity of task data partitions' inputs low (cos=0.838)
+    warn(f"Cosine similarity of task data partitions' inputs low (cos={cos_sim:.3f})")
+
+tests/test_population.py::test_generate_guided_offspring_skips_exact_duplicates
+  /home/user/learning-to-learn/population.py:2671: UserWarning: Guided offspring decoder produced a duplicate graph; skipping to preserve diversity.
+    warn("Guided offspring decoder produced a duplicate graph; skipping to preserve diversity.")
+
+tests/test_population.py::test_generate_guided_offspring_skips_exact_duplicates
+  /home/user/learning-to-learn/population.py:2858: UserWarning: Guided offspring decoder encountered 1 duplicate graphs while producing 3 requests.
+    warn(
+
+tests/test_population.py::test_generate_guided_offspring_buffers_near_misses
+tests/test_population.py::test_generate_guided_offspring_records_inactive_details
+  /home/user/learning-to-learn/population.py:2748: UserWarning: Guided offspring optimizer failed to modify model parameters; assigning penalty fitness.
+    warn("Guided offspring optimizer failed to modify model parameters; assigning penalty fitness.")
+
+tests/test_population.py::test_generate_guided_offspring_buffers_near_misses
+tests/test_population.py::test_generate_guided_offspring_records_inactive_details
+  /home/user/learning-to-learn/population.py:2866: UserWarning: Guided offspring optimizers with no parameter updates: 1
+    warn(f"Guided offspring optimizers with no parameter updates: {inactive_optimizer_count}")
+
+tests/test_population.py::test_generate_guided_offspring_penalizes_max_nodes
+tests/test_population.py::test_eval_genomes_penalizes_skipped_empty_graphs
+  /home/user/learning-to-learn/tasks.py:99: UserWarning: Cosine similarity of task data partitions' inputs low (cos=0.817)
+    warn(f"Cosine similarity of task data partitions' inputs low (cos={cos_sim:.3f})")
+
+tests/test_population.py::test_generate_guided_offspring_penalizes_max_edges
+  /home/user/learning-to-learn/tasks.py:99: UserWarning: Cosine similarity of task data partitions' inputs low (cos=0.819)
+    warn(f"Cosine similarity of task data partitions' inputs low (cos={cos_sim:.3f})")
+
+tests/test_population.py::test_log_inactive_detail_artifact_writes_json
+  /home/user/learning-to-learn/population.py:938: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    "generated_at": datetime.utcnow().isoformat(timespec="seconds"),
+
+tests/test_population.py::test_generate_guided_offspring_records_latent_labels
+  /home/user/learning-to-learn/tasks.py:99: UserWarning: Cosine similarity of task data partitions' inputs low (cos=0.801)
+    warn(f"Cosine similarity of task data partitions' inputs low (cos={cos_sim:.3f})")
+
+tests/test_population.py::test_generate_guided_offspring_records_latent_labels
+  /home/user/learning-to-learn/population.py:2635: UserWarning: Guided offspring decoder produced an empty graph (no edges); assigning penalty fitness.
+    warn("Guided offspring decoder produced an empty graph (no edges); assigning penalty fitness.")
+
+tests/test_population.py::test_generate_guided_offspring_records_latent_labels
+  /home/user/learning-to-learn/population.py:2854: UserWarning: Guided offspring decoder generated 1 empty graphs across 2 decode attempts.
+    warn(
+
+tests/test_population.py::test_seed_latent_structure_from_population
+  /home/user/learning-to-learn/tasks.py:104: UserWarning: Cosine similarity of task data partitions' outputs low (cos=0.842)
+    warn(f"Cosine similarity of task data partitions' outputs low (cos={cos_sim:.3f})")
+
+tests/test_population.py::test_generation_eval_steps_respects_max_cap
+  /home/user/learning-to-learn/tasks.py:99: UserWarning: Cosine similarity of task data partitions' inputs low (cos=0.808)
+    warn(f"Cosine similarity of task data partitions' inputs low (cos={cos_sim:.3f})")
+
+tests/test_population.py::test_eval_genomes_logs_prev_guided_invalid_summary
+  /home/user/learning-to-learn/population.py:3512: UserWarning: Evaluation skipped Metrics (MSE); filling with penalty values.
+    warn(
+
+tests/test_population.py::test_guided_invalid_visualization_emits_mermaid_files
+  /home/user/learning-to-learn/tasks.py:99: UserWarning: Cosine similarity of task data partitions' inputs low (cos=0.769)
+    warn(f"Cosine similarity of task data partitions' inputs low (cos={cos_sim:.3f})")
+
+tests/test_population.py::test_evaluate_optimizer_resets_state_and_step_each_run
+  /home/user/learning-to-learn/tasks.py:99: UserWarning: Cosine similarity of task data partitions' inputs low (cos=0.844)
+    warn(f"Cosine similarity of task data partitions' inputs low (cos={cos_sim:.3f})")
+
+tests/test_population.py::test_evaluate_optimizer_marks_nan_outputs_invalid
+  /home/user/learning-to-learn/tasks.py:99: UserWarning: Cosine similarity of task data partitions' inputs low (cos=0.800)
+    warn(f"Cosine similarity of task data partitions' inputs low (cos={cos_sim:.3f})")
+
+tests/test_population.py::test_evaluate_optimizer_marks_nan_outputs_invalid
+  /home/user/learning-to-learn/population.py:3778: UserWarning: Optimizer produced NaN/Inf parameters; assigning penalty fitness
+    warn("Optimizer produced NaN/Inf parameters; assigning penalty fitness")
+
+tests/test_population.py::test_optimizer_state_attributes_include_empty_dicts
+  /home/user/learning-to-learn/tasks.py:104: UserWarning: Cosine similarity of task data partitions' outputs low (cos=0.848)
+    warn(f"Cosine similarity of task data partitions' outputs low (cos={cos_sim:.3f})")
+
+tests/test_search_space_compression.py::test_reduce_kl_loss_uses_configured_slice
+  /home/user/learning-to-learn/tests/test_search_space_compression.py:333: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+  Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+    assert full.item() == pytest.approx(float(kl_per_dim.sum(dim=1).mean()))
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+173 passed, 2934 warnings in 25.26s
+exit=0 wall=31.691747569

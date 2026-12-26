@@ -1,0 +1,15 @@
+rule       nodes | refined rows that ignore the input embeddings | distinct refined rows | of which computing nodes
+sgd           13 |  13 of  13 |   2 | computing nodes  4, of which latent-independent  4
+sign_sgd      15 |  13 of  15 |   4 | computing nodes  5, of which latent-independent  4
+momentum      17 |  13 of  17 |   4 | computing nodes  5, of which latent-independent  3
+nesterov      20 |  14 of  20 |   7 | computing nodes  6, of which latent-independent  3
+adagrad       26 |  14 of  26 |  12 | computing nodes  9, of which latent-independent  3
+rmsprop       26 |  14 of  26 |  12 | computing nodes  9, of which latent-independent  3
+adam          44 |  19 of  44 |  26 | computing nodes 16, of which latent-independent  5
+adamw         45 |  20 of  45 |  26 | computing nodes 16, of which latent-independent  5
+adabelief     45 |  18 of  45 |  27 | computing nodes 16, of which latent-independent  4
+lion          20 |  16 of  20 |   6 | computing nodes  6, of which latent-independent  4
+
+latent-independent refined embeddings shared by nodes with different attribute targets:
+  135 nodes share one embedding | kind=computing | distinct attribute targets=13 | output_slot values [1.0, 2.0, 3.0] | weight_log10 range (-5.0, 0.0)
+   12 nodes share one embedding | kind=computing | distinct attribute targets=2 | output_slot values [-1.0, 0.0] | weight_log10 range None

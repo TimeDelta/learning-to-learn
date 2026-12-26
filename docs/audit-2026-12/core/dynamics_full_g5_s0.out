@@ -1,0 +1,24 @@
+variant=full generations=5 random_seed=0 (87s)
+generation: valid/population | valid genomes with the live structure of a seed | of those, counted as 'structurally new' by structure_signature | top 30% by fitness with a seed's live structure | best area
+   0: 46/60  seed-structure 38  mislabelled-new 10  top30% seed-structure 17/18  best meta-train area -0.2791
+   1: 37/60  seed-structure 23  mislabelled-new  6  top30% seed-structure 16/18  best meta-train area -0.2791
+   2: 32/60  seed-structure 19  mislabelled-new  9  top30% seed-structure 15/18  best meta-train area -0.2791
+   3: 40/60  seed-structure 22  mislabelled-new 14  top30% seed-structure 14/18  best meta-train area -0.2797
+   4: 43/60  seed-structure 21  mislabelled-new 14  top30% seed-structure 11/18  best meta-train area -0.2805
+
+returned rule:
+  n42 = 0.9*state_0 + 0.1374*gradient
+  n44 = 0.999*state_1 + 0.001*square(gradient + -1*n42)
+  parameter_update = -0.03*((n42 * 0.8361*reciprocal(1.014 + -1*exp(-0.1054*step))) * reciprocal(1e-08 + sqrt(0.5773*(n44 * reciprocal(1 + -1*exp(-0.001001*step))))))
+  next_state_0 = n42
+  next_state_1 = n44
+  structure_signature says structurally new: False
+  live structure equals the seed: adabelief
+  rule_complexity 33; complexity of the live part 33
+  meta-train area log ratio -0.2805 (best tuned seed -0.2791)
+
+held-out, 30 steps, 40 problems: geometric-mean training area ratio / validation ratio
+  returned   area=0.6419 validation=0.7822
+  adabelief  area=0.6511 validation=0.7531   returned faster on 25/40 (p=0.0332)
+  adam       area=0.6572 validation=0.7405   returned faster on 24/40 (p=0.00938)
+  sgd        area=0.6890 validation=0.6975   returned faster on 29/40 (p=0.000123)
