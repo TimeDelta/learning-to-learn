@@ -327,8 +327,9 @@ def test_the_further_rows_describe_the_valid_rules_the_interval_widths_and_the_r
 
 
 def test_the_readme_table_prints_medians_of_counts_exactly_and_rates_to_two_decimals(tmp_path):
-    table = compare.render_readme_table(compare.compare_runs(write_runs(tmp_path, smallest_runs())))
-    assert table.startswith(compare.README_TABLE_BEGIN_MARKER + "\n") and table.endswith(
+    run_directory = write_runs(tmp_path, smallest_runs())
+    table = compare.render_readme_table(compare.compare_runs(run_directory), run_directory)
+    assert table.startswith(compare.readme_table_begin_marker(run_directory) + "\n") and table.endswith(
         compare.README_TABLE_END_MARKER
     )
     assert "| valid optimizers among the 320 decoded proposals | 143.5 [89, 223] | 116.5 [47, 143] |" in table
@@ -538,7 +539,7 @@ def test_runs_that_list_the_rules_in_different_orders_are_refused(tmp_path, caps
 
 def test_the_refusal_of_another_rule_order_does_not_print_the_lists_of_rule_keys(tmp_path, capsys):
     run_directory = tmp_path / "runs"
-    shutil.copytree(COMMITTED_RUN_DIRECTORY, run_directory)
+    shutil.copytree(FIRST_COMPARISON_DIRECTORY, run_directory)
     summary_path = run_directory / "attention_seed1" / "summary.json"
     summary = json.loads(summary_path.read_text())
     rule_keys = summary["teacher_forced_decisions"]["train"]["rule_keys"]
@@ -686,14 +687,24 @@ def test_p_values_and_confidence_levels_are_printed_as_their_exact_decimal_value
             assert "e" not in text.lower()
 
 
-def test_readme_table_of_returns_the_text_between_the_markers_and_refuses_misplaced_markers():
-    begin, end = compare.README_TABLE_BEGIN_MARKER, compare.README_TABLE_END_MARKER
-    block = f"{begin}\n\n| a |\n|---|\n| 1 |\n\n{end}"
-    assert compare.readme_table_of("# Title\n\nno table\n") is None
-    assert compare.readme_table_of(f"# Title\n\n{block}\n\nmore text\n") == block
-    for text in (f"{block}\n{block}", f"{end}\n{begin}", f"{begin}\nno end", f"{end} without a begin"):
+def test_readme_table_of_returns_the_block_of_one_directory_and_refuses_misplaced_markers():
+    begin, other_begin = (compare.readme_table_begin_marker(directory) for directory in ("runs", "other_runs"))
+    end = compare.README_TABLE_END_MARKER
+    block, other_block = f"{begin}\n\n| a |\n|---|\n| 1 |\n\n{end}", f"{other_begin}\n\n| b |\n|---|\n| 2 |\n\n{end}"
+    assert compare.readme_table_of("# Title\n\nno table\n", "runs") is None
+    assert compare.readme_table_of(f"# Title\n\n{other_block}\n", "runs") is None
+    readme_text = f"# Title\n\n{other_block}\n\nmore text\n\n{block}\n\nmore text\n"
+    assert compare.readme_table_of(readme_text, "runs") == block
+    assert compare.readme_table_of(readme_text, "other_runs") == other_block
+    for text in (
+        f"{block}\n{block}",
+        f"{end}\n{begin}",
+        f"{begin}\nno end",
+        f"{block}\n{end} without a begin",
+        f"{begin}\n{other_block}",
+    ):
         with pytest.raises(ValueError, match="encoder comparison tables"):
-            compare.readme_table_of(text)
+            compare.readme_table_of(text, "runs")
 
 
 def test_the_output_option_writes_the_comparison_as_json_and_the_report_holds_every_part(tmp_path, capsys):
@@ -726,10 +737,13 @@ def test_the_help_text_gives_the_values_that_the_checks_and_the_tables_use(capsy
         assert f"``{section}.<split>.{outcome_name}``" in help_text
     for source in compare.DECODED_PROPOSAL_SOURCES:
         assert f"``{source}``" in help_text
-    assert compare.README_TABLE_BEGIN_MARKER.startswith("<!-- encoder comparison tables: begin. ")
+    assert compare.readme_table_begin_marker("runs").startswith("<!-- encoder comparison tables: begin. ")
     assert "``<!-- encoder comparison tables: begin. ... -->``" in help_text
     assert f"``{compare.README_TABLE_END_MARKER}``" in help_text
-    assert compare.COMMITTED_RUN_DIRECTORY in help_text
+    assert (
+        "The begin marker names the directory of the runs, by its path from the top directory of the repository when"
+        " it lies in the repository and otherwise by the path as given." in " ".join(help_text.split())
+    )
     assert (
         "The run of the other encoder at that seed enters no statistic, but it is checked with the other runs, and"
         " a mismatch in it refuses the comparison." in " ".join(help_text.split())
@@ -739,13 +753,17 @@ def test_the_help_text_gives_the_values_that_the_checks_and_the_tables_use(capsy
 # --------------------------------------------------------------------------------------------------
 # The committed runs and the README
 # --------------------------------------------------------------------------------------------------
-COMMITTED_RUN_DIRECTORY = REPOSITORY_ROOT / compare.COMMITTED_RUN_DIRECTORY
+GRAPH_VAE_RESULTS_DIRECTORY = REPOSITORY_ROOT / "results" / "graph_vae"
+FIRST_COMPARISON_DIRECTORY = GRAPH_VAE_RESULTS_DIRECTORY / "encoder_comparison_98ed5a2"
+REPLICATION_DIRECTORY = GRAPH_VAE_RESULTS_DIRECTORY / "encoder_replication_6d00399"
+# Every directory in results/graph_vae holds committed runs; README.md must hold the block of tables of each.
+COMMITTED_RUN_DIRECTORIES = sorted(path for path in GRAPH_VAE_RESULTS_DIRECTORY.iterdir() if path.is_dir())
 
 
-def committed_summaries() -> dict:
+def committed_summaries(run_directory) -> dict:
     return {
         (encoder, training_seed): json.loads(
-            (COMMITTED_RUN_DIRECTORY / f"{encoder}_seed{training_seed}" / "summary.json").read_text()
+            (run_directory / f"{encoder}_seed{training_seed}" / "summary.json").read_text()
         )
         for encoder in (ATTENTION, ASYNCHRONOUS)
         for training_seed in range(8)
@@ -760,15 +778,39 @@ def readme_subsection(heading: str) -> str:
     return readme[start:] if end == -1 else readme[start:end]
 
 
-def test_the_readme_holds_the_block_that_the_readme_table_option_prints_for_the_committed_runs(capsys):
-    readme_block = compare.readme_table_of((REPOSITORY_ROOT / "README.md").read_text())
-    assert readme_block is not None
-    compare.main([str(COMMITTED_RUN_DIRECTORY), "--readme-table"])
+@pytest.mark.parametrize("run_directory", COMMITTED_RUN_DIRECTORIES, ids=lambda directory: directory.name)
+def test_the_readme_holds_the_block_that_the_readme_table_option_prints_for_each_directory_of_committed_runs(
+    run_directory, capsys
+):
+    readme_block = compare.readme_table_of((REPOSITORY_ROOT / "README.md").read_text(), run_directory)
+    assert readme_block is not None, f"README.md holds no block of tables of {run_directory.name}"
+    compare.main([str(run_directory), "--readme-table"])
     assert capsys.readouterr().out == readme_block + "\n"
 
 
+def test_the_readme_holds_no_block_of_tables_but_those_of_the_directories_of_committed_runs():
+    # The test above finds one block for each directory of committed runs, so the count leaves room for no other.
+    readme_text = (REPOSITORY_ROOT / "README.md").read_text()
+    assert readme_text.count(compare.README_TABLE_BEGIN_MARKER_START) == len(COMMITTED_RUN_DIRECTORIES)
+
+
+def test_the_begin_marker_names_a_directory_of_the_repository_by_its_path_from_the_top_directory(tmp_path, monkeypatch):
+    # The begin marker of the first block, as README.md held it when it held one block.
+    marker = (
+        "<!-- encoder comparison tables: begin. Generated by scripts/compare_encoders.py"
+        " results/graph_vae/encoder_comparison_98ed5a2 --readme-table; do not edit by hand. -->"
+    )
+    assert compare.readme_table_begin_marker(FIRST_COMPARISON_DIRECTORY) == marker
+    monkeypatch.chdir(GRAPH_VAE_RESULTS_DIRECTORY)
+    assert compare.readme_table_begin_marker("encoder_comparison_98ed5a2/") == marker
+    outside_directory = tmp_path / "runs"
+    assert compare.readme_table_begin_marker(outside_directory) == marker.replace(
+        "results/graph_vae/encoder_comparison_98ed5a2", outside_directory.as_posix()
+    )
+
+
 def test_the_committed_runs_give_the_primary_result_of_the_plan():
-    comparison = compare.compare_runs(COMMITTED_RUN_DIRECTORY)
+    comparison = compare.compare_runs(FIRST_COMPARISON_DIRECTORY)
     primary = comparison["primary"]
     assert comparison["paired_training_seeds"] == list(range(8)) and comparison["left_out_training_seeds"] == []
     assert primary[ASYNCHRONOUS] == [41, 32, 34, 23, 38, 30, 33, 24]
@@ -779,7 +821,7 @@ def test_the_committed_runs_give_the_primary_result_of_the_plan():
 
 
 def test_the_committed_runs_give_the_numbers_of_the_report_that_the_readme_cites():
-    comparison = compare.compare_runs(COMMITTED_RUN_DIRECTORY)
+    comparison = compare.compare_runs(FIRST_COMPARISON_DIRECTORY)
     per_rule = comparison["per_rule"][TEACHER_FORCED_TRAINING_OUTCOME]
     assert (per_rule["rules"], per_rule["seeds"]) == (96, 8)
     assert per_rule["rules_right_at_more_seeds"] == {ATTENTION: 7, ASYNCHRONOUS: 40}
@@ -804,8 +846,8 @@ def test_the_committed_runs_give_the_numbers_of_the_report_that_the_readme_cites
 
 
 def test_the_readme_text_cites_the_numbers_of_the_committed_runs():
-    comparison = compare.compare_runs(COMMITTED_RUN_DIRECTORY)
-    summaries = committed_summaries()
+    comparison = compare.compare_runs(FIRST_COMPARISON_DIRECTORY)
+    summaries = committed_summaries(FIRST_COMPARISON_DIRECTORY)
     subsection = readme_subsection("### Graph VAE on update-rule graphs")
     descriptive = {row["key"]: row for row in comparison["descriptive"] + comparison["further_descriptive"]}
     tests = {test["endpoint"]: test for test in [comparison["primary"]] + comparison["secondary"]}
@@ -909,23 +951,142 @@ def test_the_readme_text_cites_the_numbers_of_the_committed_runs():
     assert [fragment for fragment in fragments if fragment not in subsection] == []
 
 
-def test_the_committed_directory_holds_the_readme_the_manifest_and_the_16_summaries_only():
-    run_directories = [
+def test_the_readme_text_cites_the_numbers_of_the_replication():
+    replication = compare.compare_runs(REPLICATION_DIRECTORY)
+    first_comparison = compare.compare_runs(FIRST_COMPARISON_DIRECTORY)
+    subsection = readme_subsection("### Graph VAE on update-rule graphs")
+
+    def tests_by_endpoint(comparison: dict) -> dict:
+        return {test["endpoint"]: test for test in [comparison["primary"]] + comparison["secondary"]}
+
+    def rule_counts(run_directory) -> dict:
+        """The counts of scored rules (total, valid, training and held-out rules), the same in every run."""
+        rule_counts_as_text = {json.dumps(summary["rules"]) for summary in committed_summaries(run_directory).values()}
+        assert len(rule_counts_as_text) == 1
+        return json.loads(rule_counts_as_text.pop())
+
+    tests, first_tests = tests_by_endpoint(replication), tests_by_endpoint(first_comparison)
+    descriptive = {row["key"]: row for row in replication["descriptive"]}
+    per_rule = replication["per_rule"][TEACHER_FORCED_TRAINING_OUTCOME]
+    rules, first_rules = rule_counts(REPLICATION_DIRECTORY), rule_counts(FIRST_COMPARISON_DIRECTORY)
+    pair_count = len(replication["paired_training_seeds"])
+    run_count = len(sorted(REPLICATION_DIRECTORY.glob("*/summary.json")))
+    primary, training_same_structure = tests[PRIMARY], tests[TRAINING_SAME_STRUCTURE]
+    attribute_values, held_out = tests[ATTRIBUTE_VALUES_CLOSE], tests[HELD_OUT_TEACHER_FORCED]
+
+    def p_value(test: dict, key: str) -> str:
+        return compare.exact_decimal_text(test[key])
+
+    def median(key: str, encoder: str) -> str:
+        return compare.number_text(descriptive[key][encoder]["median"], descriptive[key]["kind"])
+
+    # The words of the README: "on 26 December 2026", "each of the two comparisons has", "with the other options ... of
+    # the first comparison", "favours", "finds no difference at level 0.05", "goes against", "neither comparison finds
+    # a difference" on held-out rules, "at both held-out endpoints" and "with either encoder".
+    summaries = committed_summaries(REPLICATION_DIRECTORY)
+    first_summaries = committed_summaries(FIRST_COMPARISON_DIRECTORY)
+    assert {summary["run_start"]["start_time"][:10] for summary in summaries.values()} == {"2026-12-26"}
+    assert rules["total"] == first_rules["total"] and len(first_comparison["paired_training_seeds"]) == pair_count
+    for run, summary in summaries.items():
+        arguments, first_arguments = summary["arguments"], first_summaries[run]["arguments"]
+        assert arguments.keys() == first_arguments.keys()
+        assert {key for key in arguments if arguments[key] != first_arguments[key]} == {"random_seed"}
+    assert primary["two_sided_p_value"] < 0.05 and primary["hodges_lehmann_estimate"] > 0
+    assert training_same_structure["holm_adjusted_p_value"] > 0.05
+    assert attribute_values["lower"] == pair_count and attribute_values["hodges_lehmann_estimate"] < 0
+    assert first_tests[ATTRIBUTE_VALUES_CLOSE]["holm_adjusted_p_value"] > 0.05
+    for comparison_tests in (tests, first_tests):
+        for key in (HELD_OUT_TEACHER_FORCED, HELD_OUT_SAME_STRUCTURE):
+            assert comparison_tests[key]["holm_adjusted_p_value"] > 0.05
+    cited_keys = ("higher", "lower", "tied", "two_sided_p_value", "holm_adjusted_p_value", "hodges_lehmann_estimate")
+    held_out_results = {
+        tuple(test[key] for key in cited_keys) + tuple(test["interval"])
+        for test in (tests[HELD_OUT_TEACHER_FORCED], tests[HELD_OUT_SAME_STRUCTURE])
+    }
+    assert len(held_out_results) == 1 and held_out["lower"] == 0
+    for key in (HELD_OUT_TEACHER_FORCED, HELD_OUT_SAME_STRUCTURE):
+        assert median(key, ATTENTION) == median(key, ASYNCHRONOUS)
+    attribute_values_interval = [compare.difference_text(bound, "rate") for bound in attribute_values["interval"]]
+    decoded_valid_optimizers = descriptive["decoded_proposals.valid_optimizers"]
+    decoded_structure_pairs = descriptive["decoded_proposals.distinct_new_valid_structures"]["pairs"]
+    assert decoded_structure_pairs["pairs"] == decoded_valid_optimizers["pairs"]["pairs"] == pair_count
+    assert len(decoded_valid_optimizers["totals"]) == 1
+    fragments = [
+        f"- Limits: each of the two comparisons has one rule set of {rules['total']} rules, one setting of the VAE and"
+        f" {pair_count} pairs (the replication is below).",
+        f"ran at commit `{replication['git_commit'][:7]}` on 26 December 2026",
+        f"With {pair_count} pairs in each comparison, it can also come from chance.",
+        f"Its {run_count} runs (two encoders, `--training-seed`"
+        f" {compare.seeds_text(replication['paired_training_seeds'])}) trained the VAE"
+        f" on the same {rules['train']} rules and held out the same {rules['test']} (`--rules {rules['total']}"
+        f" --random-seed {replication['random_seed']}`; {rules['valid']} of the {rules['total']} rules are valid)",
+        f"in two things: `--random-seed {replication['random_seed']}` sets other problems and another set of rules,"
+        f" and since `{first_comparison['git_commit'][:7]}` the code",
+        f"`python scripts/compare_encoders.py {compare.directory_name_in_the_readme(REPLICATION_DIRECTORY)}"
+        " --readme-table` computes the tables below",
+        f"The primary test favours the asynchronous encoder (p = {p_value(primary, 'two_sided_p_value')}, below the"
+        " level 0.05 of the plan): with it the decoder gets every structure decision right under teacher forcing on"
+        f" more training rules in {primary['higher']} of the {pair_count} pairs and on fewer in {primary['lower']}.",
+        "The Hodges–Lehmann estimate of the difference is"
+        f" {compare.count_text(primary['hodges_lehmann_estimate'])} rules of {rules['train']}, with an interval from"
+        f" {compare.count_text(primary['interval'][0])} to {compare.count_text(primary['interval'][1])}.",
+        f"(constants ignored), in {training_same_structure['higher']} of the {pair_count} pairs (estimate"
+        f" {compare.count_text(training_same_structure['hodges_lehmann_estimate'])} rules, with an unadjusted interval"
+        f" from {compare.count_text(training_same_structure['interval'][0])} to"
+        f" {compare.count_text(training_same_structure['interval'][1])}).",
+        "After Holm's adjustment over the four secondary endpoints the p-value of this endpoint is"
+        f" {p_value(training_same_structure, 'holm_adjusted_p_value')}, so the test finds no difference at level 0.05.",
+        "In the first comparison its Holm-adjusted p-value was"
+        f" {p_value(first_tests[TRAINING_SAME_STRUCTURE], 'holm_adjusted_p_value')}.",
+        f"is lower with the asynchronous encoder in all {attribute_values['lower']} pairs (Holm-adjusted p ="
+        f" {p_value(attribute_values, 'holm_adjusted_p_value')}; estimate"
+        f" {compare.difference_text(attribute_values['hodges_lehmann_estimate'], 'rate')}, with an unadjusted interval"
+        f" from {attribute_values_interval[0]} to {attribute_values_interval[1]}).",
+        f"In the first comparison the share was lower with it in {first_tests[ATTRIBUTE_VALUES_CLOSE]['lower']} of the"
+        f" {pair_count} pairs, and the test found no difference (Holm-adjusted p ="
+        f" {p_value(first_tests[ATTRIBUTE_VALUES_CLOSE], 'holm_adjusted_p_value')}).",
+        "- On held-out rules neither comparison finds a difference.",
+        f"In the replication the asynchronous run is higher in {held_out['higher']} pairs and tied in"
+        f" {held_out['tied']} at both held-out endpoints (p = {p_value(held_out, 'two_sided_p_value')}, Holm-adjusted"
+        f" p = {p_value(held_out, 'holm_adjusted_p_value')}; estimates"
+        f" {compare.count_text(held_out['hodges_lehmann_estimate'])}, with unadjusted intervals from"
+        f" {compare.count_text(held_out['interval'][0])} to {compare.count_text(held_out['interval'][1])}).",
+        f"With either encoder a median of {median(HELD_OUT_TEACHER_FORCED, ATTENTION)} of the {rules['test']} held-out"
+        " rules have every structure decision right under teacher forcing, and a median of"
+        f" {median(HELD_OUT_SAME_STRUCTURE, ATTENTION)} are decoded with the same structure.",
+        f"Rule by rule (descriptive), {per_rule['rules_right_at_more_seeds'][ASYNCHRONOUS]} training rules had every"
+        " structure decision right under teacher forcing at more training seeds with the asynchronous encoder and"
+        f" {per_rule['rules_right_at_more_seeds'][ATTENTION]} at more seeds with attention.",
+        f"{per_rule['rules_right_at_every_seed'][ATTENTION]} were right at every seed with attention and"
+        f" {per_rule['rules_right_at_every_seed'][ASYNCHRONOUS]} with the asynchronous encoder,"
+        f" {per_rule['rules_right_at_every_seed_with_both_encoders']} of them with both.",
+        f"- Among the {decoded_valid_optimizers['totals'][0]} decoded proposals of a run, the asynchronous encoder gave"
+        f" more distinct new valid structures than attention in {decoded_structure_pairs['higher']} of the"
+        f" {pair_count} pairs and fewer valid optimizers in {decoded_valid_optimizers['pairs']['lower']}; the plan did"
+        " not include these comparisons.",
+    ]
+    assert [fragment for fragment in fragments if fragment not in subsection] == []
+
+
+@pytest.mark.parametrize("run_directory", COMMITTED_RUN_DIRECTORIES, ids=lambda directory: directory.name)
+def test_the_committed_directory_holds_the_readme_the_manifest_and_the_16_summaries_only(run_directory):
+    run_names = [
         f"{encoder}_seed{training_seed}" for encoder in (ATTENTION, ASYNCHRONOUS) for training_seed in range(8)
     ]
-    expected_entries = ["README.md", "manifest.json"] + run_directories
-    expected_entries += [f"{run_directory}/summary.json" for run_directory in run_directories]
-    entries = [path.relative_to(COMMITTED_RUN_DIRECTORY).as_posix() for path in COMMITTED_RUN_DIRECTORY.rglob("*")]
+    expected_entries = ["README.md", "manifest.json"] + run_names
+    expected_entries += [f"{run_name}/summary.json" for run_name in run_names]
+    entries = [path.relative_to(run_directory).as_posix() for path in run_directory.rglob("*")]
     assert sorted(entries) == sorted(expected_entries)
 
 
-def test_the_committed_summaries_are_those_of_the_manifest_and_name_their_directory():
-    manifest = json.loads((COMMITTED_RUN_DIRECTORY / "manifest.json").read_text())
-    summary_paths = sorted(COMMITTED_RUN_DIRECTORY.glob("*/summary.json"))
-    assert sorted(manifest["files"]) == [str(path.relative_to(COMMITTED_RUN_DIRECTORY)) for path in summary_paths]
+@pytest.mark.parametrize("run_directory", COMMITTED_RUN_DIRECTORIES, ids=lambda directory: directory.name)
+def test_the_committed_summaries_are_those_of_the_manifest_and_name_their_directory(run_directory):
+    manifest = json.loads((run_directory / "manifest.json").read_text())
+    summary_paths = sorted(run_directory.glob("*/summary.json"))
+    assert sorted(manifest["files"]) == [str(path.relative_to(run_directory)) for path in summary_paths]
     assert len(summary_paths) == 16
     for path in summary_paths:
-        hashes = manifest["files"][str(path.relative_to(COMMITTED_RUN_DIRECTORY))]
+        hashes = manifest["files"][str(path.relative_to(run_directory))]
         assert hashlib.sha256(path.read_bytes()).hexdigest() == hashes["committed_sha256"]
         summary = json.loads(path.read_text())
         assert summary["arguments"]["output_dir"] == path.parent.name

@@ -1,0 +1,70 @@
+{
+  "description": "SHA-256 of the summary.json of each run: as scripts/evaluate_latent_guidance.py wrote it (original) and as committed here (committed). The committed file is the original with the value of arguments.output_dir, the absolute path of the run directory on the work machine, replaced by the name of the run directory.",
+  "git_commit": "6d003990704c3efb17b368ef2295c7128005a36f",
+  "files": {
+    "asynchronous_seed0/summary.json": {
+      "original_sha256": "2b42cbbcfd352fd7f828863a3c39f54def1b0fc643c78dd42b14fd273cdf5805",
+      "committed_sha256": "e75d714e75564a7ac2cffe15bd6e3180b4a0a80dc579f11444782dcd08d7f508"
+    },
+    "asynchronous_seed1/summary.json": {
+      "original_sha256": "47bd5fc00125b3c1828d806924770f2e4f036546519dbb3c235d7fd707c59a4c",
+      "committed_sha256": "0e5c64d2053d03df8538585c56268982bab44ab43e2bd0bbc0fc71a8e239223b"
+    },
+    "asynchronous_seed2/summary.json": {
+      "original_sha256": "282a8cf24b24f1c3f4cb9e359ab94d19ba1a0d0b1c80b8066361628998e4c91e",
+      "committed_sha256": "6a8a3ab29897c43a647a1b2c14893279bd51be2f301a92dd1a78679311f81e8c"
+    },
+    "asynchronous_seed3/summary.json": {
+      "original_sha256": "7c9f1aadf3772041f43cb821276db2bb35812f987e09778c3ca56dd409746155",
+      "committed_sha256": "402c4f49c32d9ce2a020e93fd1ce8f875161f37245556b96b4d48af0d8106654"
+    },
+    "asynchronous_seed4/summary.json": {
+      "original_sha256": "ee128eef9d1dcdd08d5d51f2fb7e32c4c0f1375b8f6f997ea08f55a4e5656067",
+      "committed_sha256": "c69275999b07100f858614214b64e6030410936bbc8485056364a270d53aefd6"
+    },
+    "asynchronous_seed5/summary.json": {
+      "original_sha256": "ffc8bdded78b3791e179201af9295a3a20fc4904ddede737dff1cfb05635466a",
+      "committed_sha256": "6881c88bedf3ec8956f91834510f44fa33ab692d3095d8863bb8830b9b37d60a"
+    },
+    "asynchronous_seed6/summary.json": {
+      "original_sha256": "e3b3051671cbf3dc63d9ce0a6271d819d2f6ea35afdffa0f8a9d44b59ae19de7",
+      "committed_sha256": "86830b9b78bca53c3daff39451a57abb809d87234cfe6ec298ca0cc8f94ee3e6"
+    },
+    "asynchronous_seed7/summary.json": {
+      "original_sha256": "f2f26fe86c6751a6fc280f160f07a8aa8cb89cc80b36aac40c3bb4b236708ba2",
+      "committed_sha256": "b0ac0c824898c90844dd70c49c11246e5799a2b08b3f05d80fd4727d45513cca"
+    },
+    "attention_seed0/summary.json": {
+      "original_sha256": "6a3b4bfc4f7bda89c53c498ea62ebd724a4d3296b4838eea886e9cc80c82f7f0",
+      "committed_sha256": "184ee5c45a1f1d06c71c27971d6549778edffb94aebeb7383d7db1094c069e56"
+    },
+    "attention_seed1/summary.json": {
+      "original_sha256": "f8a8bb4105dc9f55a49faa1c6d83b7faa0ba4adcc4e12be0d5269167974514b4",
+      "committed_sha256": "67f4cca139549741c90a1ac33a191c8dc4b5ac8d035720ab077503bd86fa0ff5"
+    },
+    "attention_seed2/summary.json": {
+      "original_sha256": "becaba40fadca2cc2af791b7e080bcc8be03af2f65d5a0f6f78ab82ee501b367",
+      "committed_sha256": "137f63c3d6f77857c176f52f7c0d58b4caaebdaaee5e243b15bc5e4a09e567bd"
+    },
+    "attention_seed3/summary.json": {
+      "original_sha256": "05f07a146d6805e059005ed809293d876947571acf21851526d3d86548dc0132",
+      "committed_sha256": "06f68a6133ceb437a2aa02f8668387ca1826f233492da6354a850ee137eb851c"
+    },
+    "attention_seed4/summary.json": {
+      "original_sha256": "a17ce1926b725c9051eeebea7b8229036b1b1d42cda13e848faf423b7ea40f9f",
+      "committed_sha256": "1676cb88d5bce21817914987af4990e16ce1c8e178a0547c6c2e4bb99cfb86de"
+    },
+    "attention_seed5/summary.json": {
+      "original_sha256": "84f54907239f57e8c366f20db3b6a28e747d29d9332a9a38a695cff11f6c5ee4",
+      "committed_sha256": "8837fe02c1a437ebc1d2d023400dd173432b363e350f0ecfebf98fe07c965e7a"
+    },
+    "attention_seed6/summary.json": {
+      "original_sha256": "9edb4f3512120179728fbdb0e72da71ca488705ab7b795d52ff83c0ef30b2060",
+      "committed_sha256": "c208eb6a9a2ea44c208ce663d17e6de4cd28d607b410085a38e95a11320fee21"
+    },
+    "attention_seed7/summary.json": {
+      "original_sha256": "156d5858faa5c9bf8d63e07782a673e7dead492eb159b5070871de8485912436",
+      "committed_sha256": "23b4ed2fe66c7f813ff8e2938e54787cacee7577cebb7d07ee4566a1de3e1e83"
+    }
+  }
+}
