@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 import torch
 from conftest import load_script
-from update_rule_test_helpers import connect, empty_rule, load_update_rule_config, set_node
+from update_rule_test_helpers import WORKER_STATE_NAMES, connect, empty_rule, load_update_rule_config, set_node
 
 import evolve_update_rules
 import update_rule_evaluation
@@ -648,8 +648,9 @@ def test_a_worker_scores_with_the_scoring_path_of_its_evaluator(
         pass
     assert pool_arguments["processes"] == 2
     assert pool_arguments["initializer"] is update_rule_evaluation._initialize_worker
-    assert pool_arguments["initargs"] == (problems, 3, "per_problem")
-    for name in ("_worker_problems", "_worker_steps", "_worker_scoring_path"):
+    # The fourth and the fifth arguments are the expected code and the change times of its files, None outside a run.
+    assert pool_arguments["initargs"] == (problems, 3, "per_problem", None, None)
+    for name in WORKER_STATE_NAMES:
         monkeypatch.setattr(update_rule_evaluation, name, getattr(update_rule_evaluation, name))
     update_rule_evaluation._initialize_worker(*pool_arguments["initargs"])
     update_rule_evaluation._score_in_worker(build_seed_genomes(genome_config)["adam"])

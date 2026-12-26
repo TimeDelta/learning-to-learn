@@ -1,16 +1,20 @@
 import copy
+import dataclasses
 import hashlib
 import json
 import logging
 import math
+import os
 import random
+import shutil
+import sys
 import types
 
 import numpy as np
 import pytest
 import torch
 from torch.func import functional_call
-from update_rule_test_helpers import connect, empty_rule, set_node
+from update_rule_test_helpers import WORKER_STATE_NAMES, connect, empty_rule, set_node
 
 import evolve_update_rules
 import update_rule_evaluation
@@ -59,12 +63,17 @@ from update_rule_evaluation import (
     LOG_RATIO_CAP,
     LOG_RATIO_FLOOR,
     SCORE_FIELDS,
+    TENSOR_FUNCTION_SETS,
+    CodeChangedDuringRun,
+    ExpectedCode,
     FamilyStandardization,
     ProblemOutcome,
     RuleEvaluator,
     RuleScore,
     capped_log_ratio,
     diverged_outcome,
+    expecting_code,
+    file_sha256,
     one_intra_op_thread,
     rule_content_key,
     run_rule_on_problem,
@@ -456,6 +465,216 @@ def test_worker_processes_give_the_scores_of_a_single_process(seeds):
         actual = worker_evaluator.score_many(genomes)
     for expected_score, actual_score in zip(expected, actual):
         assert _scores_are_equal(expected_score, actual_score)
+
+
+# --------------------------------------------------------------------------------------------------
+# The code that a run expects
+# --------------------------------------------------------------------------------------------------
+def expected_code_of_this_checkout() -> ExpectedCode:
+    """What a run started now would expect: the start record of the repository files that this process has loaded
+    and of the NEAT config."""
+    code = evolve_update_rules.code_state(
+        evolve_update_rules.DEFAULT_CONFIG_FILE, evolve_update_rules.loaded_source_files()
+    )
+    return evolve_update_rules.code_expectation(code)
+
+
+def test_worker_processes_that_expect_the_code_they_load_give_the_scores_of_a_single_process(seeds):
+    problems = make_problem_suite(TRAINING_FAMILIES, 1, random_seed=4)
+    genomes = [seeds[name] for name in ("sgd", "momentum", "rmsprop", "adam")]
+    with RuleEvaluator(problems, steps=5) as single_process_evaluator:
+        expected = single_process_evaluator.score_many(genomes)
+    with expecting_code(expected_code_of_this_checkout()):
+        with RuleEvaluator(problems, steps=5, worker_count=2) as worker_evaluator:
+            actual = worker_evaluator.score_many(genomes)
+    for expected_score, actual_score in zip(expected, actual):
+        assert _scores_are_equal(expected_score, actual_score)
+
+
+def test_worker_processes_that_load_code_other_than_the_expected_raise_on_the_first_scoring_call(seeds, monkeypatch):
+    """The comparison in this process before the workers start is left out, as for a file changed while they
+    start, so that the workers meet the differences."""
+    monkeypatch.setattr(update_rule_evaluation, "check_recorded_source_files", lambda code: None)
+    problems = make_problem_suite(TRAINING_FAMILIES, 1, random_seed=4)
+    code = expected_code_of_this_checkout()
+    assert {"update_rule_graph.py", "update_rule_problems.py"} <= set(code.source_file_sha256)
+    source_file_sha256 = {**code.source_file_sha256, "update_rule_graph.py": "0" * 64}
+    del source_file_sha256["update_rule_problems.py"]
+    with expecting_code(dataclasses.replace(code, source_file_sha256=source_file_sha256)):
+        with RuleEvaluator(problems, steps=5, worker_count=2) as worker_evaluator:
+            with pytest.raises(CodeChangedDuringRun) as raised:
+                worker_evaluator.score_many([seeds["sgd"], seeds["adam"]])
+    message = str(raised.value)
+    assert f"update_rule_graph.py: SHA-256 {code.source_file_sha256['update_rule_graph.py']}" in message
+    assert "update_rule_problems.py: a repository file that the start record does not list" in message
+    assert update_rule_evaluation.expected_code() is None
+
+
+def test_an_evaluator_compares_the_recorded_files_and_reads_their_change_times_before_it_starts_its_workers(
+    monkeypatch,
+):
+    """A worker that cannot import a recorded file ends before its initializer runs, and a pool replaces it with a
+    new one without end, so the evaluator compares the files before it starts the pool."""
+    initializer_arguments_of_the_pools = []
+
+    class _ContextOfPoolsThatRunNothing:
+        def Pool(self, processes, initializer, initargs):
+            initializer_arguments_of_the_pools.append(initargs)
+            return types.SimpleNamespace(close=lambda: None, join=lambda: None, terminate=lambda: None)
+
+    monkeypatch.setattr(
+        update_rule_evaluation.multiprocessing, "get_context", lambda method: _ContextOfPoolsThatRunNothing()
+    )
+    problems = make_problem_suite(["least_squares"], 1, random_seed=4)
+    code = expected_code_of_this_checkout()
+    with expecting_code(code):
+        with RuleEvaluator(problems, steps=3, worker_count=2):
+            pass
+    change_times = update_rule_evaluation.recorded_file_change_times(code)
+    assert None not in change_times.values()
+    assert initializer_arguments_of_the_pools == [(problems, 3, "batched", code, change_times)]
+    source_file_sha256 = {**code.source_file_sha256, "update_rule_graph.py": "0" * 64}
+    with expecting_code(dataclasses.replace(code, source_file_sha256=source_file_sha256)):
+        with pytest.raises(CodeChangedDuringRun) as raised:
+            RuleEvaluator(problems, steps=3, worker_count=2)
+    assert len(initializer_arguments_of_the_pools) == 1
+    assert str(raised.value) == (
+        "the code differs from the start record of the run when a pool of workers is to start: update_rule_graph.py:"
+        f" SHA-256 {code.source_file_sha256['update_rule_graph.py']}, the start record has {'0' * 64}"
+    )
+
+
+def test_a_worker_reports_a_recorded_file_written_after_its_pool_started(tmp_path, monkeypatch, seeds):
+    """The worker can have loaded the file while it differed, even when it has the recorded SHA-256 again."""
+    for name in WORKER_STATE_NAMES:
+        monkeypatch.setattr(update_rule_evaluation, name, getattr(update_rule_evaluation, name))
+    file_names = ("kept.py", "rewritten.py")
+    for file_name in file_names:
+        (tmp_path / file_name).write_text("value = 1\n")
+    code = ExpectedCode(
+        str(tmp_path), {name: file_sha256(tmp_path / name) for name in file_names}, config_file_sha256="0" * 64
+    )
+    change_times = update_rule_evaluation.recorded_file_change_times(code)
+    rewritten_file = tmp_path / "rewritten.py"
+    rewritten_file.write_text("value = 2\n")
+    rewritten_file.write_text("value = 1\n")
+    # The modification time is set as well, for a file system whose clock does not tell the writes apart.
+    os.utime(rewritten_file, ns=(os.stat(rewritten_file).st_atime_ns, change_times["rewritten.py"][0] + 1))
+    for file_name in file_names:
+        module = types.ModuleType(f"module_of_the_test_{file_name[:-3]}")
+        module.__file__ = str(tmp_path / file_name)
+        monkeypatch.setitem(sys.modules, module.__name__, module)
+    update_rule_evaluation._initialize_worker(
+        make_problem_suite(["least_squares"], 1, random_seed=4), 3, "batched", code, change_times
+    )
+    with pytest.raises(CodeChangedDuringRun) as raised:
+        update_rule_evaluation._score_in_worker(seeds["sgd"])
+    assert str(raised.value).endswith(
+        "differs from the start record of the run: rewritten.py: written after the pool of workers started, so a"
+        " worker can have loaded a content other than the recorded one (the SHA-256 that the file has now is the"
+        " recorded one)"
+    )
+
+
+def test_a_worker_compares_its_modules_before_a_task_and_again_after_it(tmp_path, monkeypatch, seeds):
+    """A module that scoring loads is compared before the score is used, and the next task stops before it
+    scores."""
+    for name in WORKER_STATE_NAMES:
+        monkeypatch.setattr(update_rule_evaluation, name, getattr(update_rule_evaluation, name))
+    (tmp_path / "loaded_while_scoring.py").write_text("value = 1\n")
+    recorded_sha256 = {"loaded_while_scoring.py": hashlib.sha256(b"value = 0\n").hexdigest()}
+    update_rule_evaluation._initialize_worker(
+        make_problem_suite(["least_squares"], 1, random_seed=4),
+        3,
+        "batched",
+        ExpectedCode(str(tmp_path), recorded_sha256, config_file_sha256="0" * 64),
+    )
+    real_score_rule = update_rule_evaluation.score_rule
+    scored_genomes = []
+
+    def score_rule_that_loads_a_module(genome, *arguments):
+        scored_genomes.append(genome)
+        module = types.ModuleType("module_of_the_test_loaded_while_scoring")
+        module.__file__ = str(tmp_path / "loaded_while_scoring.py")
+        monkeypatch.setitem(sys.modules, module.__name__, module)
+        return real_score_rule(genome, *arguments)
+
+    monkeypatch.setattr(update_rule_evaluation, "score_rule", score_rule_that_loads_a_module)
+    for genome in (seeds["sgd"], seeds["adam"]):
+        with pytest.raises(CodeChangedDuringRun, match="loaded_while_scoring.py: SHA-256"):
+            update_rule_evaluation._score_in_worker(genome)
+    assert scored_genomes == [seeds["sgd"]]
+
+
+def test_a_worker_compares_the_repository_modules_that_it_loads_after_it_started(tmp_path, monkeypatch, seeds):
+    for name in WORKER_STATE_NAMES:
+        monkeypatch.setattr(update_rule_evaluation, name, getattr(update_rule_evaluation, name))
+    for file_name, text in (("unchanged.py", "value = 1\n"), ("changed.py", "value = 2\n"), ("unlisted.py", "")):
+        (tmp_path / file_name).write_text(text)
+    recorded_sha256 = {
+        "unchanged.py": file_sha256(tmp_path / "unchanged.py"),
+        "changed.py": hashlib.sha256(b"value = 0\n").hexdigest(),
+    }
+    problems = make_problem_suite(["least_squares"], 1, random_seed=4)
+    update_rule_evaluation._initialize_worker(
+        problems, 3, "batched", ExpectedCode(str(tmp_path), recorded_sha256, config_file_sha256="0" * 64)
+    )
+
+    def load_module_of(file_name):
+        module = types.ModuleType(f"module_of_the_test_{file_name[:-3]}")
+        module.__file__ = str(tmp_path / file_name)
+        monkeypatch.setitem(sys.modules, module.__name__, module)
+
+    expected_score = score_rule(seeds["sgd"], TENSOR_FUNCTION_SETS, problems, 3)
+    assert _scores_are_equal(update_rule_evaluation._score_in_worker(seeds["sgd"]), expected_score)
+    load_module_of("unchanged.py")
+    assert _scores_are_equal(update_rule_evaluation._score_in_worker(seeds["sgd"]), expected_score)
+    load_module_of("changed.py")
+    load_module_of("unlisted.py")
+    for _ in range(2):  # the worker stays stopped
+        with pytest.raises(CodeChangedDuringRun) as raised:
+            update_rule_evaluation._score_in_worker(seeds["sgd"])
+        assert str(raised.value).endswith(
+            f"changed.py: SHA-256 {file_sha256(tmp_path / 'changed.py')}, the start record has"
+            f" {recorded_sha256['changed.py']}; unlisted.py: a repository file that the start record does not list"
+        )
+
+
+def test_a_neat_config_changed_after_the_start_record_makes_the_next_load_raise(tmp_path):
+    config_file = tmp_path / "neat-config-update-rules"
+    shutil.copyfile(evolve_update_rules.DEFAULT_CONFIG_FILE, config_file)
+    code = evolve_update_rules.code_state(str(config_file), [], repository_directory=str(tmp_path))
+    with expecting_code(evolve_update_rules.code_expectation(code)):
+        assert load_neat_config(str(config_file)).pop_size == load_neat_config().pop_size
+        config_file.write_text(config_file.read_text() + "# a comment added during the run\n")
+        with pytest.raises(CodeChangedDuringRun, match=f"the NEAT config {config_file} has the SHA-256"):
+            load_neat_config(str(config_file))
+    # Outside a run no config is checked.
+    assert load_neat_config(str(config_file)).pop_size == load_neat_config().pop_size
+
+
+def test_the_neat_config_is_compared_before_and_after_it_is_parsed(tmp_path, monkeypatch):
+    """A config that can no longer be parsed raises CodeChangedDuringRun and not a parse error, and a config changed
+    while it is parsed raises in the same load."""
+    config_file = tmp_path / "neat-config-update-rules"
+    shutil.copyfile(evolve_update_rules.DEFAULT_CONFIG_FILE, config_file)
+    original_text = config_file.read_text()
+    code = evolve_update_rules.code_state(str(config_file), [], repository_directory=str(tmp_path))
+    real_config_type = evolve_update_rules.neat.Config
+
+    def config_that_changes_while_it_is_parsed(*arguments):
+        config = real_config_type(*arguments)
+        config_file.write_text(original_text + "# a comment added while the config was parsed\n")
+        return config
+
+    with expecting_code(evolve_update_rules.code_expectation(code)):
+        config_file.write_text("a line before every section\n" + original_text)
+        with pytest.raises(CodeChangedDuringRun, match="the NEAT config"):
+            load_neat_config(str(config_file))
+        config_file.write_text(original_text)
+        monkeypatch.setattr(evolve_update_rules.neat, "Config", config_that_changes_while_it_is_parsed)
+        with pytest.raises(CodeChangedDuringRun, match="the NEAT config"):
+            load_neat_config(str(config_file))
 
 
 # --------------------------------------------------------------------------------------------------
@@ -1033,6 +1252,21 @@ def test_candidate_pool_keeps_rules_with_equal_scores_once_and_keeps_the_simpler
     best = pool.best()
     assert [scored_rule.selection_value for scored_rule in best] == [-5.0, -4.0]
     assert rule_complexity(best[0].genome) == 1 and best[0].order_of_appearance == 0
+
+
+def test_candidate_pool_keeps_the_rule_taken_first_of_two_structures_with_equal_scores_not_the_simpler_one():
+    """Rules with equal per-problem scores count once across structures too, but there the rule taken first in
+    the rounds is kept, not the one of lowest complexity."""
+    more_complex_rule, simpler_rule = _rule_of_one_activation("sign", 0.1), _gradient_rule(0.1)
+    assert structure_signature(more_complex_rule) != structure_signature(simpler_rule)
+    assert rule_complexity(more_complex_rule) > rule_complexity(simpler_rule)
+    pool = CandidatePool(candidate_count=3)
+    pool.add(more_complex_rule, _scored_by_value(-5.0), -5.0)
+    pool.add(simpler_rule, _scored_by_value(-5.0), -5.0)
+    assert pool.structure_count == 2
+    best = pool.best()
+    assert len(best) == 1 and best[0].order_of_appearance == 0
+    assert structure_signature(best[0].genome) == structure_signature(more_complex_rule)
 
 
 def test_candidate_pool_keeps_the_best_rules_of_each_structure_and_prunes_to_twice_the_candidate_count():

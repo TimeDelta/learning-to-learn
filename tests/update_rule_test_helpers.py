@@ -19,6 +19,18 @@ from update_rule_graph import (
 )
 from utility import repository_file
 
+# The module variables of update_rule_evaluation.py that _initialize_worker sets in a worker process.
+WORKER_STATE_NAMES = (
+    "_worker_problems",
+    "_worker_steps",
+    "_worker_scoring_path",
+    "_worker_expected_code",
+    "_worker_file_change_times",
+    "_worker_compared_module_names",
+    "_worker_compared_files",
+    "_worker_code_differences",
+)
+
 
 def load_update_rule_config():
     """The shipped NEAT configuration of the update-rule search."""

@@ -1,4 +1,5 @@
-"""Mutation of update rules: weights per connection, then at most one other change per child (decision D9)."""
+"""Mutation of update rules: weights per connection, then at most one other change per mutation (decision D9); and
+crossover, which can change more."""
 
 import copy
 import itertools
@@ -343,6 +344,89 @@ def test_the_constants_only_search_makes_no_structural_change(neat_config):
                 assert child.connections[connection_key].enabled == connection.enabled
                 weight_changes += child.connections[connection_key].weight != connection.weight
     assert weight_changes > 0 and bias_changes > 0
+
+
+def _child_of_crossover(neat_config, first_parent, second_parent):
+    """What neat-python's reproduction makes of two parents before it mutates the child."""
+    child = UpdateRuleGenome(0)
+    child.configure_crossover(first_parent, second_parent, neat_config.genome_config)
+    return child
+
+
+def test_crossover_takes_the_enabled_flag_and_the_activation_of_a_gene_of_both_parents_from_either(neat_config):
+    """A child has the genes of the fitter parent, and a gene of both parents takes each attribute from either:
+    the child can lose a connection (disabled, with no node on it) or have a split connection enabled next to
+    the path that replaced it, and a node can get the activation of the other parent."""
+    neat_config.genome_config.weight_mutate_rate = 0.0
+    random.seed(13)
+    parent = copy.deepcopy(build_seed_genomes(neat_config.genome_config)["momentum"])
+    split = copy.deepcopy(parent)
+    assert split.mutate(_with_only(neat_config, "add_node").genome_config) == "add_node"
+    (split_key,) = _gene_differences(parent, split)["enabled_changed"]
+    (new_node_key,) = set(split.nodes) - set(parent.nodes)
+    changed_activation = copy.deepcopy(parent)
+    assert changed_activation.mutate(_with_only(neat_config, "change_activation").genome_config) == "change_activation"
+    ((changed_node_key, _),) = _gene_differences(parent, changed_activation)["attributes_changed"]
+    flags_and_nodes = set()
+    activations = set()
+    for fitter_parent, other_parent in ((parent, split), (split, parent), (parent, changed_activation)):
+        fitter_parent.fitness, other_parent.fitness = 1.0, 0.0
+        for _ in range(40):
+            child = _child_of_crossover(neat_config, other_parent, fitter_parent)
+            assert set(child.nodes) == set(fitter_parent.nodes)
+            assert set(child.connections) == set(fitter_parent.connections)
+            if other_parent is changed_activation:
+                activations.add(child.nodes[changed_node_key].activation)
+            else:
+                flags_and_nodes.add((child.connections[split_key].enabled, new_node_key in child.nodes))
+    # (True, False) and (False, True) are the two parents.
+    assert flags_and_nodes == {(True, False), (False, True), (False, False), (True, True)}
+    assert activations == {
+        parent.nodes[changed_node_key].activation,
+        changed_activation.nodes[changed_node_key].activation,
+    }
+
+
+def test_crossover_in_the_constants_only_search_mixes_only_weights_and_biases(neat_config):
+    seeds = build_seed_genomes(neat_config.genome_config)
+    output_keys = set(OUTPUT_KEY_BY_NAME.values())
+    for first_seed, second_seed in itertools.combinations(seeds.values(), 2):
+        assert not set(first_seed.connections) & set(second_seed.connections)
+        assert set(first_seed.nodes) & set(second_seed.nodes) == output_keys
+    for seed in seeds.values():
+        for output_key in output_keys:
+            output_node = seed.nodes[output_key]
+            assert (output_node.activation, output_node.aggregation, output_node.response) == ("identity", "sum", 1.0)
+    apply_search_mode(neat_config.genome_config, "constants_only")
+    neat_config.genome_config.bias_mutate_rate = 0.5  # so that parents of one seed rule differ in their biases
+    random.seed(14)
+    parents = []
+    for seed in seeds.values():
+        for _ in range(3):
+            parent = copy.deepcopy(seed)
+            for _ in range(4):
+                parent.mutate(neat_config.genome_config)
+            parent.fitness = random.random()
+            parents.append(parent)
+    mixed_biases = mixed_weights = 0
+    for first_parent, second_parent in itertools.product(parents, repeat=2):
+        child = _child_of_crossover(neat_config, first_parent, second_parent)
+        fitter_parent = max(first_parent, second_parent, key=lambda parent: parent.fitness)
+        assert set(child.nodes) == set(fitter_parent.nodes)
+        assert set(child.connections) == set(fitter_parent.connections)
+        assert all(connection.enabled for connection in child.connections.values())
+        for node_key, node in fitter_parent.nodes.items():
+            child_node = child.nodes[node_key]
+            assert (child_node.activation, child_node.aggregation, child_node.response) == (
+                node.activation,
+                node.aggregation,
+                node.response,
+            )
+            mixed_biases += child_node.bias != node.bias
+        mixed_weights += any(
+            child.connections[key].weight != connection.weight for key, connection in fitter_parent.connections.items()
+        )
+    assert mixed_biases > 0 and mixed_weights > 0
 
 
 def test_a_bias_change_that_the_bias_bound_undoes_is_no_change_and_raises_nothing(neat_config):

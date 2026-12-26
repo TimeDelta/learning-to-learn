@@ -6,8 +6,16 @@ so a negative difference means that the candidate ended lower on that problem. A
 when both rules reach the floor or both diverge on a problem, and on every problem when the two rules make the
 same updates.
 
-One comparison, with the problems as the unit. Test and estimate refer to the same quantity and both use
-ranks, so the value given to a failed problem (the cap on a diverged run) counts only through its order.
+One comparison, with the problems as the unit. Test and estimate refer to the same quantity. The test uses
+the value given to a failed problem (the cap on a diverged run) only through the signs of the differences and
+the order of their absolute values; another value changes that order when it moves the absolute difference of
+a failed problem past the one of another problem, for example of a problem at the floor. The sign of the
+estimate, the median of the Walsh averages, also uses that value only through these signs and this order: a
+Walsh average is positive when the one of its two differences that is larger in absolute value is positive.
+The exception is a sample in which half of the Walsh averages are negative and half positive; the estimate is
+then the mean of a negative and a positive one, and its sign can depend on that value. The size of the
+estimate, its interval and its one-sided bound can depend on that value when enough problems failed for one of
+the two rules only, since they can then be Walsh averages of a failed problem.
 
 * ``exact_signed_rank_test`` is the Wilcoxon signed-rank test (Wilcoxon 1945) with Pratt's treatment of zero
   differences (Pratt 1959): the absolute differences are ranked with the zeros included, tied values share the

@@ -344,18 +344,35 @@ def test_runs_may_differ_in_the_arguments_that_do_not_define_the_protocol(smalle
 
 @pytest.mark.parametrize(
     "entry",
-    ["SHA-256 of update_rule_statistics.py", "SHA-256 of the NEAT config", "torch version"],
+    [
+        "SHA-256 of update_rule_statistics.py",
+        "SHA-256 of the NEAT config",
+        "torch version",
+        "neat_python_commit",
+        "torch_cpu_capability",
+        "environment variable MKL_CBWR",
+        "cpu_instruction_set_flags",
+    ],
 )
 def test_runs_whose_code_version_differs_are_refused_without_the_flag_and_listed_with_it(
     smallest_runs, tmp_path, entry
 ):
     def change(protocol, selection, summary):
+        environment = protocol["environment"]
         if entry == "SHA-256 of update_rule_statistics.py":
             protocol["code"]["source_file_sha256"]["update_rule_statistics.py"] = "0" * 64
         elif entry == "SHA-256 of the NEAT config":
             protocol["code"]["config_file_sha256"] = "0" * 64
+        elif entry == "torch version":
+            environment["torch"] = "0.0.0"
+        elif entry == "neat_python_commit":
+            environment["neat_python_commit"] = "0" * 40
+        elif entry == "torch_cpu_capability":
+            environment["torch_cpu_capability"] = "a capability of the test"
+        elif entry == "environment variable MKL_CBWR":
+            environment["instruction_set_variables"]["MKL_CBWR"] = "a value of the test"
         else:
-            protocol["environment"]["torch"] = "0.0.0"
+            environment["cpu_instruction_set_flags"] = ["a flag of the test"]
 
     directories = [smallest_runs / "run_1", copy_of_run(smallest_runs / "run_2", tmp_path / "run_2", change=change)]
     with pytest.raises(summarize.RunsRefused, match=f"--allow-differing-code allows it(.|\n)*{entry}"):
@@ -394,7 +411,7 @@ def test_a_run_whose_code_changed_while_it_ran_is_refused_without_the_flag(small
     assert "  - the code changed while these runs ran: task seed 2 (search seed 2)" in summarize.render_report(extract)
 
 
-def test_commits_changed_files_and_platforms_are_listed_but_do_not_refuse_runs(smallest_runs, tmp_path):
+def test_commits_changed_files_platforms_and_thread_counts_are_listed_but_do_not_refuse_runs(smallest_runs, tmp_path):
     # The runs of the fixture record the git state of the working tree that runs the tests, which may have
     # changed files of its own; the first run is given a clean tree so that the second run's change is a difference.
     def record_a_clean_tree(protocol, selection, summary):
@@ -404,6 +421,8 @@ def test_commits_changed_files_and_platforms_are_listed_but_do_not_refuse_runs(s
         protocol["code"]["git_commit"] = "0" * 40
         protocol["code"]["git_changed_tracked_files"] = ["README.md"]
         protocol["environment"]["platform"] = "another platform"
+        protocol["environment"]["cpu_model"] = "another processor"
+        protocol["environment"]["thread_count_variables"]["OMP_NUM_THREADS"] = "a value of the test"
 
     directories = [
         copy_of_run(smallest_runs / "run_1", tmp_path / "run_1", change=record_a_clean_tree),
@@ -411,7 +430,13 @@ def test_commits_changed_files_and_platforms_are_listed_but_do_not_refuse_runs(s
     ]
     extract = summarize.build_extract(directories)
     listed_entries = [difference["entry"] for difference in extract["analysis"]["differences"]["listed_only"]]
-    assert listed_entries == ["git commit", "changed tracked files", "platform"]
+    assert listed_entries == [
+        "git commit",
+        "changed tracked files",
+        "platform",
+        "cpu_model",
+        "environment variable OMP_NUM_THREADS",
+    ]
     assert "do not decide their code (listed, not compared)" in summarize.render_report(extract)
 
 
@@ -810,6 +835,51 @@ def test_failure_counts_beside_the_estimates_are_summed_over_the_runs(smallest_r
     assert {row["failure counts of the held-out problems behind the numbers"] for row in rows} == {
         "6 problems of 2 runs; diverged: candidate 1, comparator 2; ended above the initial validation loss:"
         " candidate 3, comparator 4, only the candidate 1, only the comparator 2"
+    }
+
+
+def test_failure_counts_and_the_table_of_the_runs_leave_out_the_numbers_that_no_task_seed_value_uses(
+    smallest_run_record,
+):
+    """Task seed 1 has a run with a number and a run whose selection failed, so it is without a rule; task seed 2
+    has one run with a number. Only the run of task seed 2 is behind the numbers, and the table of the runs says
+    that the number of the other run of task seed 1 is not used and which run has none."""
+    runs = [
+        synthetic_run(smallest_run_record, 1, 1, estimate=-1.0),
+        with_failed_selection(synthetic_run(smallest_run_record, 1, 2, estimate=-2.0)),
+        synthetic_run(smallest_run_record, 2, 2, estimate=-3.0),
+    ]
+    for run, problem_count in zip(runs, (5, 7, 11)):
+        for claim in run["primary"]["claims"].values():
+            for family_record in claim["by_family"].values():
+                family_record["problem_count"] = problem_count
+    extract = combined(runs)
+    for claim in extract["analysis"]["primary_claims"].values():
+        for statistics in claim["by_family"].values():
+            assert statistics["value_by_task_seed"] == {"1": None, "2": -3.0}
+            assert (statistics["failure_counts"]["run_count"], statistics["failure_counts"]["problem_count"]) == (1, 11)
+    report = summarize.render_report(extract)
+    by_family_rows = table_after(report, "### By training family over task seeds")
+    assert {
+        row["failure counts of the held-out problems behind the numbers"].split(";")[0] for row in by_family_rows
+    } == {"11 problems of 1 run"}
+    cells_and_notes_about_the_number = {}
+    for row in table_after(report, "### Per run"):
+        notes_about_the_number = tuple(
+            note for note in row["notes"].split("; ") if note.startswith(("number not used", "without a rule"))
+        )
+        cells_and_notes_about_the_number.setdefault((row["task seed"], row["search seed"]), set()).add(
+            (row["number used for the task seed"], notes_about_the_number)
+        )
+    assert cells_and_notes_about_the_number == {
+        ("1", "1"): {
+            (
+                "not used (the task seed is without a rule)",
+                ("number not used: the run of task seed 1 with search seed 2 has no number",),
+            )
+        },
+        ("1", "2"): {("none (without a rule)", (f"without a rule: {summarize.failed_selection_reason('evolved')}",))},
+        ("2", "2"): {(summarize.format_estimate(-3.0), ())},
     }
 
 

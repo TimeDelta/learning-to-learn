@@ -165,7 +165,9 @@ class LogScaleConnectionGene(DefaultConnectionGene):
     SIGN_FLIP_PROBABILITY the sign flips.
 
     Mutation changes the weight only. Whether a connection is enabled changes when a node is added on it
-    (it is disabled) and when a new connection with the same ends is made (it is enabled again).
+    (it is disabled), when a new connection with the same ends is made (it is enabled again) and in crossover,
+    which takes the flag, like the weight, from either parent when both have the connection
+    (``neat.genes.BaseGene.crossover``).
     """
 
     LOG_SCALE_STDEV = 0.35
@@ -191,7 +193,7 @@ SEED_RECORD_ATTRIBUTES: Tuple[str, ...] = ("seed_name", "hyperparameters", "lear
 
 
 class UpdateRuleGenome(neat.DefaultGenome):
-    """``neat.DefaultGenome`` with the tensor function sets and with at most one change per child besides
+    """``neat.DefaultGenome`` with the tensor function sets and with at most one change per mutation besides
     weight changes.
 
     ``neat.DefaultGenome.mutate`` draws every structural operator, and every attribute of every gene,
@@ -211,9 +213,20 @@ class UpdateRuleGenome(neat.DefaultGenome):
     on an enabled connection only and passes on what the connection carried, so the rule computes what it
     computed before until a later change alters the node. With every setting but ``bias_mutate_rate`` at
     zero only weights and biases change: a search over constants.
+
+    Crossover is the one of ``neat.DefaultGenome.configure_crossover``, which this class keeps: the child has
+    the genes of the fitter parent, and a gene that both parents have takes each attribute from either parent
+    with probability 1/2. At most one change besides weight changes is therefore a property of ``mutate``, not
+    of a child of the reproduction (``neat.DefaultReproduction`` crosses two parents and then mutates the
+    child). Crossover can change the enabled flag of a connection and the activation and aggregation of a node,
+    so it can disable a connection that has no node on it or enable a split connection again next to the path
+    that replaced it. That needs structural mutations: in a search over constants every genome keeps the graph
+    of its seed rule with every connection enabled, two seed rules share no connection and no hidden node
+    (``build_seed_genomes``) and the output nodes that they share are all the identity of a sum with response 1,
+    so crossover there mixes only weights and biases.
     """
 
-    # (setting that holds the probability, per child, of a change of this kind; name of the change)
+    # (setting that holds the probability, per mutation, of a change of this kind; name of the change)
     SINGLE_CHANGE_SETTINGS: Tuple[Tuple[str, str], ...] = (
         ("conn_add_prob", "add_connection"),
         ("node_add_prob", "add_node"),
@@ -237,7 +250,7 @@ class UpdateRuleGenome(neat.DefaultGenome):
         if probability_of_a_change > 1.0:
             setting_names = ", ".join(setting_name for setting_name, _ in cls.SINGLE_CHANGE_SETTINGS)
             raise ValueError(
-                f"{setting_names} are probabilities per child of changes that exclude each other; their sum"
+                f"{setting_names} are probabilities per mutation of changes that exclude each other; their sum"
                 f" is {probability_of_a_change:g}, above 1"
             )
         return genome_config
@@ -346,8 +359,11 @@ class UpdateRuleGenome(neat.DefaultGenome):
 
         The connection is disabled and replaced by a connection of weight 1 into the new node and one with
         the old weight out of it. The new node is the identity of a sum with bias 0 and response 1, so the
-        rule computes what it computed before. A disabled connection is never split: that would add a second
-        path next to the one that replaced it.
+        rule computes what it computed before. A disabled connection is never split. When a mutation disables
+        a connection it puts a node on it, and splitting the connection again would add a second path next to
+        the one that replaced it. A later deletion of that node, or a crossover, can leave a disabled connection
+        with no node on it. A new connection with the same ends (``mutate_add_connection``) or a crossover (see
+        the class docstring) can enable a split connection again, which can then be split a second time.
         """
         live_connection_keys = self._live_connection_keys()
         if not live_connection_keys:
