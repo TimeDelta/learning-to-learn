@@ -36,7 +36,21 @@ What a run does
        NEAT from the tuned seed rules with every structural mutation switched off: each genome keeps the graph
        of one seed rule and only connection weights and node biases change.
    ``structure_and_constants`` evolution
-       NEAT as configured: a child may also get one structural change (``UpdateRuleGenome.mutate``).
+       NEAT as configured: a mutation may also make one structural change (``UpdateRuleGenome.mutate``), and
+       crossover can change the structure of a child too (below).
+
+   In every later generation the ``elitism`` best genomes of a species are kept unchanged, and every other
+   genome is made by neat-python's ``DefaultReproduction``: two parents are crossed
+   (``DefaultGenome.configure_crossover``) and the result is mutated once. The child has the genes of the
+   fitter parent (on equal fitness, of the second parent drawn), and a gene that both parents have takes each
+   attribute from either parent with probability 1/2 (the weight and the enabled flag of a connection; the
+   bias, response, activation and aggregation of a node). At most one change besides weight changes is
+   therefore a property of ``mutate``, not of a child: in the ``structure_and_constants`` evolution crossover
+   can disable a connection that has no node on it, enable a split connection again next to the path that
+   replaced it and give a node the activation or the aggregation of the other parent. In the ``constants_only``
+   evolution every genome keeps the graph of its seed rule with every connection enabled, and the seed rules
+   share no connection and no hidden node (the output nodes that they share are all the identity of a sum with
+   response 1), so crossover there mixes only weights and biases.
 
    The first two are controls for the claim "evolution found a new rule": a gain that they also reach comes
    from tuning constants, not from a new structure. The first generation holds every tuned seed rule once
@@ -52,14 +66,17 @@ What a run does
    training loss otherwise) and rule complexity. Ties within a front are broken by ``--selection-objective``.
 4. Selection, by the same procedure for every method. The grid of a seed rule, the random search of a seed
    rule and each evolution hand over up to ``--selection-candidates`` of their rules on the meta-training
-   problems: valid rules only, unless a method has none; the best first by selection value; rules with equal
-   per-problem scores count once (the one of lowest complexity is kept); taken in rounds over structures
-   (``structure_signature``), that is, the best rule of every structure, then the second best of every
-   structure and so on. The grid and the random search of a seed rule have a single structure, so they hand
-   over their best rules. Of the candidates, the one with the lowest selection value on the selection problems
-   among those valid there is the method's rule; when none is valid there, the first candidate is, and the
-   record says so. With ``--selection-problems 0`` the meta-training problems take the place of the selection
-   problems. The best tuned seed rule of the primary analysis is resolved here (``resolve_best_tuned_seed``).
+   problems, the best first by selection value and taken in rounds over structures (``structure_signature``),
+   that is, the best rule of every structure, then the second best of every structure and so on. The grid and
+   the random search of a seed rule take them from their valid rules, or from all their rules when none is
+   valid; an evolution takes them from its valid rules only, so an evolution without a valid rule hands over
+   none and its method has no rule. Rules with equal per-problem scores count once (``CandidatePool``): within
+   one structure the one of lowest complexity is kept, across structures the one taken first in the rounds.
+   The grid and the random search of a seed rule have a single structure, so they hand over their best rules.
+   Of the candidates, the one with the lowest selection value on the selection problems among those valid there
+   is the method's rule; when none is valid there, the first candidate is, and the record says so. With
+   ``--selection-problems 0`` the meta-training problems take the place of the selection problems. The best
+   tuned seed rule of the primary analysis is resolved here (``resolve_best_tuned_seed``).
    Every selected rule is then checked at ``--long-horizon-steps`` (``check_rules_at_horizon``, family by
    family): on the selection problems for the training families and, as it is, on the retuning problems for
    the held-out families. ``selection.json`` and ``rules.pkl`` are written before any held-out problem is
@@ -132,14 +149,35 @@ logs their names (``files_of_an_earlier_run``). All JSON files write a missing n
     ``task_seed``, ``search_seed`` and ``largest_generation_count`` (``largest_generation_count_for``).
     ``problem_sets``: for ``meta_training``, ``selection``, ``held_out`` and ``retuning``, the ``seed`` passed
     to ``make_problem_suite``, ``families``, ``problems_per_family``, ``seed_by_family`` (seed plus the
-    family's offset) and ``problem_digests`` (SHA-256 of each problem's family, training data and validation data).
+    family's offset) and ``problem_digests`` (``problem_digest``: SHA-256 of every field of each problem that
+    enters a score, from the family, the loss, the batch size and the structure of the model to the initial
+    parameters and the training and validation data).
     ``steps_without_sample_reuse``: the largest number of steps in which no streaming problem uses a training
     sample twice (null without streaming problems); ``largest_horizon_steps``.
     ``code``: ``git_commit``, ``git_changed_tracked_files``, ``git_untracked_files`` (empty outside a git
     checkout), ``source_file_sha256`` (the repository files of the Python modules this process has loaded,
-    tests left out), ``config_file_sha256`` and ``config_text``.
-    ``environment``: the versions ``python``, ``torch``, ``numpy``, ``scipy`` and ``neat_python`` and the
-    ``platform``.
+    tests left out), ``config_file_sha256`` and ``config_text``. The record is read before the problems are
+    drawn, when the run has loaded every repository module that it loads, and the run expects it until it ends
+    (``update_rule_evaluation.expecting_code``). The run stops with
+    ``update_rule_evaluation.CodeChangedDuringRun``, which names the file, when one of these files has another
+    SHA-256 as a pool of worker processes is to start and when a ``load_neat_config`` finds another SHA-256 of
+    the config. It also stops in a task of a worker process that has loaded a repository file with another
+    SHA-256, one written after its pool started or one that the record does not list. Not covered are the
+    installed libraries and a file or the config changed after this process read it and before the record was
+    read; a file that cannot be imported, written while the workers of a pool start, holds the run until it can
+    be imported again (``update_rule_evaluation``).
+    ``environment`` (``environment_description``): the versions ``python``, ``torch``, ``numpy``, ``scipy`` and
+    ``neat_python``, the ``platform``, ``neat_python_commit`` (``vcs_info.commit_id`` of the direct_url.json of
+    the installed neat-python), ``torch_cpu_capability`` (``torch.backends.cpu.get_cpu_capability``),
+    ``torch_blas_info``, ``torch_lapack_info``, ``torch_mkl_version`` and ``torch_mkldnn_version`` (lines of
+    ``torch.__config__.show``), ``numpy_blas_name`` and ``numpy_blas_version`` (``numpy.show_config``),
+    ``instruction_set_variables`` (the values of the environment variables ``ATEN_CPU_CAPABILITY``,
+    ``MKL_CBWR``, ``MKL_ENABLE_INSTRUCTIONS``, ``ONEDNN_MAX_CPU_ISA``, ``NPY_DISABLE_CPU_FEATURES``,
+    ``NPY_ENABLE_CPU_FEATURES`` and ``OPENBLAS_CORETYPE``),
+    ``thread_count_variables`` (the values of ``OMP_NUM_THREADS``, ``MKL_NUM_THREADS`` and
+    ``OPENBLAS_NUM_THREADS``), ``cpu_model`` and ``cpu_instruction_set_flags`` (the flags of the families of
+    ``CPU_FLAG_PREFIXES``, from /proc/cpuinfo). An entry that is missing, unset or would hold a path is null, so
+    that no path of this machine enters it.
     ``validity``, ``budget``, ``selection``: the rules of steps 3 and 4 in words.
     ``primary_analysis``: ``candidate``, ``candidate_search_mode``, ``candidate_is_run`` and
     ``reason_without_candidate`` (null when the candidate is run), ``comparison`` (the key of
@@ -157,7 +195,8 @@ logs their names (``files_of_an_earlier_run``). All JSON files write a missing n
     ``selection_objective``, ``score_field``, ``fixed_weighting`` (``center`` and ``scale`` by family and
     score field).
     ``methods``: for every rule name (the seed rule names, the same names with ``_random_search`` and the
-    names of the evolutions that ran): ``method`` (``learning_rate_grid``, ``random_search`` or
+    names of the evolutions that handed over a rule; an evolution without a valid rule has no entry):
+    ``method`` (``learning_rate_grid``, ``random_search`` or
     ``evolution``), ``seed_rule``, ``search_mode``, ``candidate_count``, ``distinct_structure_count``,
     ``distinct_score_count_on_selection_problems``, ``selection_values``, ``valid_on_selection_problems``,
     ``valid_candidate_count``, ``no_candidate_valid``, ``selected_candidate_index``, ``selected_selection_value``,
@@ -183,7 +222,11 @@ logs their names (``files_of_an_earlier_run``). All JSON files write a missing n
     ``protocol`` and ``selection``: the contents of the two files above.
     ``code_at_end``: ``code`` read again; ``code_changed_during_run`` and ``code_differences`` say whether
     and where it differs from ``protocol["code"]`` in the commit, the changed tracked files or a SHA-256; the
-    untracked files are not compared, since the run's own files can be among them.
+    untracked files are not compared, since the run's own files can be among them. A change that the start of
+    a pool, a task of a worker process or ``load_neat_config`` meets stops the run before (``code`` above), so
+    these entries hold the changes that the run met nowhere else: of the commit and the changed tracked files,
+    of a file changed after the last pool of the run started (at any time with ``--workers 1``) and of the
+    config changed after its last load.
     ``seed_rule_tuning``: by seed rule, ``default_learning_rate``, ``best_factor``,
     ``best_factor_is_at_grid_edge``, ``has_valid_factor``, ``candidate_count_handed_to_selection``,
     ``selection_value_by_factor``, ``family_mean_by_factor`` and ``diverged_problem_count_by_factor``;
@@ -290,6 +333,7 @@ import os
 import pickle
 import platform
 import random
+import re
 import subprocess
 import sys
 import time
@@ -311,9 +355,14 @@ from update_rule_evaluation import (
     LOG_RATIO_CAP,
     SCORE_FIELDS,
     SCORING_PATHS,
+    ExpectedCode,
     FamilyStandardization,
     RuleEvaluator,
     RuleScore,
+    check_config_file,
+    expecting_code,
+    file_sha256,
+    repository_source_file,
     rule_content_key,
 )
 from update_rule_graph import (
@@ -1946,9 +1995,41 @@ def retune_update_scales(
 # Problem sets
 # --------------------------------------------------------------------------------------------------
 def problem_digest(problem: EvaluationProblem) -> str:
-    """SHA-256 of a problem's family, training data and validation data."""
-    digest = hashlib.sha256(problem.family.encode())
-    for tensor in (problem.train_inputs, problem.train_targets, problem.validation_inputs, problem.validation_targets):
+    """SHA-256 of every field of a problem that enters a score, in a fixed order.
+
+    First a JSON header: the family, the loss, the batch size, the type and the printed structure of the model,
+    the names, shapes and dtypes of the parameters and the buffers of the model, the names and shapes of the
+    parameters of the problem and the shapes and dtypes of the tensors below. Then the bytes of the initial
+    parameters, of the training inputs and targets, of the validation inputs and targets and of the buffers of the
+    model. The values of the parameters of the model do not enter a score (``EvaluationProblem.loss`` replaces
+    them by the parameters it is given), and ``details`` and ``generating_parameters`` only describe how the
+    problem was drawn.
+    """
+    model = problem.model
+    tensors = [
+        ("initial_flat_parameters", problem.initial_flat_parameters),
+        ("train_inputs", problem.train_inputs),
+        ("train_targets", problem.train_targets),
+        ("validation_inputs", problem.validation_inputs),
+        ("validation_targets", problem.validation_targets),
+    ] + [(f"model buffer {name}", buffer) for name, buffer in model.named_buffers()]
+    header = {
+        "family": problem.family,
+        "loss_name": problem.loss_name,
+        "batch_size": problem.batch_size,
+        "model_type": f"{type(model).__module__}.{type(model).__qualname__}",
+        "model_structure": repr(model),
+        "model_parameters": [
+            [name, list(parameter.shape), str(parameter.dtype)] for name, parameter in model.named_parameters()
+        ],
+        "model_buffers": [[name, list(buffer.shape), str(buffer.dtype)] for name, buffer in model.named_buffers()],
+        "problem_parameters": [
+            [name, list(shape)] for name, shape in zip(problem.parameter_names, problem.parameter_shapes)
+        ],
+        "tensors": [[name, list(tensor.shape), str(tensor.dtype)] for name, tensor in tensors],
+    }
+    digest = hashlib.sha256(json.dumps(header, sort_keys=True).encode())
+    for _, tensor in tensors:
         digest.update(tensor.detach().cpu().contiguous().numpy().tobytes())
     return digest.hexdigest()
 
@@ -2013,35 +2094,12 @@ def draw_problem_sets(
 # --------------------------------------------------------------------------------------------------
 # Code version and environment
 # --------------------------------------------------------------------------------------------------
-def file_sha256(path) -> str:
-    with open(path, "rb") as handle:
-        return hashlib.sha256(handle.read()).hexdigest()
-
-
 def loaded_source_files(repository_directory: str = REPOSITORY_DIRECTORY) -> List[str]:
     """Paths, relative to ``repository_directory``, of the Python files of every module this process has loaded
-    from it, the tests left out.
-
-    A module whose ``__file__`` is not an absolute path of a file is left out: ``torch.classes`` and
-    ``torch.ops`` give the bare names ``_classes.py`` and ``_ops.py``, which would otherwise resolve against the
-    working directory."""
+    from it, the tests left out (``update_rule_evaluation.repository_source_file``)."""
     root = Path(repository_directory).resolve()
-    relative_paths = set()
-    for module in list(sys.modules.values()):
-        module_file = getattr(module, "__file__", None)
-        if not module_file or not module_file.endswith(".py") or not os.path.isabs(module_file):
-            continue
-        path = Path(module_file).resolve()
-        if not path.is_file():
-            continue
-        try:
-            relative_path = path.relative_to(root)
-        except ValueError:
-            continue
-        if relative_path.parts[0] == "tests" or "site-packages" in relative_path.parts:
-            continue
-        relative_paths.add(relative_path.as_posix())
-    return sorted(relative_paths)
+    relative_paths = {repository_source_file(module, root) for module in list(sys.modules.values())}
+    return sorted(relative_path for relative_path in relative_paths if relative_path is not None)
 
 
 def git_state(repository_directory: str = REPOSITORY_DIRECTORY) -> Dict[str, object]:
@@ -2103,14 +2161,114 @@ def code_differences(start: Dict, end: Dict) -> List[str]:
     return differences
 
 
+def code_expectation(code: Dict) -> ExpectedCode:
+    """What a run expects of its code until it ends (``update_rule_evaluation.expecting_code``): the SHA-256 of the
+    source files and of the NEAT config of ``code``, a record of ``code_state``."""
+    return ExpectedCode(
+        repository_directory=REPOSITORY_DIRECTORY,
+        source_file_sha256=dict(code["source_file_sha256"]),
+        config_file_sha256=code["config_file_sha256"],
+    )
+
+
+# Environment variables that choose the instruction sets of torch, MKL, oneDNN, NumPy and the OpenBLAS of NumPy, so
+# that they can change a score, and environment variables that set the thread counts of OpenMP, MKL and OpenBLAS.
+INSTRUCTION_SET_VARIABLES = (
+    "ATEN_CPU_CAPABILITY",
+    "MKL_CBWR",
+    "MKL_ENABLE_INSTRUCTIONS",
+    "ONEDNN_MAX_CPU_ISA",
+    "NPY_DISABLE_CPU_FEATURES",
+    "NPY_ENABLE_CPU_FEATURES",
+    "OPENBLAS_CORETYPE",
+)
+THREAD_COUNT_VARIABLES = ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS")
+# The families of instruction-set flags of /proc/cpuinfo that the environment record holds.
+CPU_FLAG_PREFIXES = ("avx", "fma", "sse", "ssse", "amx")
+
+
+def _without_a_path(value: Optional[str]) -> Optional[str]:
+    """``value``, or None when it is missing or holds a path."""
+    if value is None or "/" in value or "\\" in value:
+        return None
+    return value
+
+
+def torch_build_description(config_text: str) -> Dict[str, Optional[str]]:
+    """The BLAS and MKL entries of ``torch.__config__.show()``: ``BLAS_INFO``, ``LAPACK_INFO`` and the lines that
+    name the Math Kernel Library and MKL-DNN; None for an entry that the text lacks or that holds a path."""
+    lines = [line.strip().removeprefix("- ") for line in config_text.splitlines()]
+
+    def build_setting(name: str) -> Optional[str]:
+        match = re.search(rf"\b{name}=([^,\s]*)", config_text)
+        return _without_a_path(match.group(1)) if match else None
+
+    def line_naming(*words: str) -> Optional[str]:
+        return _without_a_path(next((line for line in lines if any(word in line for word in words)), None))
+
+    return {
+        "torch_blas_info": build_setting("BLAS_INFO"),
+        "torch_lapack_info": build_setting("LAPACK_INFO"),
+        "torch_mkl_version": line_naming("Math Kernel Library"),
+        "torch_mkldnn_version": line_naming("MKL-DNN", "oneDNN"),
+    }
+
+
+def cpu_description(cpuinfo_text: Optional[str]) -> Dict[str, object]:
+    """The model name and the instruction-set flags of ``CPU_FLAG_PREFIXES`` of the first processor of the text of
+    /proc/cpuinfo; None for both without the text, and for an entry that the text lacks."""
+    model_name = flags = None
+    for line in (cpuinfo_text or "").splitlines():
+        key, _, value = line.partition(":")
+        if key.strip() == "model name" and model_name is None:
+            model_name = _without_a_path(value.strip())
+        elif key.strip() == "flags" and flags is None:
+            flags = sorted(flag for flag in value.split() if flag.startswith(CPU_FLAG_PREFIXES))
+    return {"cpu_model": model_name, "cpu_instruction_set_flags": flags}
+
+
+def numpy_blas_description() -> Dict[str, Optional[str]]:
+    """The name and the version of the BLAS that NumPy reports; None for an entry that it does not report or that
+    holds a path."""
+    try:
+        blas = np.show_config(mode="dicts")["Build Dependencies"]["blas"]
+    except Exception:  # a NumPy without this report
+        blas = {}
+    return {
+        "numpy_blas_name": _without_a_path(blas.get("name")),
+        "numpy_blas_version": _without_a_path(blas.get("version")),
+    }
+
+
+def neat_python_commit() -> Optional[str]:
+    """The git commit from which the installed neat-python was built (``vcs_info.commit_id`` of its
+    direct_url.json); None without one."""
+    try:
+        from importlib.metadata import distribution
+
+        direct_url_text = distribution("neat-python").read_text("direct_url.json")
+        return _without_a_path(json.loads(direct_url_text)["vcs_info"]["commit_id"]) if direct_url_text else None
+    except Exception:  # no package metadata, no direct_url.json or no vcs_info in it
+        return None
+
+
 def environment_description() -> Dict[str, object]:
-    """The versions of the libraries a result depends on and the platform."""
+    """The versions of the libraries a result depends on, the builds and the instruction sets of the numerical
+    libraries, the processor and the platform, without a path of this machine."""
     try:
         from importlib.metadata import version
 
         neat_version = version("neat-python")
     except Exception:  # the package metadata is missing
         neat_version = "unknown"
+    try:
+        cpuinfo_text: Optional[str] = Path("/proc/cpuinfo").read_text()
+    except OSError:
+        cpuinfo_text = None
+    try:
+        cpu_capability = _without_a_path(torch.backends.cpu.get_cpu_capability())
+    except AttributeError:  # a torch without it
+        cpu_capability = None
     return {
         "python": platform.python_version(),
         "torch": torch.__version__,
@@ -2118,6 +2276,15 @@ def environment_description() -> Dict[str, object]:
         "scipy": scipy.__version__,
         "neat_python": neat_version,
         "platform": platform.platform(),
+        "neat_python_commit": neat_python_commit(),
+        "torch_cpu_capability": cpu_capability,
+        **torch_build_description(torch.__config__.show()),
+        **numpy_blas_description(),
+        "instruction_set_variables": {
+            name: _without_a_path(os.environ.get(name)) for name in INSTRUCTION_SET_VARIABLES
+        },
+        "thread_count_variables": {name: _without_a_path(os.environ.get(name)) for name in THREAD_COUNT_VARIABLES},
+        **cpu_description(cpuinfo_text),
     }
 
 
@@ -2156,10 +2323,13 @@ BUDGET_TEXT = (
     " the budget is used and scores the genomes of its last generation in order while the budget lasts."
 )
 SELECTION_TEXT = (
-    "Every method hands over up to selection_candidates rules: valid rules only unless it has none, best first"
-    " by selection value on the meta-training problems, rules with equal per-problem scores once (the simplest"
-    " kept), taken in rounds over structures. The candidate with the lowest selection value on the selection"
-    " problems among those valid there is the method's rule; when none is valid, the first candidate is, and"
+    "Every method hands over up to selection_candidates rules, best first by selection value on the"
+    " meta-training problems and taken in rounds over structures. The grid and the random search of a seed rule"
+    " take them from their valid rules, or from all their rules when none is valid; an evolution takes them from"
+    " its valid rules only, so an evolution without a valid rule hands over none and its method has no rule."
+    " Rules with equal per-problem scores count once: within one structure the simplest is kept, across structures"
+    " the one taken first in the rounds. The candidate with the lowest selection value on the selection problems"
+    " among those valid there is the method's rule; when none is valid, the first candidate is, and"
     " no_candidate_valid says so."
 )
 SECONDARY_ANALYSES_TEXT = (
@@ -2350,7 +2520,12 @@ def _print_primary_analysis(primary_analysis: Dict) -> None:
 # Command line
 # --------------------------------------------------------------------------------------------------
 def load_neat_config(config_file: str = DEFAULT_CONFIG_FILE, population_size: Optional[int] = None):
-    """The NEAT config of the update-rule search, with ``pop_size`` replaced when ``population_size`` is given."""
+    """The NEAT config of the update-rule search, with ``pop_size`` replaced when ``population_size`` is given.
+
+    Inside a run (``update_rule_evaluation.expecting_code``) a config whose SHA-256, before or after it is read, is
+    not the one of the start record raises ``CodeChangedDuringRun``."""
+    config_path = repository_file(config_file)
+    check_config_file(config_path)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         config = neat.Config(
@@ -2358,8 +2533,9 @@ def load_neat_config(config_file: str = DEFAULT_CONFIG_FILE, population_size: Op
             neat.DefaultReproduction,
             neat.DefaultSpeciesSet,
             neat.DefaultStagnation,
-            repository_file(config_file),
+            config_path,
         )
+    check_config_file(config_path)
     if population_size is not None:
         config.pop_size = int(population_size)
     return config
@@ -2459,8 +2635,8 @@ def build_argument_parser() -> argparse.ArgumentParser:
         "--selection-candidates",
         type=int,
         default=10,
-        help="Candidates that every method (the grid and the random search of each seed rule, each evolution)"
-        " hands over to selection.",
+        help="Largest number of candidates that every method (the grid and the random search of each seed rule,"
+        " each evolution) hands over to selection.",
     )
     parser.add_argument("--workers", type=int, default=1, help="Worker processes that score rules.")
     parser.add_argument(
@@ -2679,9 +2855,10 @@ class MetaTrainingSearches:
 
 
 def _write_protocol(
-    args: argparse.Namespace, problem_sets: Dict[str, ProblemSet], all_problems: List, source_files: List[str]
+    args: argparse.Namespace, problem_sets: Dict[str, ProblemSet], all_problems: List, code: Dict
 ) -> Dict:
-    """Write protocol.json, the plan of the run, before any rule is scored; return its contents."""
+    """Write protocol.json, the plan of the run with its code record ``code``, before any rule is scored; return
+    its contents."""
     protocol = {
         "arguments": protocol_arguments(args),
         "task_seed": args.task_seed,
@@ -2690,7 +2867,7 @@ def _write_protocol(
         "problem_sets": {name: problem_set.record() for name, problem_set in problem_sets.items()},
         "steps_without_sample_reuse": steps_without_sample_reuse(all_problems),
         "largest_horizon_steps": max(args.steps, args.long_horizon_steps),
-        "code": code_state(args.config_file, source_files),
+        "code": code,
         "environment": environment_description(),
         "validity": VALIDITY_TEXT,
         "budget": BUDGET_TEXT,
@@ -3033,8 +3210,26 @@ def _print_run_results(args: argparse.Namespace, summary: Dict, candidate_names:
 
 
 def run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> Dict:
-    """Run the protocol of the module docstring with resolved arguments and return the summary."""
+    """Run the protocol of the module docstring with resolved arguments and return the summary.
+
+    The code record of protocol.json is read first, before the problems are drawn: a run has then loaded every
+    repository module that it loads. The run expects that code until it ends (``code_expectation`` and
+    ``update_rule_evaluation.expecting_code``), also when it raises."""
     run_start = time.perf_counter()
+    source_files = loaded_source_files()
+    code = code_state(args.config_file, source_files)
+    with expecting_code(code_expectation(code)):
+        return _run_with_the_code_record(args, parser, run_start, source_files, code)
+
+
+def _run_with_the_code_record(
+    args: argparse.Namespace,
+    parser: argparse.ArgumentParser,
+    run_start: float,
+    source_files: List[str],
+    code: Dict,
+) -> Dict:
+    """``run`` after the code record ``code`` of ``source_files`` is read."""
     elapsed_seconds_by_stage: Dict[str, float] = {}
 
     problem_sets = draw_problem_sets(
@@ -3049,8 +3244,7 @@ def run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> Dict:
     all_problems = [problem for problem_set in problem_sets.values() for problem in problem_set.problems]
     check_horizons(parser, args, all_problems)
     prepare_output_directory(args.output_dir)
-    source_files = loaded_source_files()
-    protocol = _write_protocol(args, problem_sets, all_problems, source_files)
+    protocol = _write_protocol(args, problem_sets, all_problems, code)
     _seed_everything(args.search_seed)
 
     searches = _search_on_meta_training(args, problem_sets, elapsed_seconds_by_stage)

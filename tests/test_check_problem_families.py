@@ -26,6 +26,7 @@ from conftest import load_script
 from scipy.stats import rankdata, spearmanr
 
 import evolve_update_rules
+import update_rule_evaluation
 from update_rule_evaluation import (
     INVALID_SCORE,
     LOG_RATIO_CAP,
@@ -865,6 +866,16 @@ class ReplacedGateRun:
     direct_problem_set_records: Dict[int, Dict]
 
 
+def replaced_run_arguments(output_path) -> List[str]:
+    """The arguments of main for the task seeds, families and problem counts of the runs with check_family
+    replaced."""
+    arguments = ["--task-seeds", *map(str, REPLACED_RUN_TASK_SEEDS), "--families", *REPLACED_RUN_FAMILIES]
+    arguments += ["--meta-training-problems", str(REPLACED_RUN_META_TRAINING_PROBLEMS)]
+    arguments += ["--held-out-problems", str(REPLACED_RUN_HELD_OUT_PROBLEMS)]
+    arguments += ["--steps", "5", "--long-horizon-steps", "8", "--output", str(output_path)]
+    return arguments
+
+
 def run_with_check_family_replaced(patch: pytest.MonkeyPatch, output_path) -> ReplacedGateRun:
     """Run main on two task seeds and the families of REPLACED_RUN_VERDICTS with check_family replaced by a function
     that scores no rule and returns the verdicts of the (task seed, family) whose direct draw gives its problems."""
@@ -903,13 +914,9 @@ def run_with_check_family_replaced(patch: pytest.MonkeyPatch, output_path) -> Re
         return replaced_family_result(*REPLACED_RUN_VERDICTS[drawn_task_seed_and_family[0]][family])
 
     patch.setattr(gate, "check_family", replaced_check_family)
-    arguments = ["--task-seeds", *map(str, REPLACED_RUN_TASK_SEEDS), "--families", *REPLACED_RUN_FAMILIES]
-    arguments += ["--meta-training-problems", str(REPLACED_RUN_META_TRAINING_PROBLEMS)]
-    arguments += ["--held-out-problems", str(REPLACED_RUN_HELD_OUT_PROBLEMS)]
-    arguments += ["--steps", "5", "--long-horizon-steps", "8", "--output", str(output_path)]
     printed = io.StringIO()
     with contextlib.redirect_stdout(printed):
-        returned = gate.main(arguments)
+        returned = gate.main(replaced_run_arguments(output_path))
     return ReplacedGateRun(returned, output_path.read_text(), printed.getvalue(), calls, direct_problem_set_records)
 
 
@@ -1040,6 +1047,31 @@ def test_a_change_of_the_code_during_the_run_is_recorded(tmp_path, monkeypatch):
     assert written["code_at_end"]["source_file_sha256"][gate.SCRIPT_PATH] == "changed"
     assert written["code_changed_during_run"] is True
     assert written["code_differences"] == [f"source_file_sha256: {gate.SCRIPT_PATH}"]
+
+
+def test_the_check_expects_the_code_of_its_start_record_until_it_returns_or_raises(tmp_path, monkeypatch):
+    expected_during_the_check = []
+
+    def check_family_that_records_the_expected_code(family, meta_training_problems, held_out_problems, *arguments):
+        expected_during_the_check.append(update_rule_evaluation.expected_code())
+        return replaced_family_result(True, True, True)
+
+    monkeypatch.setattr(gate, "check_family", check_family_that_records_the_expected_code)
+    with contextlib.redirect_stdout(io.StringIO()):
+        returned = gate.main(replaced_run_arguments(tmp_path / "returns.json"))
+    assert len(expected_during_the_check) == len(REPLACED_RUN_TASK_SEEDS) * len(REPLACED_RUN_FAMILIES)
+    expected_code = evolve_update_rules.code_expectation(returned["code"])
+    assert all(code == expected_code for code in expected_during_the_check)
+    assert gate.SCRIPT_PATH in expected_code.source_file_sha256
+    assert update_rule_evaluation.expected_code() is None
+
+    def check_family_that_raises(*arguments):
+        raise RuntimeError("a check of a family that fails")
+
+    monkeypatch.setattr(gate, "check_family", check_family_that_raises)
+    with pytest.raises(RuntimeError, match="a check of a family that fails"):
+        gate.main(replaced_run_arguments(tmp_path / "raises.json"))
+    assert update_rule_evaluation.expected_code() is None
 
 
 # --------------------------------------------------------------------------------------------------

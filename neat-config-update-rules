@@ -16,12 +16,16 @@ feed_forward            = True
 initial_connection      = unconnected
 
 # Mutation (update_rule_graph.UpdateRuleGenome.mutate): every connection mutates its weight with
-# probability weight_mutate_rate; then a child gets at most one other change. The seven settings
+# probability weight_mutate_rate; then a mutation makes at most one other change. The seven settings
 #     conn_add_prob node_add_prob activation_mutate_rate aggregation_mutate_rate bias_mutate_rate
 #     conn_delete_prob node_delete_prob
-# are the probabilities, per child, of a change of each kind. The kinds exclude each other, so the sum of
-# the seven (0.3) is the probability that a child gets such a change. They are not neat-python's rates per
-# gene, and the other node settings below (response, replace rates) are read but not used.
+# are the probabilities, per mutation, of a change of each kind. The kinds exclude each other, so the sum of
+# the seven (0.3) is the probability that a mutation makes such a change. They are not neat-python's rates
+# per gene, and the other node settings below (response, replace rates) are read but not used.
+#
+# A child of the reproduction is a crossover of two parents, mutated once. Crossover takes each attribute of
+# a gene that both parents have from either parent, so it can also change whether a connection is enabled
+# and the activation and aggregation of a node (step 3 of the docstring of evolve_update_rules.py).
 #
 # A node is added on an enabled connection only. It is identity(sum(...)) with bias 0 and response 1,
 # whatever the defaults below say, so the rule computes what it computed before the change.
@@ -66,7 +70,8 @@ conn_delete_prob        = 0.021
 node_add_prob           = 0.06
 node_delete_prob        = 0.009
 
-# A connection is disabled only when a node is added on it; no mutation flips the flag at random.
+# A mutation disables a connection only when it adds a node on it and flips no flag at random; crossover
+# can take the flag of a connection that both parents have from either parent.
 enabled_default         = True
 enabled_mutate_rate     = 0.0
 

@@ -18,9 +18,11 @@ import shutil
 import subprocess
 
 import pytest
+import torch
 import yaml
 
 import evolve_update_rules
+import update_rule_evaluation
 from evolve_update_rules import (
     FAILED_SELECTION_REASON,
     HELD_OUT_SEED_BASE,
@@ -44,6 +46,7 @@ from evolve_update_rules import (
     build_argument_parser,
     check_horizons,
     code_differences,
+    code_expectation,
     code_state,
     draw_problem_sets,
     file_sha256,
@@ -59,7 +62,7 @@ from evolve_update_rules import (
     protocol_arguments,
     resolve_arguments,
 )
-from update_rule_evaluation import SCORE_FIELDS
+from update_rule_evaluation import SCORE_FIELDS, CodeChangedDuringRun, RuleEvaluator
 from update_rule_graph import (
     SEED_HYPERPARAMETER_RANGES,
     SEED_RULES,
@@ -264,6 +267,64 @@ def test_the_protocol_records_the_code_that_the_run_loaded(run_files):
     summary = run_files["summary"]
     assert summary["code_changed_during_run"] is False and summary["code_differences"] == []
     assert summary["code_at_end"] == code
+
+
+def test_the_protocol_records_the_environment_without_a_path(run_files):
+    environment = run_files["protocol"]["environment"]
+    assert set(environment) == {
+        "python",
+        "torch",
+        "numpy",
+        "scipy",
+        "neat_python",
+        "platform",
+        "neat_python_commit",
+        "torch_cpu_capability",
+        "torch_blas_info",
+        "torch_lapack_info",
+        "torch_mkl_version",
+        "torch_mkldnn_version",
+        "numpy_blas_name",
+        "numpy_blas_version",
+        "instruction_set_variables",
+        "thread_count_variables",
+        "cpu_model",
+        "cpu_instruction_set_flags",
+    }
+    assert environment["torch_cpu_capability"] == torch.backends.cpu.get_cpu_capability()
+    assert list(environment["instruction_set_variables"]) == list(evolve_update_rules.INSTRUCTION_SET_VARIABLES)
+    assert list(environment["thread_count_variables"]) == list(evolve_update_rules.THREAD_COUNT_VARIABLES)
+    for name, value in {**environment["instruction_set_variables"], **environment["thread_count_variables"]}.items():
+        assert value == os.environ.get(name), name
+    texts = [value for value in environment.values() if isinstance(value, str)]
+    texts += [flag for flag in environment["cpu_instruction_set_flags"] or []]
+    assert not [text for text in texts if "/" in text or str(REPOSITORY_ROOT) in text or text.startswith("~")]
+
+
+def test_the_environment_record_keeps_the_entries_of_the_build_and_the_processor_and_no_path():
+    config_text = (
+        "PyTorch built with:\n"
+        "  - Intel(R) oneAPI Math Kernel Library Version 2024.2-Product Build 20240605\n"
+        "  - Intel(R) MKL-DNN v3.13.3\n"
+        "  - Build settings: BLAS_INFO=mkl, CXX_COMPILER=/opt/compiler/bin/c++, LAPACK_INFO=mkl, TORCH_VERSION=2,\n"
+    )
+    assert evolve_update_rules.torch_build_description(config_text) == {
+        "torch_blas_info": "mkl",
+        "torch_lapack_info": "mkl",
+        "torch_mkl_version": "Intel(R) oneAPI Math Kernel Library Version 2024.2-Product Build 20240605",
+        "torch_mkldnn_version": "Intel(R) MKL-DNN v3.13.3",
+    }
+    with_paths = "  - Intel(R) Math Kernel Library in /opt/intel\n  - Build settings: BLAS_INFO=/opt/blas, \n"
+    assert set(evolve_update_rules.torch_build_description(with_paths).values()) == {None}
+    cpuinfo_text = (
+        "processor\t: 0\nmodel name\t: A processor of the test\nflags\t\t: fpu sse sse2 ssse3 avx2 fma amx_tile lm\n\n"
+        "processor\t: 1\nmodel name\t: Another processor\nflags\t\t: fpu avx512f\n"
+    )
+    assert evolve_update_rules.cpu_description(cpuinfo_text) == {
+        "cpu_model": "A processor of the test",
+        "cpu_instruction_set_flags": ["amx_tile", "avx2", "fma", "sse", "sse2", "ssse3"],
+    }
+    assert evolve_update_rules.cpu_description(None) == {"cpu_model": None, "cpu_instruction_set_flags": None}
 
 
 # --------------------------------------------------------------------------------------------------
@@ -759,6 +820,61 @@ def test_problem_digest_changes_with_the_validation_data():
     assert problem_digest(copy.copy(problem)) == problem_digest(problem)
 
 
+def _with_the_first_element_changed(tensor):
+    changed = tensor.clone()
+    changed.view(-1)[0] += 1
+    return changed
+
+
+def _with_another_activation(model):
+    changed = copy.deepcopy(model)
+    changed[1] = torch.nn.ReLU()
+    return changed
+
+
+# field of a problem -> a change of its value
+PROBLEM_FIELD_CHANGES = {
+    "train_inputs": _with_the_first_element_changed,
+    "train_targets": _with_the_first_element_changed,
+    "validation_inputs": _with_the_first_element_changed,
+    "validation_targets": _with_the_first_element_changed,
+    "initial_flat_parameters": _with_the_first_element_changed,
+    "model": _with_another_activation,
+    "family": lambda family: "least_squares",
+    "loss_name": lambda loss_name: "mean_squared_error",
+    "batch_size": lambda batch_size: batch_size + 1,
+}
+
+
+@pytest.mark.parametrize("field_name", sorted(PROBLEM_FIELD_CHANGES))
+def test_problem_digest_changes_with_every_field_that_enters_a_score(field_name):
+    problem = make_problems(1, random_seed=21, family="mixture_classification_streaming")[0]
+    changed = copy.deepcopy(problem)
+    setattr(changed, field_name, PROBLEM_FIELD_CHANGES[field_name](getattr(problem, field_name)))
+    assert problem_digest(changed) != problem_digest(problem)
+    assert problem_digest(copy.deepcopy(problem)) == problem_digest(problem)
+
+
+def test_problem_digest_changes_with_the_shape_or_the_dtype_of_the_same_bytes():
+    problem = make_problems(1, random_seed=21, family="least_squares")[0]
+    reshaped = copy.copy(problem)
+    reshaped.train_inputs = problem.train_inputs.reshape(-1, 1)
+    retyped = copy.copy(problem)
+    retyped.train_inputs = problem.train_inputs.view(torch.int32)
+    assert reshaped.train_inputs.numpy().tobytes() == problem.train_inputs.numpy().tobytes()
+    assert retyped.train_inputs.numpy().tobytes() == problem.train_inputs.numpy().tobytes()
+    assert len({problem_digest(problem), problem_digest(reshaped), problem_digest(retyped)}) == 3
+
+
+def test_a_problem_drawn_twice_has_the_same_digest():
+    first_draw = draw_problem_sets(TRAINING_FAMILIES, HELD_OUT_FAMILIES, 1, 1, 1, 1, task_seed=7)
+    second_draw = draw_problem_sets(TRAINING_FAMILIES, HELD_OUT_FAMILIES, 1, 1, 1, 1, task_seed=7)
+    for name, problem_set in first_draw.items():
+        assert [problem_digest(problem) for problem in problem_set.problems] == [
+            problem_digest(problem) for problem in second_draw[name].problems
+        ], name
+
+
 # --------------------------------------------------------------------------------------------------
 # Code version
 # --------------------------------------------------------------------------------------------------
@@ -858,6 +974,37 @@ def test_a_run_whose_checkout_only_gains_untracked_files_reports_that_its_code_d
     assert summary["protocol"]["code"]["git_untracked_files"] == []
     assert summary["code_at_end"]["git_untracked_files"] == ["results/run_1/protocol.json", "results/run_1/rules.pkl"]
     assert summary["code_changed_during_run"] is False and summary["code_differences"] == []
+
+
+def test_a_run_expects_the_code_of_its_start_record_until_it_returns_or_raises(tmp_path, monkeypatch):
+    expected_during_the_run = []
+
+    class EvaluatorThatRecordsTheExpectedCode(RuleEvaluator):
+        def __init__(self, *arguments, **keyword_arguments):
+            expected_during_the_run.append(update_rule_evaluation.expected_code())
+            super().__init__(*arguments, **keyword_arguments)
+
+    monkeypatch.setattr(evolve_update_rules, "RuleEvaluator", EvaluatorThatRecordsTheExpectedCode)
+    summary = main(SMALLEST_RUN_ARGUMENTS + ["--output-dir", str(tmp_path / "returns")])
+    assert expected_during_the_run
+    assert all(code == code_expectation(summary["protocol"]["code"]) for code in expected_during_the_run)
+    assert update_rule_evaluation.expected_code() is None
+
+    # A NEAT config changed after the start record stops the run at its next load, in the evolution.
+    config_file = tmp_path / "neat-config-update-rules"
+    shutil.copyfile(evolve_update_rules.DEFAULT_CONFIG_FILE, config_file)
+    real_tune_seeds = evolve_update_rules.tune_seeds
+
+    def tune_seeds_and_change_the_config(*arguments, **keyword_arguments):
+        config_file.write_text(config_file.read_text() + "# a comment added during the run\n")
+        return real_tune_seeds(*arguments, **keyword_arguments)
+
+    monkeypatch.setattr(evolve_update_rules, "tune_seeds", tune_seeds_and_change_the_config)
+    expected_during_the_run.clear()
+    with pytest.raises(CodeChangedDuringRun, match="the NEAT config .*neat-config-update-rules has the SHA-256"):
+        main(SMALLEST_RUN_ARGUMENTS + ["--output-dir", str(tmp_path / "raises"), "--config-file", str(config_file)])
+    assert expected_during_the_run and all(code is not None for code in expected_during_the_run)
+    assert update_rule_evaluation.expected_code() is None
 
 
 def test_loaded_source_files_are_the_repository_modules_of_this_process_without_the_tests():

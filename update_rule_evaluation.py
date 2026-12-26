@@ -51,15 +51,38 @@ deterministic: a rule's score does not depend on the worker that computed it.
 Scoring runs with one intra-op thread (``one_intra_op_thread``): the models have a few hundred parameters,
 so more threads cannot make a step faster, and when other processes keep the cores busy they make it much
 slower.
+
+A run of evolve_update_rules.py and a run of scripts/check_problem_families.py record their code at the start
+and expect it until they end (``expecting_code`` with an ``ExpectedCode``). The workers of a ``RuleEvaluator``
+start from a fresh interpreter and load the repository files from disk. An evaluator with workers made inside
+``expecting_code`` therefore reads the change times of the recorded files (``file_change_times``) and compares
+these files with their SHA-256 in the start record before it starts its workers
+(``check_recorded_source_files``). Every worker compares the repository files of the modules it has loaded
+(``repository_source_file``) with the start record and with these change times: when it starts, and before and
+after every task for the modules loaded since. The evaluator raises ``CodeChangedDuringRun``, which names the
+file, when a recorded file differs before its workers start. A task of a worker raises it when the worker has
+loaded a file whose SHA-256 differs, a file written after the evaluator read its change times (also one whose
+content was restored before the worker compared it) or a repository file that the start record does not list;
+``check_config_file`` does the same for the NEAT config. Not covered are the installed libraries and a file
+changed after the process that records the code read it and before the record was read. A write that the
+timestamps of the file system cannot tell from the reading of the change times goes unnoticed. A worker that
+cannot import a repository file ends before it compares anything, and the pool replaces it with a new one until
+the file can be imported again: a file that cannot be imported, written after the evaluator compared the files
+and before its workers imported them, holds the run until then, and the first task then raises.
 """
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import math
 import multiprocessing
+import os
+import sys
 import warnings
 from dataclasses import dataclass, field
-from typing import Dict, Hashable, List, Optional, Sequence, Tuple
+from pathlib import Path
+from typing import Dict, Hashable, Iterator, List, Optional, Sequence, Set, Tuple
 
 import numpy as np
 import torch
@@ -567,22 +590,220 @@ def rule_content_key(genome) -> Hashable:
     return tuple(nodes), connections, update_scale_of(genome)
 
 
+# --------------------------------------------------------------------------------------------------
+# The code that a run expects
+# --------------------------------------------------------------------------------------------------
+class CodeChangedDuringRun(Exception):
+    """A repository file or the NEAT config differs from the start record of the run that loads it.
+
+    It derives from ``Exception`` and not from one of the errors that ``score_rule`` scores as a rule that cannot
+    be run (ValueError, KeyError and RuntimeError), so that it ends the run. A worker of a pool sends it to the
+    process that waits for the task, which raises it there."""
+
+
+@dataclass(frozen=True)
+class ExpectedCode:
+    """What a run recorded of its code at the start (``evolve_update_rules.code_state``): the SHA-256 of the
+    repository files of the modules it had loaded, by path relative to ``repository_directory`` (None for a file
+    that did not exist when the record was read), and the SHA-256 of its NEAT config."""
+
+    repository_directory: str
+    source_file_sha256: Dict[str, Optional[str]]
+    config_file_sha256: str
+
+
+# The code that the enclosing expecting_code expects; None outside it.
+_expected_code: Optional[ExpectedCode] = None
+
+
+@contextlib.contextmanager
+def expecting_code(code: ExpectedCode) -> Iterator[None]:
+    """Expect ``code`` in the enclosed block: every ``RuleEvaluator`` with workers made there, its workers and
+    ``check_config_file`` compare the code with it. The expectation that held before is restored when the block
+    ends, also when it raises."""
+    global _expected_code
+    previous_expected_code = _expected_code
+    _expected_code = code
+    try:
+        yield
+    finally:
+        _expected_code = previous_expected_code
+
+
+def expected_code() -> Optional[ExpectedCode]:
+    """The code that the enclosing ``expecting_code`` expects; None outside it."""
+    return _expected_code
+
+
+def file_sha256(path) -> str:
+    with open(path, "rb") as handle:
+        return hashlib.sha256(handle.read()).hexdigest()
+
+
+def file_change_times(path) -> Tuple[int, int]:
+    """The modification and status change times of the file ``path`` in nanoseconds (``st_mtime_ns`` and
+    ``st_ctime_ns``). A write of the file after they were read changes them, also one that restores an earlier
+    content, unless the timestamps of the file system are too coarse to tell the write from the reading."""
+    status = os.stat(path)
+    return status.st_mtime_ns, status.st_ctime_ns
+
+
+def recorded_file_change_times(code: ExpectedCode) -> Dict[str, Optional[Tuple[int, int]]]:
+    """The change times (``file_change_times``) of every file that ``code`` records, None for a file without them."""
+    change_times: Dict[str, Optional[Tuple[int, int]]] = {}
+    for relative_path in sorted(code.source_file_sha256):
+        try:
+            change_times[relative_path] = file_change_times(Path(code.repository_directory) / relative_path)
+        except OSError:
+            change_times[relative_path] = None
+    return change_times
+
+
+def repository_source_file(module, repository_root: Path) -> Optional[str]:
+    """The path, relative to the resolved path ``repository_root``, of the Python file of ``module`` when that file
+    lies in the repository and outside its tests; None otherwise.
+
+    A module whose ``__file__`` is not an absolute path of a file is left out: ``torch.classes`` and
+    ``torch.ops`` give the bare names ``_classes.py`` and ``_ops.py``, which would otherwise resolve against the
+    working directory."""
+    module_file = getattr(module, "__file__", None)
+    if not module_file or not module_file.endswith(".py") or not os.path.isabs(module_file):
+        return None
+    path = Path(module_file).resolve()
+    if not path.is_file():
+        return None
+    try:
+        relative_path = path.relative_to(repository_root)
+    except ValueError:
+        return None
+    if relative_path.parts[0] == "tests" or "site-packages" in relative_path.parts:
+        return None
+    return relative_path.as_posix()
+
+
+def differences_from_expected_code(
+    code: ExpectedCode,
+    relative_paths: Sequence[str],
+    change_times: Optional[Dict[str, Optional[Tuple[int, int]]]] = None,
+) -> List[str]:
+    """The files of ``relative_paths`` (relative to ``code.repository_directory``) whose SHA-256 is not the one that
+    ``code`` records or that ``code`` does not list, each with what differs. With ``change_times``
+    (``recorded_file_change_times``, read before these files were loaded) also the recorded files written since:
+    their content may have differed when they were loaded, even when it has the recorded SHA-256 again."""
+    differences = []
+    for relative_path in relative_paths:
+        if relative_path not in code.source_file_sha256:
+            differences.append(f"{relative_path}: a repository file that the start record does not list")
+            continue
+        path = Path(code.repository_directory) / relative_path
+        recorded_sha256 = code.source_file_sha256[relative_path]
+        try:
+            current_change_times = file_change_times(path)
+            current_sha256 = file_sha256(path)
+        except OSError as error:
+            differences.append(f"{relative_path}: cannot be read ({error})")
+            continue
+        if recorded_sha256 is None or current_sha256 != recorded_sha256:
+            differences.append(f"{relative_path}: SHA-256 {current_sha256}, the start record has {recorded_sha256}")
+        elif change_times is not None and current_change_times != change_times.get(relative_path):
+            differences.append(
+                f"{relative_path}: written after the pool of workers started, so a worker can have loaded a content"
+                " other than the recorded one (the SHA-256 that the file has now is the recorded one)"
+            )
+    return differences
+
+
+def check_recorded_source_files(code: ExpectedCode) -> None:
+    """Raise ``CodeChangedDuringRun`` when a file that ``code`` records has another SHA-256 or cannot be read."""
+    differences = differences_from_expected_code(code, sorted(code.source_file_sha256))
+    if differences:
+        raise CodeChangedDuringRun(
+            "the code differs from the start record of the run when a pool of workers is to start: "
+            + "; ".join(differences)
+        )
+
+
+def check_config_file(config_file: str) -> None:
+    """Raise ``CodeChangedDuringRun`` when the SHA-256 of the NEAT config ``config_file`` is not the one of the
+    code that the enclosing ``expecting_code`` expects; check nothing outside it."""
+    if _expected_code is None:
+        return
+    current_sha256 = file_sha256(config_file)
+    if current_sha256 != _expected_code.config_file_sha256:
+        raise CodeChangedDuringRun(
+            f"the NEAT config {config_file} has the SHA-256 {current_sha256}; the start record of the run has"
+            f" {_expected_code.config_file_sha256}"
+        )
+
+
 # State of one worker process, set by _initialize_worker.
 _worker_problems: List[EvaluationProblem] = []
 _worker_steps = 0
 _worker_scoring_path = DEFAULT_SCORING_PATH
+_worker_expected_code: Optional[ExpectedCode] = None
+# The change times of the recorded files that the evaluator of the worker read before it started its pool.
+_worker_file_change_times: Optional[Dict[str, Optional[Tuple[int, int]]]] = None
+# The names of the modules and the repository files that the worker has compared with _worker_expected_code, and
+# the differences it found.
+_worker_compared_module_names: Set[str] = set()
+_worker_compared_files: Set[str] = set()
+_worker_code_differences: List[str] = []
 
 
-def _initialize_worker(problems: Sequence[EvaluationProblem], steps: int, scoring_path: str) -> None:
-    global _worker_problems, _worker_steps, _worker_scoring_path
+def _initialize_worker(
+    problems: Sequence[EvaluationProblem],
+    steps: int,
+    scoring_path: str,
+    code: Optional[ExpectedCode] = None,
+    file_change_times: Optional[Dict[str, Optional[Tuple[int, int]]]] = None,
+) -> None:
+    global _worker_problems, _worker_steps, _worker_scoring_path, _worker_expected_code, _worker_file_change_times
+    global _worker_compared_module_names, _worker_compared_files, _worker_code_differences
     torch.set_num_threads(1)
     _worker_problems = list(problems)
     _worker_steps = steps
     _worker_scoring_path = scoring_path
+    _worker_expected_code = code
+    _worker_file_change_times = file_change_times
+    _worker_compared_module_names = set()
+    _worker_compared_files = set()
+    _worker_code_differences = []
+    # The differences are raised by the next task and not here: a pool replaces a worker whose initializer
+    # raises with a new one, without end.
+    _compare_the_newly_loaded_modules()
+
+
+def _compare_the_newly_loaded_modules() -> None:
+    """Compare the repository files of the modules loaded since the last call with ``_worker_expected_code`` and
+    ``_worker_file_change_times`` and add what differs to ``_worker_code_differences``."""
+    if _worker_expected_code is None:
+        return
+    new_module_names = [name for name in list(sys.modules) if name not in _worker_compared_module_names]
+    _worker_compared_module_names.update(new_module_names)
+    repository_root = Path(_worker_expected_code.repository_directory).resolve()
+    loaded_files = {repository_source_file(sys.modules.get(name), repository_root) for name in new_module_names}
+    new_files = sorted(loaded_files - {None} - _worker_compared_files)
+    _worker_compared_files.update(new_files)
+    _worker_code_differences.extend(
+        differences_from_expected_code(_worker_expected_code, new_files, _worker_file_change_times)
+    )
+
+
+def _raise_if_the_worker_code_differs() -> None:
+    _compare_the_newly_loaded_modules()
+    if _worker_code_differences:
+        raise CodeChangedDuringRun(
+            "a worker process loaded code that differs from the start record of the run: "
+            + "; ".join(_worker_code_differences)
+        )
 
 
 def _score_in_worker(genome) -> RuleScore:
-    return score_rule(genome, TENSOR_FUNCTION_SETS, _worker_problems, _worker_steps, _worker_scoring_path)
+    _raise_if_the_worker_code_differs()
+    score = score_rule(genome, TENSOR_FUNCTION_SETS, _worker_problems, _worker_steps, _worker_scoring_path)
+    # A module that scoring loaded is compared before the score is used.
+    _raise_if_the_worker_code_differs()
+    return score
 
 
 class RuleEvaluator:
@@ -592,6 +813,15 @@ class RuleEvaluator:
     (``rule_content_key``) it had not seen before, a rule that could not be run included. A genome with a
     known key gets the stored score and is not counted again. Search budgets are counted in this number.
     Every rule is scored with ``scoring_path`` (see ``score_rule``), in this process and in the workers.
+
+    An evaluator with workers made inside ``expecting_code`` reads the change times of the files that the expected
+    code records (``recorded_file_change_times``) and raises ``CodeChangedDuringRun`` when one of these files
+    differs from the expectation (``check_recorded_source_files``); then it starts its workers and gives them the
+    expected code and the change times. Every worker compares the repository files of the modules it has loaded
+    with them when it starts and before and after every task, and a task of a worker that has loaded a file whose
+    SHA-256 differs, a file written since the change times were read or a repository file that the expectation
+    does not list raises ``CodeChangedDuringRun``. Scoring in this process compares nothing: its modules were
+    loaded before the start record was read.
     """
 
     def __init__(
@@ -610,12 +840,21 @@ class RuleEvaluator:
         self._score_by_content_key: Dict[Hashable, RuleScore] = {}
         self._pool: Optional[multiprocessing.pool.Pool] = None
         if self.worker_count > 1:
+            code = expected_code()
+            change_times = None
+            if code is not None:
+                # The change times are read before the comparison: a file written after they were read has other
+                # change times when a worker compares it. The files are compared in this process because a worker
+                # that cannot import a recorded file ends before its initializer runs, and a pool replaces such a
+                # worker with a new one without end.
+                change_times = recorded_file_change_times(code)
+                check_recorded_source_files(code)
             # "spawn" starts every worker from a fresh interpreter: no thread or lock state is inherited
             # from this process, and the behavior is the same on Linux, macOS and Windows.
             self._pool = multiprocessing.get_context("spawn").Pool(
                 self.worker_count,
                 initializer=_initialize_worker,
-                initargs=(self.problems, self.steps, self.scoring_path),
+                initargs=(self.problems, self.steps, self.scoring_path, code, change_times),
             )
 
     def score_many(self, genomes: Sequence) -> List[RuleScore]:

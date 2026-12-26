@@ -78,15 +78,23 @@ file is refused. Its keys (``OUTPUT_KEYS``):
 ``code``, ``code_at_end``, ``code_changed_during_run`` and ``code_differences``
     the code version at the start and at the end (``evolve_update_rules.code_state`` of the NEAT config of the
     tuning and of the repository files this process has loaded, this script included) and the entries in which
-    they differ (``evolve_update_rules.code_differences``).
+    they differ (``evolve_update_rules.code_differences``). The check expects the code of ``code`` until it ends, as
+    a run of evolve_update_rules.py does (``update_rule_evaluation.expecting_code``). It stops with
+    ``update_rule_evaluation.CodeChangedDuringRun``, which names the file, when a file of ``code`` has another
+    SHA-256 as a pool of worker processes is to start and when a ``load_neat_config`` finds another SHA-256 of the
+    config. It also stops in a task of a worker process that has loaded a repository file with another SHA-256, one
+    written after its pool started or one that ``code`` does not list. Not covered are the installed libraries and a
+    file changed after this process read it and before ``code`` was read; a file that cannot be imported, written
+    while the workers of a pool start, holds the check until it can be imported again (``update_rule_evaluation``).
 ``environment``
-    the library versions and the platform (``evolve_update_rules.environment_description``).
+    the library versions, the builds and the instruction sets of the numerical libraries, the processor and the
+    platform (``evolve_update_rules.environment_description``).
 ``thresholds``
     the constants of the three criteria and, under ``competitive_half``, the definition of the competitive half of
     criterion 1 (``COMPETITIVE_HALF_DEFINITION``).
 ``problem_sets``
     by task seed, the records of the ``meta_training`` and the ``held_out`` problems (``ProblemSet.record``: seeds
-    and SHA-256 digests of the problems).
+    and SHA-256 digests of every field of a problem that enters a score, ``evolve_update_rules.problem_digest``).
 ``results``
     by task seed and family, with the keys of ``FAMILY_RESULT_KEYS``:
 
@@ -160,7 +168,7 @@ if str(REPOSITORY_DIRECTORY) not in sys.path:
     sys.path.insert(0, str(REPOSITORY_DIRECTORY))
 
 import evolve_update_rules  # noqa: E402
-from update_rule_evaluation import LOG_RATIO_CAP, RuleEvaluator, RuleScore  # noqa: E402
+from update_rule_evaluation import LOG_RATIO_CAP, RuleEvaluator, RuleScore, expecting_code  # noqa: E402
 from update_rule_graph import build_seed_genomes, scale_learning_rate  # noqa: E402
 from update_rule_problems import PROBLEM_FAMILIES  # noqa: E402
 from update_rule_statistics import LARGEST_SAMPLE_SIZE_FOR_EXACT_DISTRIBUTION, exact_signed_rank_test  # noqa: E402
@@ -875,12 +883,23 @@ def verdict_lines(results: Dict[int, Dict[str, Dict]]) -> List[str]:
 
 
 def check_problem_families(args: argparse.Namespace, parser: argparse.ArgumentParser) -> Dict:
-    """Run the gate of the module docstring with checked arguments, write ``--output`` and return its contents."""
+    """Run the gate of the module docstring with checked arguments, write ``--output`` and return its contents.
+
+    The check expects the code of its start record until it ends, also when it raises
+    (``evolve_update_rules.code_expectation`` and ``update_rule_evaluation.expecting_code``)."""
     start_time = time.perf_counter()
     output_directory = os.path.dirname(os.path.abspath(args.output))
     os.makedirs(output_directory, exist_ok=True)
     source_files = sorted(set(evolve_update_rules.loaded_source_files()) | {SCRIPT_PATH})
     code = evolve_update_rules.code_state(evolve_update_rules.DEFAULT_CONFIG_FILE, source_files)
+    with expecting_code(evolve_update_rules.code_expectation(code)):
+        return _check_problem_families_with_the_code_record(args, parser, start_time, source_files, code)
+
+
+def _check_problem_families_with_the_code_record(
+    args: argparse.Namespace, parser: argparse.ArgumentParser, start_time: float, source_files: List[str], code: Dict
+) -> Dict:
+    """``check_problem_families`` after the code record ``code`` of ``source_files`` is read."""
     genome_config = evolve_update_rules.load_neat_config().genome_config
     smallest_two_sided_p_value = 2.0 ** (1 - args.held_out_problems)
     if smallest_two_sided_p_value >= SEPARATION_LEVEL:
