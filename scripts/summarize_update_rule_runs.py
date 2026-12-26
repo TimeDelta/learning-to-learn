@@ -2,6 +2,7 @@
 a compact extract of the runs.
 
     python scripts/summarize_update_rule_runs.py artifacts/update_rules/task_seed_1?_search_seed_* \
+        --expected-task-seeds 10 11 12 13 14 15 16 17 18 19 \
         --extract-output results/update_rules/runs.json --report-output update_rule_runs.md
     python scripts/summarize_update_rule_runs.py --from-extract results/update_rules/runs.json
     python scripts/summarize_update_rule_runs.py --from-extract results/update_rules/runs.json --readme-table
@@ -10,9 +11,19 @@ Each positional argument is the output directory of one run or a file in it. The
 ``selection.json`` and ``summary.json`` of every run. It refuses a directory in which one of them is missing and
 a directory whose ``summary.json`` does not hold the other two files (files of different runs).
 
+``--expected-task-seeds`` lists the task seeds of the analysis (give it after the run directories; given more than
+once, its entries are joined). A listed task seed without a run counts as a task seed without a rule in every
+claim, family and secondary row, and the number of task seeds of the analysis (in the tables of the primary
+analysis, in the sentence on the smallest p-values and in the README caption) is the number listed; the Runs line
+of the report counts the task seeds with a run. Without the option the task seeds of the analysis are those of the
+runs.
+
 Which runs are refused
 ----------------------
 
+* With ``--expected-task-seeds``, a run whose task seed is not listed: one line names its directory and its task
+  seed. A list is refused too when it lists no task seed, an entry twice or an entry that is no task seed: a task
+  seed is an integer from 0 to ``evolve_update_rules.LARGEST_TASK_SEED``, the range that a run accepts.
 * Exact duplicates: two runs with the same task seed, search seed, arguments that define the protocol and code
   version are one run listed twice.
 * Runs whose primary analysis differs (``protocol["primary_analysis"]`` without the entries that only say
@@ -43,18 +54,25 @@ level are those of ``protocol["primary_analysis"]``.
    rule), when the claim is not available (its comparator was not run) or when no candidate of the structure
    search was valid on the selection problems: such a run reports a failed selection, not a difference.
 2. The unit is the task seed. The value of a task seed is the mean of the numbers of its runs; a task seed with
-   a run without a number is without a rule.
+   a run without a number is without a rule, and so is a task seed that ``--expected-task-seeds`` lists and no
+   run has.
 3. For each claim and family: the median of the values over the task seeds that have one, with the two-sided
    interval between two order statistics and the confidence level it reaches
    (``update_rule_statistics.median_with_order_statistic_interval`` at ``DEFAULT_CONFIDENCE``; at 0.95 there is
    no interval below 6 task seeds); the numbers of task seeds whose value is below zero (lower), above zero
-   (higher) or zero (equal) and of task seeds without a rule, out of all task seeds; and the one-sided exact
-   sign test that the candidate is lower (``update_rule_statistics.exact_sign_test``), in which a task seed
-   without a rule counts as higher and an equal one is left out.
+   (higher) or exactly zero (equal: a tie) and of task seeds without a rule, out of all task seeds; and the
+   one-sided exact sign test that the candidate is lower, in which a task seed that is equal or without a rule
+   counts as higher. Every task seed that is not below zero counts against the claim, so the test is the exact
+   one-sided binomial test over all task seeds that the value of a task seed is below zero with a probability
+   above one half: is the candidate lower in most task seeds? ``update_rule_statistics.exact_sign_test``
+   leaves zero differences out, so the script passes an equal task seed to it as a positive difference.
 4. The p-value of a claim is the largest of its per-family p-values (intersection-union). The p-values of the
    two claims are adjusted for each other by Holm's method; a claim holds when its adjusted p-value is at most
-   the level. With N task seeds the sign test cannot go below 2^-N and the adjusted p-value of a claim not below
-   2^(1-N), so at level 0.05 a claim can hold only with 6 task seeds or more. The report says so.
+   the level. With N task seeds (with ``--expected-task-seeds``, the number listed) the sign test cannot go below
+   2^-N and the adjusted p-value of a claim not below 2^(1-N), so at level 0.05 a claim can hold only with 6
+   task seeds or more. When only k of the N listed task seeds have a run, the others count against every claim
+   and the sign test cannot go below P(Bin(N, 1/2) >= k) (``smallest_p_values_with_the_runs``). The report gives
+   these bounds and says when no claim can hold with the runs.
 
 Beside the estimates the report gives the failure counts of the held-out problems behind them, summed over the
 runs: the problems on which candidate and comparator diverged or ended above their initial validation loss and
@@ -68,8 +86,11 @@ Four of them hold the two primary comparisons: at the long horizon, in the score
 selection objectives, on the held-out families with the rules as selected and on the held-out families with
 retuned update scales. The fifth compares the ``constants_only`` rule with the best tuned seed. Each table is
 one family for Holm's adjustment over its rows; nothing is adjusted across tables. A row rests on the runs that
-define it, and the number of runs in which one of its two rules was not valid before held-out scoring in the
-family of the row is given beside it. Such a test is still used here, also where its run reports it separately
+define it and, with ``--expected-task-seeds``, on the listed task seeds without a run, which are without a rule in
+every row; a listed task seed whose runs do not define a row is no task seed of that row (runs define different
+rows only when ``--allow-differing-arguments`` or ``--allow-differing-code`` lets them differ). The number of runs
+in which one of the two rules of a row was not valid before held-out scoring in the family of the row is given
+beside it. Such a test is still used here, also where its run reports it separately
 (``tests_reported_separately``, at the long horizon).
 
 Extract and README table
@@ -78,8 +99,10 @@ Extract and README table
 ``--extract-output`` writes the runs as compact records (``extract_run``) and the analysis computed from them.
 The file is meant to be committed (``COMMITTED_EXTRACT_PATH``), so it holds no path: the arguments
 ``output_directory_name`` and ``config_file_name`` are left out and the untracked files of a checkout are given
-by their number only. ``--from-extract`` reads such a file, applies the refusals again with the flags stored in
-it, computes the analysis from its runs and refuses the file when the stored analysis differs.
+by their number only. It stores the list of ``--expected-task-seeds`` under ``expected_task_seeds`` (null when
+the option was not given). ``--from-extract`` reads such a file, applies the refusals again with the flags and
+the list stored in it, computes the analysis from its runs and refuses the file when the stored analysis
+differs. With ``--from-extract``, ``--expected-task-seeds`` is accepted only when it lists the stored task seeds.
 ``render_readme_table`` renders the tables of the primary analysis that README.md shows between
 ``README_TABLE_BEGIN_MARKER`` and ``README_TABLE_END_MARKER``; ``--readme-table`` prints them, and a test checks
 that README.md holds the tables rendered from the committed extract.
@@ -88,6 +111,7 @@ that README.md holds the tables rendered from the committed extract.
 from __future__ import annotations
 
 import argparse
+import collections.abc
 import json
 import math
 import sys
@@ -114,7 +138,8 @@ RUN_FILE_NAMES_READ = (
 )
 BEST_TUNED_SEED = evolve_update_rules.BEST_TUNED_SEED
 CONTROL_RULE = evolve_update_rules.CONTROL_RULE
-EXTRACT_FORMAT = "extract of scripts/summarize_update_rule_runs.py, version 1"
+# version 2: an equal task seed counts as higher in the sign test, and the extract stores expected_task_seeds
+EXTRACT_FORMAT = "extract of scripts/summarize_update_rule_runs.py, version 2"
 COMMITTED_EXTRACT_PATH = "results/update_rules/runs.json"
 README_TABLE_BEGIN_MARKER = (
     "<!-- update-rule results table: begin. Generated by scripts/summarize_update_rule_runs.py --from-extract"
@@ -196,6 +221,53 @@ def join_words(words: Sequence) -> str:
 
 def describe_run(run: Dict) -> str:
     return f"task seed {run['task_seed']} (search seed {run['search_seed']})"
+
+
+def counted(count: int, singular: str) -> str:
+    """``count`` followed by ``singular``, with an s after it unless ``count`` is 1: 1 run, 2 runs."""
+    return f"{count} {singular if count == 1 else singular + 's'}"
+
+
+def _json_text(value) -> str:
+    return json.dumps(value, default=repr)
+
+
+def checked_expected_task_seeds(expected_task_seeds, source: str = "--expected-task-seeds") -> Optional[List[int]]:
+    """The task seeds that ``expected_task_seeds`` lists, in increasing order, or None for None (the option was not
+    given). ``source`` names the list in the messages (for a list stored in an extract, the key and the file).
+
+    Raises ``RunsRefused`` for a value that is not a list, for a list without an entry, for an entry that is not an
+    integer (a boolean included), for an entry outside 0 to ``evolve_update_rules.LARGEST_TASK_SEED`` (the task
+    seeds that a run accepts) and for an entry listed twice."""
+    if expected_task_seeds is None:
+        return None
+    if isinstance(expected_task_seeds, (str, bytes)) or not isinstance(expected_task_seeds, collections.abc.Sequence):
+        raise RunsRefused(f"{source} is {_json_text(expected_task_seeds)}, not a list of task seeds")
+    expected_task_seeds = list(expected_task_seeds)
+    if not expected_task_seeds:
+        raise RunsRefused(f"{source} lists no task seed")
+    # type(True) is bool, a subclass of int
+    entries_that_are_not_integers = [entry for entry in expected_task_seeds if type(entry) is not int]
+    if entries_that_are_not_integers:
+        raise RunsRefused(
+            f"{source} lists {join_words([_json_text(entry) for entry in entries_that_are_not_integers])}, which"
+            f" {'is not an integer' if len(entries_that_are_not_integers) == 1 else 'are not integers'}"
+        )
+    largest_task_seed = evolve_update_rules.LARGEST_TASK_SEED
+    task_seeds_out_of_range = sorted(
+        {task_seed for task_seed in expected_task_seeds if not 0 <= task_seed <= largest_task_seed}
+    )
+    if task_seeds_out_of_range:
+        raise RunsRefused(
+            f"{source} lists {join_words(task_seeds_out_of_range)}: a task seed lies between 0 and"
+            f" {largest_task_seed} (evolve_update_rules.LARGEST_TASK_SEED)"
+        )
+    task_seeds_listed_twice = sorted(
+        {task_seed for task_seed in expected_task_seeds if expected_task_seeds.count(task_seed) > 1}
+    )
+    if task_seeds_listed_twice:
+        raise RunsRefused(f"{source} lists {join_words(task_seeds_listed_twice)} more than once")
+    return sorted(expected_task_seeds)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -586,17 +658,29 @@ def check_runs(
     allow_differing_arguments: bool = False,
     allow_differing_code: bool = False,
     run_labels: Optional[Sequence[str]] = None,
+    expected_task_seeds: Optional[Sequence[int]] = None,
 ) -> Dict:
     """Raise ``RunsRefused`` for runs that cannot be combined (see the module docstring); return the
     differences between the runs that the flags allowed and those that are only listed.
 
     ``run_labels`` name the runs in the messages (default: their seeds); the returned differences always name
-    the runs by their seeds, so that they can be stored in an extract.
+    the runs by their seeds, so that they can be stored in an extract. ``expected_task_seeds`` is the list of
+    ``--expected-task-seeds`` (None without the option); a run whose task seed it does not list is refused.
     """
     if not runs:
         raise RunsRefused("no run was given")
     seed_labels = [describe_run(run) for run in runs]
     run_labels = seed_labels if run_labels is None else list(run_labels)
+    expected_task_seeds = checked_expected_task_seeds(expected_task_seeds)
+    if expected_task_seeds is not None:
+        lines_of_runs_not_listed = [
+            f"{label} is refused: its task seed is not listed by --expected-task-seeds"
+            f" ({join_words(expected_task_seeds)})"
+            for run, label in zip(runs, run_labels)
+            if run["task_seed"] not in expected_task_seeds
+        ]
+        if lines_of_runs_not_listed:
+            raise RunsRefused("\n".join(lines_of_runs_not_listed))
     label_by_identity: Dict[str, str] = {}
     for run, label in zip(runs, run_labels):
         identity = json.dumps(
@@ -669,7 +753,8 @@ def secondary_number_of_row(row: Dict) -> Tuple[Optional[float], Optional[str]]:
 
 def values_by_task_seed(numbers_of_runs: Sequence[Tuple[int, Optional[float]]]) -> Dict[int, Optional[float]]:
     """The value of every task seed: the mean of the numbers of its runs, or None (without a rule) when one of
-    its runs has no number. ``numbers_of_runs`` holds (task seed, number) for every run."""
+    its runs has no number. ``numbers_of_runs`` holds (task seed, number) for every run; a task seed that
+    ``--expected-task-seeds`` lists and no run has enters with the number None (``task_seeds_without_a_run``)."""
     numbers_by_task_seed: Dict[int, List[Optional[float]]] = {}
     for task_seed, number in numbers_of_runs:
         numbers_by_task_seed.setdefault(task_seed, []).append(number)
@@ -679,18 +764,29 @@ def values_by_task_seed(numbers_of_runs: Sequence[Tuple[int, Optional[float]]]) 
     }
 
 
+def task_seeds_without_a_run(runs: Sequence[Dict], expected_task_seeds: Optional[Sequence[int]]) -> List[int]:
+    """The task seeds that ``expected_task_seeds`` lists and no run has; empty without the option."""
+    task_seeds_with_a_run = {run["task_seed"] for run in runs}
+    return [task_seed for task_seed in expected_task_seeds or () if task_seed not in task_seeds_with_a_run]
+
+
 def statistics_over_task_seeds(
     task_seed_values: Dict[int, Optional[float]], run_count: int, confidence: float = DEFAULT_CONFIDENCE
 ) -> Dict:
-    """Median, interval, counts and one-sided sign test (candidate lower) over the values of the task seeds."""
+    """Median, interval, counts and one-sided sign test (candidate lower) over the values of the task seeds.
+
+    The sign test is the exact one-sided binomial test that the value of a task seed is below zero with a
+    probability above one half: its p-value is the probability that a binomial variable with ``task_seed_count``
+    trials and probability one half is at least ``lower_count``. Every task seed that is not below zero counts
+    against the claim, so a task seed that is equal (a tie: its value exactly zero) or without a rule counts as
+    higher; ``equal_count`` and ``without_a_rule_count`` are reported apart from ``higher_count``.
+    ``exact_sign_test`` leaves zero differences out, so such task seeds are passed to it as positive differences."""
     values = [value for value in task_seed_values.values() if value is not None]
     lower_count = sum(1 for value in values if value < 0.0)
     higher_count = sum(1 for value in values if value > 0.0)
     equal_count = len(values) - lower_count - higher_count
     without_a_rule_count = len(task_seed_values) - len(values)
-    sign_test = exact_sign_test(
-        [-1.0] * lower_count + [1.0] * (higher_count + without_a_rule_count) + [0.0] * equal_count
-    )
+    sign_test = exact_sign_test([-1.0] * lower_count + [1.0] * (higher_count + equal_count + without_a_rule_count))
     median = median_with_order_statistic_interval(values, confidence)
     return {
         "task_seed_count": len(task_seed_values),
@@ -718,6 +814,24 @@ def smallest_task_seed_count_for_a_claim(level: float, claim_count: int) -> int:
     return task_seed_count
 
 
+def smallest_p_values_with_the_runs(
+    task_seed_count: int, task_seed_with_a_run_count: int, claim_count: int
+) -> Tuple[float, float]:
+    """The smallest one-sided sign test p-value and the smallest Holm-adjusted p-value of a claim that runs of
+    ``task_seed_with_a_run_count`` of ``task_seed_count`` task seeds can give: every task seed with a run is
+    lower and the others, without a rule, count as higher. The first is P(Bin(task_seed_count, 1/2) >=
+    task_seed_with_a_run_count); the second is ``claim_count`` times it, at most 1, as when every claim has it."""
+    if not 0 <= task_seed_with_a_run_count <= task_seed_count:
+        raise ValueError(
+            f"{task_seed_with_a_run_count} task seeds with a run is not between 0 and the {task_seed_count} task seeds"
+        )
+    sign_test = exact_sign_test(
+        [-1.0] * task_seed_with_a_run_count + [1.0] * (task_seed_count - task_seed_with_a_run_count)
+    )
+    smallest_p_value = sign_test.one_sided_p_value_negative
+    return smallest_p_value, min(1.0, claim_count * smallest_p_value)
+
+
 def smallest_sample_size_with_an_interval(confidence: float) -> int:
     """The fewest values for which ``median_with_order_statistic_interval`` gives an interval."""
     sample_size = 1
@@ -736,7 +850,12 @@ def _summed_failure_counts(records: Sequence[Optional[Dict]]) -> Dict:
     return counts
 
 
-def _primary_claims_over_task_seeds(runs: Sequence[Dict], specification: Dict) -> Dict:
+def _primary_claims_over_task_seeds(
+    runs: Sequence[Dict], specification: Dict, expected_task_seeds: Optional[Sequence[int]] = None
+) -> Dict:
+    numbers_of_task_seeds_without_a_run = [
+        (task_seed, None) for task_seed in task_seeds_without_a_run(runs, expected_task_seeds)
+    ]
     claims: Dict[str, Dict] = {}
     for claim_specification in specification["claims"]:
         claim_name = claim_specification["name"]
@@ -744,6 +863,7 @@ def _primary_claims_over_task_seeds(runs: Sequence[Dict], specification: Dict) -
         by_family = {}
         for family in specification["families"]:
             numbers = [(run["task_seed"], primary_number_of_run(run, claim_name, family)[0]) for run in runs]
+            numbers += numbers_of_task_seeds_without_a_run
             statistics = statistics_over_task_seeds(values_by_task_seed(numbers), len(runs))
             statistics["failure_counts"] = _summed_failure_counts(
                 [(claim["by_family"] or {}).get(family) for claim in claims_of_runs]
@@ -767,7 +887,14 @@ def _primary_claims_over_task_seeds(runs: Sequence[Dict], specification: Dict) -
     return claims
 
 
-def _secondary_tables_over_task_seeds(runs: Sequence[Dict]) -> Dict[str, List[Dict]]:
+def _secondary_tables_over_task_seeds(
+    runs: Sequence[Dict], expected_task_seeds: Optional[Sequence[int]] = None
+) -> Dict[str, List[Dict]]:
+    """The rows of ``SECONDARY_TABLES``; a row rests on the runs that define it and on the task seeds that
+    ``expected_task_seeds`` lists and no run has, which are without a rule in every row."""
+    numbers_of_task_seeds_without_a_run = [
+        (task_seed, None) for task_seed in task_seeds_without_a_run(runs, expected_task_seeds)
+    ]
     entries_by_key: Dict[str, List[Tuple[Dict, Dict]]] = {}
     for run in runs:
         for row in run["secondary_rows"]:
@@ -776,6 +903,7 @@ def _secondary_tables_over_task_seeds(runs: Sequence[Dict]) -> Dict[str, List[Di
     for entries in entries_by_key.values():
         first_row = entries[0][1]
         numbers = [(run["task_seed"], secondary_number_of_row(row)[0]) for run, row in entries]
+        numbers += numbers_of_task_seeds_without_a_run
         table_row = {key: first_row[key] for key in SECONDARY_ROW_KEYS}
         table_row["comparators"] = sorted({row["comparator"] for _, row in entries})
         table_row.update(statistics_over_task_seeds(values_by_task_seed(numbers), len(entries)))
@@ -791,11 +919,14 @@ def _secondary_tables_over_task_seeds(runs: Sequence[Dict]) -> Dict[str, List[Di
     return tables
 
 
-def combine_runs(runs: Sequence[Dict], differences: Dict) -> Dict:
-    """The analysis over runs of the module docstring, for runs that ``check_runs`` accepted."""
+def combine_runs(runs: Sequence[Dict], differences: Dict, expected_task_seeds: Optional[Sequence[int]] = None) -> Dict:
+    """The analysis over runs of the module docstring, for runs that ``check_runs`` accepted.
+
+    ``expected_task_seeds`` is the checked list of ``--expected-task-seeds`` (None without the option); with it
+    the task seeds of the analysis are the listed ones, and ``task_seed_count`` is their number."""
     specification = runs[0]["primary_analysis"]
     claim_count = len(specification["claims"])
-    task_seed_count = len({run["task_seed"] for run in runs})
+    task_seed_count = len({run["task_seed"] for run in runs} if expected_task_seeds is None else expected_task_seeds)
     search_seeds_by_task_seed: Dict[str, List[int]] = {}
     for run in runs:
         search_seeds_by_task_seed.setdefault(str(run["task_seed"]), []).append(run["search_seed"])
@@ -803,6 +934,9 @@ def combine_runs(runs: Sequence[Dict], differences: Dict) -> Dict:
         "run_count": len(runs),
         "task_seed_count": task_seed_count,
         "search_seeds_by_task_seed": search_seeds_by_task_seed,
+        "expected_task_seeds_without_a_run": (
+            None if expected_task_seeds is None else task_seeds_without_a_run(runs, expected_task_seeds)
+        ),
         "level": specification["level"],
         "smallest_one_sided_sign_test_p_value": 2.0**-task_seed_count,
         "smallest_holm_adjusted_claim_p_value": min(1.0, claim_count * 2.0**-task_seed_count),
@@ -814,8 +948,8 @@ def combine_runs(runs: Sequence[Dict], differences: Dict) -> Dict:
         "runs_whose_protocol_states_another_rule_for_combining_runs": [
             describe_run(run) for run in runs if run["combining_runs"] != evolve_update_rules.COMBINING_RUNS
         ],
-        "primary_claims": _primary_claims_over_task_seeds(runs, specification),
-        "secondary_tables": _secondary_tables_over_task_seeds(runs),
+        "primary_claims": _primary_claims_over_task_seeds(runs, specification, expected_task_seeds),
+        "secondary_tables": _secondary_tables_over_task_seeds(runs, expected_task_seeds),
     }
 
 
@@ -826,23 +960,38 @@ def _as_json_value(value):
     return json.loads(json.dumps(evolve_update_rules.json_ready(value), allow_nan=False))
 
 
-def extract_of_runs(runs: Sequence[Dict], allow_differing_arguments: bool, allow_differing_code: bool) -> Dict:
-    """Check and combine the records of the runs, given in the order of task seed and search seed."""
-    differences = check_runs(runs, allow_differing_arguments, allow_differing_code)
+def extract_of_runs(
+    runs: Sequence[Dict],
+    allow_differing_arguments: bool,
+    allow_differing_code: bool,
+    expected_task_seeds: Optional[Sequence[int]] = None,
+) -> Dict:
+    """Check and combine the records of the runs, given in the order of task seed and search seed;
+    ``expected_task_seeds`` is the list of ``--expected-task-seeds`` (None without the option)."""
+    expected_task_seeds = checked_expected_task_seeds(expected_task_seeds)
+    differences = check_runs(
+        runs, allow_differing_arguments, allow_differing_code, expected_task_seeds=expected_task_seeds
+    )
     return _as_json_value(
         {
             "format": EXTRACT_FORMAT,
             "allowed_differences": {"arguments": allow_differing_arguments, "code": allow_differing_code},
+            "expected_task_seeds": expected_task_seeds,
             "runs": list(runs),
-            "analysis": combine_runs(runs, differences),
+            "analysis": combine_runs(runs, differences, expected_task_seeds),
         }
     )
 
 
 def build_extract(
-    run_paths: Sequence, allow_differing_arguments: bool = False, allow_differing_code: bool = False
+    run_paths: Sequence,
+    allow_differing_arguments: bool = False,
+    allow_differing_code: bool = False,
+    expected_task_seeds: Optional[Sequence[int]] = None,
 ) -> Dict:
-    """Read, check and combine the runs that ``run_paths`` name."""
+    """Read, check and combine the runs that ``run_paths`` name; ``expected_task_seeds`` is the list of
+    ``--expected-task-seeds`` (None without the option)."""
+    expected_task_seeds = checked_expected_task_seeds(expected_task_seeds)
     entries = []
     for path in run_paths:
         protocol, selection, summary = read_run(path)
@@ -854,8 +1003,9 @@ def build_extract(
         allow_differing_arguments,
         allow_differing_code,
         run_labels=[f"{directory}: {describe_run(run)}" for directory, run in entries],
+        expected_task_seeds=expected_task_seeds,
     )
-    return extract_of_runs(runs, allow_differing_arguments, allow_differing_code)
+    return extract_of_runs(runs, allow_differing_arguments, allow_differing_code, expected_task_seeds)
 
 
 def compact_json_text(value, indent: int = 0) -> str:
@@ -883,13 +1033,33 @@ def write_extract(path, extract: Dict) -> None:
     path.write_text(compact_json_text(extract) + "\n")
 
 
-def load_extract(path) -> Dict:
-    """Read an extract, apply the refusals again with its stored flags and check its stored analysis."""
+def load_extract(path, expected_task_seeds: Optional[Sequence[int]] = None) -> Dict:
+    """Read an extract, apply the refusals again with its stored flags and its stored list of
+    ``--expected-task-seeds`` and check its stored analysis. ``expected_task_seeds``, when given, must list the
+    task seeds that the extract stores; the stored list is the one used. A stored list is checked as the option is
+    (``checked_expected_task_seeds``); an extract without the key ``expected_task_seeds`` is refused as edited."""
     stored = read_json(path)
     if stored.get("format") != EXTRACT_FORMAT:
         raise RunsRefused(f"{path} is not an extract of this script (format {stored.get('format')!r})")
     allowed_differences = stored["allowed_differences"]
-    recomputed = extract_of_runs(stored["runs"], allowed_differences["arguments"], allowed_differences["code"])
+    stored_expected_task_seeds = checked_expected_task_seeds(
+        stored.get("expected_task_seeds"), source=f"the expected_task_seeds of {path}"
+    )
+    if expected_task_seeds is not None:
+        given_expected_task_seeds = checked_expected_task_seeds(expected_task_seeds)
+        if given_expected_task_seeds != stored_expected_task_seeds:
+            stored_text = (
+                "no list (the option was not given)"
+                if stored_expected_task_seeds is None
+                else join_words(stored_expected_task_seeds)
+            )
+            raise RunsRefused(
+                f"--expected-task-seeds lists {join_words(given_expected_task_seeds)}, but {path} stores"
+                f" {stored_text}; with --from-extract give the stored list or leave the option out"
+            )
+    recomputed = extract_of_runs(
+        stored["runs"], allowed_differences["arguments"], allowed_differences["code"], stored_expected_task_seeds
+    )
     if recomputed != stored:
         raise RunsRefused(
             f"{path}: the analysis stored in the extract is not the one computed from its runs; the file was edited"
@@ -991,7 +1161,7 @@ def primary_claims_table(analysis: Dict) -> List[str]:
 
 def _failure_text(counts: Dict) -> str:
     return (
-        f"{counts['problem_count']} problems of {counts['run_count']} runs; diverged: candidate"
+        f"{counted(counts['problem_count'], 'problem')} of {counted(counts['run_count'], 'run')}; diverged: candidate"
         f" {counts['candidate_diverged_problem_count']}, comparator {counts['comparator_diverged_problem_count']};"
         " ended above the initial validation loss: candidate"
         f" {counts['candidate_problem_count_ending_above_initial_validation_loss']}, comparator"
@@ -1118,13 +1288,31 @@ def _header_lines(extract: Dict) -> List[str]:
     ]
     libraries = ", ".join(f"{name} {version}" for name, version in runs[0]["code"]["library_versions"].items())
     commits = sorted({str(run["code"]["git_commit"])[:12] for run in runs})
+    task_seed_with_a_run_count = len(analysis["search_seeds_by_task_seed"])
     lines = [
-        f"- Runs: {analysis['run_count']}, of {analysis['task_seed_count']}"
-        f" {'task seed' if analysis['task_seed_count'] == 1 else 'task seeds'}: {join_words(task_seed_texts)}. The"
+        f"- Runs: {analysis['run_count']}, of {task_seed_with_a_run_count}"
+        f" {'task seed' if task_seed_with_a_run_count == 1 else 'task seeds'}: {join_words(task_seed_texts)}. The"
         " task seed is the unit; runs that share one are averaged before any statistic over runs.",
-        f"- Code: commit {join_words(commits)}; libraries of the first run: {libraries}; platform of the first run:"
-        f" {runs[0]['platform']}.",
     ]
+    if extract["expected_task_seeds"] is not None:
+        expected_task_seeds = extract["expected_task_seeds"]
+        without_a_run = analysis["expected_task_seeds_without_a_run"]
+        if without_a_run:
+            without_a_run_text = (
+                "without a run, and so without a rule in every claim, family and secondary row:"
+                f" {join_words(without_a_run)}"
+            )
+        else:
+            without_a_run_text = "every listed task seed has a run"
+        lines.append(
+            f"- Task seeds of the analysis (--expected-task-seeds): {join_words(expected_task_seeds)}"
+            f" ({len(expected_task_seeds)} {'task seed' if len(expected_task_seeds) == 1 else 'task seeds'});"
+            f" {without_a_run_text}."
+        )
+    lines.append(
+        f"- Code: commit {join_words(commits)}; libraries of the first run: {libraries}; platform of the first run:"
+        f" {runs[0]['platform']}."
+    )
     allowed_differences = differences["arguments"] or differences["code"]
     if not allowed_differences and not differences["runs_whose_code_changed_during_the_run"]:
         lines.append("- Primary analysis, arguments that define the protocol and code version: the same in every run.")
@@ -1166,7 +1354,12 @@ def _primary_description_lines(extract: Dict) -> List[str]:
     specification = extract["runs"][0]["primary_analysis"]
     comparators = join_words([claim["comparator"] for claim in specification["claims"]])
     task_seed_count = analysis["task_seed_count"]
+    task_seed_with_a_run_count = len(analysis["search_seeds_by_task_seed"])
     smallest_count = analysis["smallest_task_seed_count_for_a_claim_at_the_level"]
+    smallest_p_value_with_the_runs, smallest_holm_adjusted_p_value_with_the_runs = smallest_p_values_with_the_runs(
+        task_seed_count, task_seed_with_a_run_count, len(specification["claims"])
+    )
+    no_claim_can_hold = smallest_holm_adjusted_p_value_with_the_runs > analysis["level"]
     smallest_p_values_sentence = (
         f"With {task_seed_count} {'task seed' if task_seed_count == 1 else 'task seeds'} the one-sided sign test"
         " cannot go below"
@@ -1175,16 +1368,37 @@ def _primary_description_lines(extract: Dict) -> List[str]:
         f" {format_p_value(analysis['smallest_holm_adjusted_claim_p_value'])}; at level {analysis['level']} a claim"
         f" can hold only with {smallest_count} task seeds or more"
     )
-    if task_seed_count < smallest_count:
-        smallest_p_values_sentence += ", so no claim can hold with these runs"
+    if task_seed_with_a_run_count == task_seed_count:
+        if no_claim_can_hold:
+            smallest_p_values_sentence += ", so no claim can hold with these runs"
+    else:
+        # listed task seeds without a run are without a rule in every claim and count as higher
+        task_seed_without_a_run_count = task_seed_count - task_seed_with_a_run_count
+        if task_seed_with_a_run_count == 1:
+            task_seeds_with_a_run_text = "the task seed with a run is"
+        elif task_seed_with_a_run_count == 2:
+            task_seeds_with_a_run_text = "both task seeds with a run are"
+        else:
+            task_seeds_with_a_run_text = f"all {task_seed_with_a_run_count} task seeds with a run are"
+        smallest_p_values_sentence += (
+            f". {task_seed_without_a_run_count} of the {task_seed_count} task seeds"
+            f" {'has no run and counts' if task_seed_without_a_run_count == 1 else 'have no run and count'} against"
+            f" every claim. If {task_seeds_with_a_run_text} lower, the one-sided sign test gives"
+            f" {format_p_value(smallest_p_value_with_the_runs)} and the Holm-adjusted p-value of a claim"
+            f" {format_p_value(smallest_holm_adjusted_p_value_with_the_runs)}"
+        )
+        if no_claim_can_hold:
+            smallest_p_values_sentence += ", so no claim can hold with these runs"
     smallest_p_values_sentence += (
         f". The median gets an interval from {analysis['smallest_task_seed_count_for_an_interval']} task seeds with"
         " a value on."
     )
+    families = specification["families"]
     return [
         f"Candidate `{specification['candidate']}` minus each comparator ({comparators}), at"
-        f" {specification['horizon_steps']} steps on the held-out problems of the training families"
-        f" {join_words(specification['families'])}, score field {specification['score_field']} (log loss ratio;"
+        f" {specification['horizon_steps']} steps on the held-out problems of the training"
+        f" {'family' if len(families) == 1 else 'families'} {join_words(families)}, score field"
+        f" {specification['score_field']} (log loss ratio;"
         " below zero the candidate ends lower). The number of a run in a family is the Hodges-Lehmann estimate of"
         " its paired comparison over the held-out problems of the family. The best tuned seed is the rule that each"
         " run resolved on its selection problems (on its meta-training problems when it had none) and wrote to"
@@ -1204,10 +1418,10 @@ def _secondary_lines(analysis: Dict) -> List[str]:
         "Secondary: none of these p-values is part of the primary analysis. Each table is one family for Holm's"
         " adjustment over its rows, and nothing is adjusted across tables. Values are formed as in the primary"
         " analysis: the Hodges-Lehmann estimate of each run, the mean over the runs of a task seed, the median over"
-        " task seeds and the one-sided sign test in which a task seed without a rule counts as higher. A rule that"
-        " was not valid before held-out scoring in the family of a row (for example at the long horizon on the"
-        " selection or retuning problems) is still compared here, although its run reports that test separately;"
-        " the last column counts the runs in which one of the two rules of a row was not valid.",
+        " task seeds and the one-sided sign test in which a task seed that is equal or without a rule counts as"
+        " higher. A rule that was not valid before held-out scoring in the family of a row (for example at the long"
+        " horizon on the selection or retuning problems) is still compared here, although its run reports that test"
+        " separately; the last column counts the runs in which one of the two rules of a row was not valid.",
     ]
     for table, title in SECONDARY_TABLES.items():
         rows = analysis["secondary_tables"][table]
@@ -1337,16 +1551,22 @@ def render_readme_table(extract: Dict) -> str:
     specification = runs[0]["primary_analysis"]
     commits = sorted({str(run["code"]["git_commit"])[:12] for run in runs})
     caption = (
-        f"Primary analysis over {analysis['task_seed_count']} task seeds ({analysis['run_count']} runs, commit"
+        f"Primary analysis over {counted(analysis['task_seed_count'], 'task seed')}"
+        f" ({counted(analysis['run_count'], 'run')}, {'commit' if len(commits) == 1 else 'commits'}"
         f" {join_words(commits)}): `{specification['candidate']}` minus the comparator in"
         f" {specification['score_field']} at {specification['horizon_steps']} steps on the held-out problems of each"
         " training family; per run the Hodges-Lehmann estimate, per task seed the mean over its runs, then the"
-        " median over task seeds and the one-sided exact sign test, in which a task seed without a rule counts as"
-        " higher. Below zero the candidate ends lower. The p-value of a claim is the largest over the families,"
-        f" Holm-adjusted over the two claims, at level {analysis['level']}; with"
-        f" {analysis['task_seed_count']} task seeds the adjusted p-value of a claim cannot go below"
+        " median over task seeds and the one-sided exact sign test, in which a task seed that is equal or without a"
+        " rule counts as higher. Below zero the candidate ends lower. The p-value of a claim is the largest over the"
+        f" families, Holm-adjusted over the two claims, at level {analysis['level']}; with"
+        f" {counted(analysis['task_seed_count'], 'task seed')} the adjusted p-value of a claim cannot go below"
         f" {format_p_value(analysis['smallest_holm_adjusted_claim_p_value'])}."
     )
+    if analysis["expected_task_seeds_without_a_run"]:
+        caption += (
+            " Task seeds listed by --expected-task-seeds without a run, and so without a rule:"
+            f" {join_words(analysis['expected_task_seeds_without_a_run'])}."
+        )
     lines = [README_TABLE_BEGIN_MARKER, "", caption, ""]
     lines += primary_by_family_table(analysis, with_failure_counts=False)
     lines += [""] + primary_claims_table(analysis)
@@ -1375,14 +1595,39 @@ def readme_table_of(readme_text: str) -> Optional[str]:
 # --------------------------------------------------------------------------------------------------
 # Command line
 # --------------------------------------------------------------------------------------------------
+def task_seed_argument(text: str) -> int:
+    """An entry of --expected-task-seeds; a run directory given after the option is not one, and the message says
+    where the option goes."""
+    try:
+        return int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"{text!r} is not a task seed; give --expected-task-seeds after the run directories"
+        ) from None
+
+
 def build_argument_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    # --expected-task-seeds takes every argument after it that is not an option, so the run directories must come
+    # before it; the usage line that argparse composes puts the positional argument last, so it is written out
+    usage = (
+        "%(prog)s [-h] [--allow-differing-arguments] [--allow-differing-code] [--extract-output FILE]"
+        " [--report-output FILE] [--readme-table] runs [runs ...] [--expected-task-seeds T [T ...]]\n"
+        "       %(prog)s [-h] --from-extract FILE [--extract-output FILE] [--report-output FILE] [--readme-table]"
+        " [--expected-task-seeds T [T ...]]"
+    )
+    parser = argparse.ArgumentParser(
+        usage=usage, description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument(
         "runs", nargs="*", help="Output directories of runs of evolve_update_rules.py, or files in them."
     )
-    parser.add_argument("--from-extract", help="Read the runs from an extract written by --extract-output.")
-    parser.add_argument("--extract-output", help="Write the records of the runs and the analysis to this file.")
-    parser.add_argument("--report-output", help="Write the report to this file instead of printing it.")
+    parser.add_argument(
+        "--from-extract", metavar="FILE", help="Read the runs from an extract written by --extract-output."
+    )
+    parser.add_argument(
+        "--extract-output", metavar="FILE", help="Write the records of the runs and the analysis to this file."
+    )
+    parser.add_argument("--report-output", metavar="FILE", help="Write the report to this file instead of printing it.")
     parser.add_argument(
         "--readme-table", action="store_true", help="Print or write only the tables that README.md shows."
     )
@@ -1395,6 +1640,19 @@ def build_argument_parser() -> argparse.ArgumentParser:
         "--allow-differing-code",
         action="store_true",
         help="Combine runs whose code version differs; the report lists the differences.",
+    )
+    parser.add_argument(
+        "--expected-task-seeds",
+        nargs="+",
+        action="extend",
+        type=task_seed_argument,
+        metavar="T",
+        help=(
+            f"The task seeds of the analysis, each from 0 to {evolve_update_rules.LARGEST_TASK_SEED}; give it after"
+            " the run directories; given more than once, its entries are joined. A listed task seed without a run"
+            " counts as without a rule in every claim, family and secondary row; a run of a task seed that is not"
+            " listed is refused. The extract stores the list; with --from-extract only the stored list is accepted."
+        ),
     )
     return parser
 
@@ -1411,10 +1669,13 @@ def main(argument_list: Optional[Sequence[str]] = None) -> Dict:
         parser.error("an extract stores which differences were allowed; the flags cannot change that")
     try:
         if parsed_arguments.from_extract:
-            extract = load_extract(parsed_arguments.from_extract)
+            extract = load_extract(parsed_arguments.from_extract, parsed_arguments.expected_task_seeds)
         else:
             extract = build_extract(
-                parsed_arguments.runs, parsed_arguments.allow_differing_arguments, parsed_arguments.allow_differing_code
+                parsed_arguments.runs,
+                parsed_arguments.allow_differing_arguments,
+                parsed_arguments.allow_differing_code,
+                parsed_arguments.expected_task_seeds,
             )
     except RunsRefused as refusal:
         parser.error(str(refusal))

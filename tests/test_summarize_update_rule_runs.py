@@ -1,12 +1,13 @@
 """Tests of scripts/summarize_update_rule_runs.py: which runs are refused, the primary analysis over task seeds,
-the secondary tables, the extract that is meant to be committed and the README table.
+the secondary tables, the task seeds of --expected-task-seeds, the extract that is meant to be committed and the
+README table.
 
 Two kinds of runs are used. ``smallest_runs`` makes three of the smallest runs of evolve_update_rules.py in a
-temporary directory (about 0.75 s each, without selection problems; task seed 3 without the structure search),
-so that the script is tested on files that it did not shape. The shared small run of conftest.py
-(``small_update_rule_run``) has selection problems, held-out families and a long horizon, so it defines every
-secondary table. Synthetic runs are copies of the records or of the files of these runs with other seeds and
-other Hodges-Lehmann estimates.
+temporary directory (about 0.75 s each, without selection problems; task seed 3 without the structure search) and
+``one_training_family_run`` a fourth with least_squares as its only training family (task seed 4), so that the
+script is tested on files that it did not shape. The shared small run of conftest.py (``small_update_rule_run``)
+has selection problems, held-out families and a long horizon, so it defines every secondary table. Synthetic runs
+are copies of the records or of the files of these runs with other seeds and other Hodges-Lehmann estimates.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import copy
 import itertools
 import json
 import math
+import re
 import shutil
 
 import pytest
@@ -50,6 +52,22 @@ def smallest_runs(tmp_path_factory):
 def record_of(directory):
     """The record of the run in ``directory`` as an extract holds it."""
     return json.loads(json.dumps(summarize.extract_run(*summarize.read_run(directory))))
+
+
+@pytest.fixture(scope="module")
+def one_training_family_run(tmp_path_factory):
+    """The directory of a smallest run with least_squares as its only training family (task seed 4)."""
+    directory = tmp_path_factory.mktemp("one_training_family") / "run_4"
+    arguments = SMALLEST_RUN_ARGUMENTS + [
+        "--training-families",
+        "least_squares",
+        "--task-seed",
+        "4",
+        "--search-seed",
+        "4",
+    ]
+    evolve_update_rules.main(arguments + ["--output-dir", str(directory)])
+    return directory
 
 
 @pytest.fixture(scope="module")
@@ -96,8 +114,23 @@ def runs_with_task_seed_values(record, values):
     return runs
 
 
-def combined(runs, allow_differing_arguments=False, allow_differing_code=False):
-    return summarize.extract_of_runs(runs, allow_differing_arguments, allow_differing_code)
+def combined(runs, allow_differing_arguments=False, allow_differing_code=False, expected_task_seeds=None):
+    return summarize.extract_of_runs(runs, allow_differing_arguments, allow_differing_code, expected_task_seeds)
+
+
+def counts_of(statistics):
+    """The numbers of task seeds lower, higher, equal and without a rule."""
+    return [statistics[f"{kind}_count"] for kind in ("lower", "higher", "equal", "without_a_rule")]
+
+
+def extract_with_a_stored_list(record, directory, stored_list):
+    """The path of an extract of ``record`` written with the list 1 2, its stored list then replaced by
+    ``stored_list``, as an edit by hand would leave it."""
+    extract = combined([synthetic_run(record, 1)], expected_task_seeds=[1, 2])
+    extract["expected_task_seeds"] = stored_list
+    path = directory / "runs.json"
+    summarize.write_extract(path, extract)
+    return path
 
 
 def copy_of_run(source, destination, task_seed=None, search_seed=None, change=None):
@@ -157,9 +190,10 @@ def holm_by_definition(p_values):
     return adjusted
 
 
-def one_sided_sign_test_by_scipy(lower_count, higher_and_without_count):
-    """P(at least ``lower_count`` lower task seeds) under Bin(n, 1/2), n counting the task seeds in the test."""
-    trial_count = lower_count + higher_and_without_count
+def one_sided_sign_test_by_scipy(lower_count, count_not_below_zero):
+    """P(at least ``lower_count`` lower task seeds) under Bin(n, 1/2), where n counts every task seed: the lower
+    ones and the ``count_not_below_zero`` that are higher, equal or without a rule."""
+    trial_count = lower_count + count_not_below_zero
     return 1.0 if trial_count == 0 else binomtest(lower_count, trial_count, 0.5, alternative="greater").pvalue
 
 
@@ -471,14 +505,131 @@ def test_a_failed_candidate_selection_counts_as_without_a_rule_and_is_reported_a
             assert row["notes"].startswith(f"without a rule: {summarize.failed_selection_reason('evolved')}")
 
 
-def test_tied_task_seeds_count_as_equal_and_are_left_out_of_the_sign_test(smallest_run_record):
+def test_equal_task_seeds_are_counted_apart_and_count_as_higher_in_the_sign_test(smallest_run_record):
     runs = runs_with_task_seed_values(smallest_run_record, [0.0, 0.0, -1.0, -2.0, 3.0, -4.0])
     statistics = combined(runs)["analysis"]["primary_claims"][CONSTANTS_ONLY_CLAIM]["by_family"]["least_squares"]
-    counts = [statistics[f"{kind}_count"] for kind in ("lower", "higher", "equal", "without_a_rule")]
-    assert counts == [3, 1, 2, 0]
-    # three lower of the four nonzero task seeds: 5/16; counting the equal ones as higher would give 42/64
-    assert statistics["one_sided_sign_test_p_value"] == 5 / 16 == pytest.approx(one_sided_sign_test_by_scipy(3, 1))
+    assert counts_of(statistics) == [3, 1, 2, 0]
+    # three lower of the six task seeds: 42/64; leaving the two equal ones out would give 5/16 and counting them as
+    # lower 7/64
+    assert statistics["one_sided_sign_test_p_value"] == 42 / 64 == pytest.approx(one_sided_sign_test_by_scipy(3, 3))
     assert statistics["median"] == -0.5
+
+
+@pytest.mark.parametrize("value_of_the_seventh_task_seed", [0.0, 1.0, None])
+def test_a_task_seed_that_is_not_below_zero_counts_against_the_claim_whether_equal_higher_or_without_a_rule(
+    smallest_run_record, value_of_the_seventh_task_seed
+):
+    """Six of seven task seeds lower: the exact one-sided binomial test over the seven gives 8/128, and Holm's
+    adjustment of the two equal claim p-values 16/128, so no claim holds at 0.05. Leaving an equal task seed out
+    would give 1/64 and an adjusted 1/32, so both claims would hold; counting it as lower would give 1/128."""
+    runs = runs_with_task_seed_values(smallest_run_record, [-1.0] * 6 + [value_of_the_seventh_task_seed])
+    extract = combined(runs)
+    for claim in extract["analysis"]["primary_claims"].values():
+        for statistics in claim["by_family"].values():
+            assert statistics["one_sided_sign_test_p_value"] == 8 / 128
+            assert statistics["one_sided_sign_test_p_value"] == pytest.approx(one_sided_sign_test_by_scipy(6, 1))
+        assert (claim["claim_p_value"], claim["holm_adjusted_p_value"]) == (8 / 128, 16 / 128)
+        assert claim["holds_at_level"] is False
+    expected_counts_cell = {0.0: "6 / 0 / 1 / 0 of 7", 1.0: "6 / 1 / 0 / 0 of 7", None: "6 / 0 / 0 / 1 of 7"}
+    rows = table_after(summarize.render_report(extract), "### By training family over task seeds")
+    assert {row["lower / higher / equal / without a rule, of N task seeds"] for row in rows} == {
+        expected_counts_cell[value_of_the_seventh_task_seed]
+    }
+    assert {
+        row["holds at 0.05"] for row in table_after(summarize.render_report(extract), "### Claims over task seeds")
+    } == {"no"}
+
+
+def without_a_rule_in_claim(run, claim_name):
+    """``run`` as if the comparator of one claim had not been run: the run is without a rule in that claim only."""
+    claim = run["primary"]["claims"][claim_name]
+    claim.update(available=False, reason="the comparator was not run", by_family=None)
+    return run
+
+
+@pytest.mark.parametrize("other_claim_value", [-1.0, 1.0])
+@pytest.mark.parametrize("lower_count", range(21))
+def test_with_20_task_seeds_a_claim_holds_exactly_when_15_or_more_are_lower_in_every_family(
+    smallest_run_record, lower_count, other_claim_value
+):
+    """The task seeds that are not lower are equal, higher or without a rule in turn, and each counts against the
+    claim. 15 of 20 give 21700/1048576 = 0.0207 in each family, Holm-adjusted at most 0.0414 whether the other
+    claim is lower in all 20 task seeds or in none; 14 of 20 give 60460/1048576 = 0.0577. The synthetic task seeds
+    are 101 to 120."""
+    values_not_lower = itertools.islice(itertools.cycle([0.0, 1.0, None]), 20 - lower_count)
+    values = [-1.0] * lower_count + list(values_not_lower)
+    families = smallest_run_record["primary_analysis"]["families"]
+    runs = []
+    for task_seed, value in enumerate(values, start=101):
+        estimate = {
+            BEST_TUNED_SEED_CLAIM: {family: 0.0 if value is None else value for family in families},
+            CONSTANTS_ONLY_CLAIM: {family: other_claim_value for family in families},
+        }
+        run = synthetic_run(smallest_run_record, task_seed, estimate=estimate)
+        runs.append(without_a_rule_in_claim(run, BEST_TUNED_SEED_CLAIM) if value is None else run)
+    claims = combined(runs)["analysis"]["primary_claims"]
+    claim = claims[BEST_TUNED_SEED_CLAIM]
+    for statistics in claim["by_family"].values():
+        assert statistics["lower_count"] == lower_count and statistics["task_seed_count"] == 20
+        assert statistics["one_sided_sign_test_p_value"] == pytest.approx(
+            one_sided_sign_test_by_scipy(lower_count, 20 - lower_count), rel=1e-12, abs=0.0
+        )
+    if lower_count == 15:
+        assert claim["claim_p_value"] == 21700 / 1048576 and claim["holm_adjusted_p_value"] <= 2 * 21700 / 1048576
+    if lower_count == 14:
+        assert claim["claim_p_value"] == 60460 / 1048576
+    assert claim["holds_at_level"] is (lower_count >= 15)
+    assert claims[CONSTANTS_ONLY_CLAIM]["holds_at_level"] is (other_claim_value < 0.0)
+
+
+@pytest.mark.parametrize(
+    "lower_count_by_family, holds",
+    [((15, 15), True), ((15, 14), False), ((14, 15), False), ((20, 15), True), ((14, 20), False)],
+)
+def test_with_20_task_seeds_a_claim_fails_when_one_of_its_families_has_fewer_than_15_lower(
+    smallest_run_record, lower_count_by_family, holds
+):
+    """The claim p-value is the largest over the families, so the family with fewer lower task seeds decides:
+    14 of 20 lower give 60460/1048576 = 0.0577 whatever the other family gives. The other claim is lower in all 20
+    task seeds, so Holm's adjustment leaves the claim p-value as it is."""
+    families = smallest_run_record["primary_analysis"]["families"]
+    runs = []
+    for index in range(1, 21):
+        estimate = {
+            BEST_TUNED_SEED_CLAIM: {
+                family: -1.0 if index <= lower_count else 1.0
+                for family, lower_count in zip(families, lower_count_by_family)
+            },
+            CONSTANTS_ONLY_CLAIM: {family: -1.0 for family in families},
+        }
+        runs.append(synthetic_run(smallest_run_record, 100 + index, estimate=estimate))
+    claim = combined(runs)["analysis"]["primary_claims"][BEST_TUNED_SEED_CLAIM]
+    p_value_by_lower_count = {14: 60460 / 1048576, 15: 21700 / 1048576, 20: 1 / 1048576}
+    assert claim["claim_p_value"] == max(p_value_by_lower_count[count] for count in lower_count_by_family)
+    assert claim["holm_adjusted_p_value"] == claim["claim_p_value"]
+    assert claim["holds_at_level"] is holds
+
+
+def test_an_equal_task_seed_counts_as_higher_in_every_secondary_row_too(small_run_record):
+    """Every row of every secondary table: six of seven task seeds lower and one equal gives 8/128, as in the
+    primary analysis; leaving the equal task seed out would give 1/64."""
+    runs = []
+    for task_seed in range(1, 8):
+        run = synthetic_run(small_run_record, task_seed, estimate=-1.0)
+        for row in run["secondary_rows"]:
+            row["hodges_lehmann_estimate"] = 0.0 if task_seed == 7 else -1.0
+        runs.append(run)
+    extract = combined(runs)
+    for table_name, rows in extract["analysis"]["secondary_tables"].items():
+        assert rows, table_name
+        for row in rows:
+            assert counts_of(row) == [6, 0, 1, 0], row
+            assert row["one_sided_sign_test_p_value"] == 8 / 128
+            assert row["one_sided_sign_test_p_value"] == pytest.approx(one_sided_sign_test_by_scipy(6, 1))
+    assert (
+        "the median over task seeds and the one-sided sign test in which a task seed that is equal or without a rule"
+        " counts as higher." in summarize.render_report(extract)
+    )
 
 
 @pytest.mark.parametrize(
@@ -491,7 +642,7 @@ def test_the_one_sided_sign_test_over_task_seeds_equals_scipy_binomtest(
     values = [-1.0 - index for index in range(lower_count)] + [0.5 + index for index in range(higher_count)]
     values += [0.0] * equal_count + [None] * without_a_rule_count
     analysis = combined(runs_with_task_seed_values(smallest_run_record, values))["analysis"]
-    expected = one_sided_sign_test_by_scipy(lower_count, higher_count + without_a_rule_count)
+    expected = one_sided_sign_test_by_scipy(lower_count, higher_count + equal_count + without_a_rule_count)
     for claim in analysis["primary_claims"].values():
         for statistics in claim["by_family"].values():
             assert statistics["one_sided_sign_test_p_value"] == pytest.approx(expected, rel=1e-12, abs=0.0)
@@ -901,6 +1052,34 @@ def test_every_row_of_the_report_states_the_task_seeds_and_runs_it_rests_on(smal
         assert {row["task seeds (runs)"] for row in rows} == {expected}
 
 
+def test_a_secondary_row_rests_on_the_runs_that_define_it_and_on_the_listed_task_seeds_without_a_run(
+    small_run_record,
+):
+    """Under --allow-differing-arguments the run of task seed 2 has no held-out family, so it defines no row of
+    the two held-out-family tables. The listed task seed 3 has no run and is without a rule in every row; task seed
+    2 is not a task seed of the rows that its run does not define."""
+    runs = [synthetic_run(small_run_record, task_seed) for task_seed in (1, 2)]
+    for run in runs:
+        for row in run["secondary_rows"]:
+            row["hodges_lehmann_estimate"] = -1.0
+    runs[1]["arguments"]["held_out_families"] = []
+    runs[1]["secondary_rows"] = [
+        row for row in runs[1]["secondary_rows"] if not row["table"].startswith("held_out_families")
+    ]
+    with pytest.raises(summarize.RunsRefused, match="held_out_families"):
+        combined(runs, expected_task_seeds=[1, 2, 3])
+    analysis = combined(runs, allow_differing_arguments=True, expected_task_seeds=[1, 2, 3])["analysis"]
+    for table_name, rows in analysis["secondary_tables"].items():
+        assert rows, table_name
+        if table_name.startswith("held_out_families"):
+            expected_values = {"1": -1.0, "3": None}
+        else:
+            expected_values = {"1": -1.0, "2": -1.0, "3": None}
+        for row in rows:
+            assert row["value_by_task_seed"] == expected_values, (table_name, row)
+            assert (row["task_seed_count"], row["run_count"]) == (len(expected_values), len(expected_values) - 1)
+
+
 def test_the_per_run_table_lists_the_hodges_lehmann_estimate_of_every_run_claim_and_family(smallest_run_record):
     runs = []
     for task_seed in (1, 2, 3):
@@ -938,8 +1117,9 @@ def test_the_report_says_when_a_run_states_another_rule_for_combining_runs(small
 
 def test_every_run_writes_down_before_it_starts_how_runs_without_a_rule_and_ties_will_count(smallest_runs):
     """The choices that the script makes and that the protocol must state before the runs: what makes a run
-    without a rule, how such a task seed and an equal one enter the sign test, Holm over the two claims and
-    that a differing primary analysis is refused whatever the flags."""
+    without a rule, that a listed task seed without a run is without a rule, how such a task seed and an equal
+    one enter the sign test, Holm over the two claims and that a differing primary analysis is refused whatever
+    the flags."""
     combining_runs = evolve_update_rules.COMBINING_RUNS
     assert list(combining_runs) == [
         "unit",
@@ -949,16 +1129,421 @@ def test_every_run_writes_down_before_it_starts_how_runs_without_a_rule_and_ties
         "differing_protocols",
     ]
     assert "a task seed with a run that has no number is without a rule" in combining_runs["unit"]
+    assert (
+        "given --expected-task-seeds, a listed task seed without a run is without a rule and a run of a task seed"
+        " that is not listed is refused" in combining_runs["unit"]
+    )
     assert "(a failed selection)" in combining_runs["per_run_number"]
     assert "when the claim is not available" in combining_runs["per_run_number"]
-    assert "a task seed without a rule counts as higher and an equal one is left out" in (
+    assert "in which a task seed that is equal (a tie: its value exactly zero) or without a rule counts as higher" in (
         combining_runs["per_family_report"]
     )
+    assert (
+        "the exact binomial test over all task seeds that the value of a task seed is below zero with a probability"
+        " above one half" in combining_runs["per_family_report"]
+    )
+    assert "left out" not in combining_runs["per_family_report"]
     assert "adjusted for each other by Holm's method" in combining_runs["claim_over_families"]
     assert combining_runs["differing_protocols"].startswith("runs whose primary analysis differs are refused;")
     for task_seed in (1, 2, 3):
         protocol = summarize.read_run(smallest_runs / f"run_{task_seed}")[0]
         assert protocol["combining_runs"] == combining_runs
+
+
+# --------------------------------------------------------------------------------------------------
+# The task seeds of --expected-task-seeds
+# --------------------------------------------------------------------------------------------------
+def test_a_listed_task_seed_without_a_run_is_without_a_rule_in_every_claim_family_and_secondary_row(small_run_record):
+    runs = [synthetic_run(small_run_record, task_seed, estimate=-1.0) for task_seed in (1, 2, 4)]
+    for run in runs:
+        for row in run["secondary_rows"]:
+            row["hodges_lehmann_estimate"] = -1.0
+    analysis = combined(runs, expected_task_seeds=[4, 1, 2, 3, 5])["analysis"]
+    assert (analysis["task_seed_count"], analysis["run_count"]) == (5, 3)
+    assert analysis["expected_task_seeds_without_a_run"] == [3, 5]
+    primary_statistics = [
+        statistics for claim in analysis["primary_claims"].values() for statistics in claim["by_family"].values()
+    ]
+    secondary_rows = [row for rows in analysis["secondary_tables"].values() for row in rows]
+    assert len(primary_statistics) == 4 and len(secondary_rows) == 30
+    for statistics in primary_statistics + secondary_rows:
+        assert statistics["value_by_task_seed"] == {"1": -1.0, "2": -1.0, "3": None, "4": -1.0, "5": None}
+        assert counts_of(statistics) == [3, 0, 0, 2]
+        assert (statistics["task_seed_count"], statistics["run_count"]) == (5, 3)
+        # three lower of five: 16/32; leaving the two task seeds without a run out would give 1/8
+        assert statistics["one_sided_sign_test_p_value"] == 16 / 32
+        assert statistics["one_sided_sign_test_p_value"] == pytest.approx(one_sided_sign_test_by_scipy(3, 2))
+
+
+def test_the_task_seeds_of_the_runs_and_not_their_search_seeds_meet_the_listed_task_seeds(small_run_record):
+    """Runs (task seed, search seed) (1, 1), (1, 5) and (2, 7) with the list 3 1 2: task seed 1 has two runs and
+    the value -2, the mean of -1 and -3; the search seeds 5 and 7 are no task seeds of the analysis, so only task
+    seed 3 is without a run, and the analysis has 3 task seeds."""
+    runs = [
+        synthetic_run(small_run_record, task_seed, search_seed, estimate)
+        for task_seed, search_seed, estimate in ((1, 1, -1.0), (1, 5, -3.0), (2, 7, 0.5))
+    ]
+    for run in runs:
+        for row in run["secondary_rows"]:
+            row["hodges_lehmann_estimate"] = run["primary"]["claims"][BEST_TUNED_SEED_CLAIM]["by_family"][
+                "least_squares"
+            ]["hodges_lehmann_estimate"]
+    extract = combined(runs, expected_task_seeds=[3, 1, 2])
+    analysis = extract["analysis"]
+    assert analysis["expected_task_seeds_without_a_run"] == [3]
+    assert analysis["search_seeds_by_task_seed"] == {"1": [1, 5], "2": [7]}
+    assert (analysis["task_seed_count"], analysis["run_count"]) == (3, 3)
+    assert analysis["smallest_one_sided_sign_test_p_value"] == 2.0**-3
+    primary_statistics = [
+        statistics for claim in analysis["primary_claims"].values() for statistics in claim["by_family"].values()
+    ]
+    secondary_rows = [row for rows in analysis["secondary_tables"].values() for row in rows]
+    for statistics in primary_statistics + secondary_rows:
+        assert statistics["value_by_task_seed"] == {"1": -2.0, "2": 0.5, "3": None}
+        assert counts_of(statistics) == [1, 1, 0, 1]
+        assert (statistics["task_seed_count"], statistics["run_count"]) == (3, 3)
+    report = summarize.render_report(extract)
+    assert "- Runs: 3, of 2 task seeds: 1 (search seeds 1 and 5) and 2 (search seed 7)." in report
+    for heading in ("### Claims over task seeds", "### By training family over task seeds"):
+        assert {row["task seeds (runs)"] for row in table_after(report, heading)} == {"3 (3)"}
+    assert "With 3 task seeds the one-sided sign test cannot go below 0.125 (2^-3)" in report
+
+
+def test_a_listed_task_seed_without_a_run_makes_a_claim_fail_that_the_runs_alone_would_pass(smallest_run_record):
+    runs = runs_with_task_seed_values(smallest_run_record, [-1.0] * 6)
+    for expected_task_seeds, expected_p_value, expected_holds in ((None, 1 / 64, True), (range(1, 8), 8 / 128, False)):
+        for claim in combined(runs, expected_task_seeds=expected_task_seeds)["analysis"]["primary_claims"].values():
+            assert claim["claim_p_value"] == expected_p_value
+            assert claim["holds_at_level"] is expected_holds
+
+
+def test_the_report_names_the_listed_task_seeds_without_a_run_and_counts_every_listed_task_seed(smallest_run_record):
+    runs = runs_with_task_seed_values(smallest_run_record, [-1.0] * 6)
+    extract = combined(runs, expected_task_seeds=[7, 1, 2, 3, 4, 5, 6, 8])
+    report = summarize.render_report(extract)
+    assert "- Runs: 6, of 6 task seeds: 1 (search seed 1), 2 (search seed 2), 3 (search seed 3)," in report
+    assert (
+        "- Task seeds of the analysis (--expected-task-seeds): 1, 2, 3, 4, 5, 6, 7 and 8 (8 task seeds); without a"
+        " run, and so without a rule in every claim, family and secondary row: 7 and 8." in report.splitlines()
+    )
+    # six lower of eight: 37/256 = 0.1445, Holm-adjusted 74/256 = 0.2891
+    assert (
+        "With 8 task seeds the one-sided sign test cannot go below 0.003906 (2^-8) and the Holm-adjusted p-value of a"
+        " claim not below 0.007812; at level 0.05 a claim can hold only with 6 task seeds or more. 2 of the 8 task"
+        " seeds have no run and count against every claim. If all 6 task seeds with a run are lower, the one-sided"
+        " sign test gives 0.1445 and the Holm-adjusted p-value of a claim 0.2891, so no claim can hold with these"
+        " runs." in report
+    )
+    for row in table_after(report, "### Claims over task seeds"):
+        assert row["task seeds (runs)"] == "8 (6)"
+        assert row["claim p-value (largest over the families)"] == "0.1445"
+    for row in table_after(report, "### By training family over task seeds"):
+        assert row["median over task seeds"] == "-1 (over the 6 of 8 task seeds with a value)"
+        assert row["lower / higher / equal / without a rule, of N task seeds"] == "6 / 0 / 0 / 2 of 8"
+        assert row["task seeds (runs)"] == "8 (6)"
+    readme_table = summarize.render_readme_table(extract)
+    assert "Primary analysis over 8 task seeds (6 runs, commit" in readme_table
+    assert "the one-sided exact sign test, in which a task seed that is equal or without a rule counts as higher." in (
+        readme_table
+    )
+    assert "with 8 task seeds the adjusted p-value of a claim cannot go below 0.007812." in readme_table
+    assert "Task seeds listed by --expected-task-seeds without a run, and so without a rule: 7 and 8." in readme_table
+    every_task_seed_has_a_run = summarize.render_report(combined(runs, expected_task_seeds=range(1, 7)))
+    assert (
+        "- Task seeds of the analysis (--expected-task-seeds): 1, 2, 3, 4, 5 and 6 (6 task seeds); every listed"
+        " task seed has a run." in every_task_seed_has_a_run.splitlines()
+    )
+    one_listed_task_seed = summarize.render_report(combined(runs[:1], expected_task_seeds=[1]))
+    assert (
+        "- Task seeds of the analysis (--expected-task-seeds): 1 (1 task seed); every listed task seed has a run."
+        in one_listed_task_seed.splitlines()
+    )
+
+
+@pytest.mark.parametrize(
+    "lower_task_seed_count, listed_task_seed_count, expected_sentence, expected_holds",
+    [
+        # 3 lower of 8: P(Bin(8, 1/2) >= 3) = 219/256 = 0.8555; Holm-adjusted 1
+        (
+            3,
+            8,
+            "5 of the 8 task seeds have no run and count against every claim. If all 3 task seeds with a run are"
+            " lower, the one-sided sign test gives 0.8555 and the Holm-adjusted p-value of a claim 1, so no claim can"
+            " hold with these runs.",
+            False,
+        ),
+        # 8 lower of 9: 10/512 = 0.01953; Holm-adjusted 20/512 = 0.03906
+        (
+            8,
+            9,
+            "1 of the 9 task seeds has no run and counts against every claim. If all 8 task seeds with a run are"
+            " lower, the one-sided sign test gives 0.01953 and the Holm-adjusted p-value of a claim 0.03906.",
+            True,
+        ),
+        # 2 lower of 3: 4/8 = 0.5
+        (
+            2,
+            3,
+            "1 of the 3 task seeds has no run and counts against every claim. If both task seeds with a run are"
+            " lower, the one-sided sign test gives 0.5 and the Holm-adjusted p-value of a claim 1, so no claim can"
+            " hold with these runs.",
+            False,
+        ),
+        # 1 lower of 4: 15/16 = 0.9375
+        (
+            1,
+            4,
+            "3 of the 4 task seeds have no run and count against every claim. If the task seed with a run is lower,"
+            " the one-sided sign test gives 0.9375 and the Holm-adjusted p-value of a claim 1, so no claim can hold"
+            " with these runs.",
+            False,
+        ),
+    ],
+)
+def test_the_report_says_when_listed_task_seeds_without_a_run_leave_no_claim_that_can_hold(
+    smallest_run_record, lower_task_seed_count, listed_task_seed_count, expected_sentence, expected_holds
+):
+    """The bound on the smallest p-values with N listed task seeds stays 2^-N; with k of them run, the runs cannot
+    go below P(Bin(N, 1/2) >= k), and the report gives that bound and says when no claim can hold with these runs."""
+    runs = runs_with_task_seed_values(smallest_run_record, [-1.0] * lower_task_seed_count)
+    extract = combined(runs, expected_task_seeds=range(1, listed_task_seed_count + 1))
+    report_lines = summarize.render_report(extract).splitlines()
+    (sentence,) = [line for line in report_lines if line.startswith(f"With {listed_task_seed_count} task seeds")]
+    assert sentence.startswith(
+        f"With {listed_task_seed_count} task seeds the one-sided sign test cannot go below"
+        f" {summarize.format_p_value(2.0**-listed_task_seed_count)} (2^-{listed_task_seed_count})"
+    )
+    assert f"or more. {expected_sentence} The median gets an interval" in sentence
+    for claim in extract["analysis"]["primary_claims"].values():
+        assert claim["claim_p_value"] == pytest.approx(
+            one_sided_sign_test_by_scipy(lower_task_seed_count, listed_task_seed_count - lower_task_seed_count)
+        )
+        assert claim["holds_at_level"] is expected_holds
+
+
+@pytest.mark.parametrize("task_seed_count", range(1, 7))
+def test_the_smallest_p_values_with_task_seeds_without_a_run_equal_a_brute_force_over_all_patterns(task_seed_count):
+    """For k of N task seeds with a run: the smallest one-sided sign test p-value over every pattern of lower,
+    higher, equal and without a rule of the k task seeds, the other N - k without a rule."""
+    for task_seed_with_a_run_count in range(1, task_seed_count + 1):
+        smallest_p_value = min(
+            summarize.statistics_over_task_seeds(
+                dict(enumerate(list(pattern) + [None] * (task_seed_count - task_seed_with_a_run_count))), 1
+            )["one_sided_sign_test_p_value"]
+            for pattern in itertools.product((-1.0, 1.0, 0.0, None), repeat=task_seed_with_a_run_count)
+        )
+        assert summarize.smallest_p_values_with_the_runs(task_seed_count, task_seed_with_a_run_count, 2) == (
+            smallest_p_value,
+            min(1.0, 2 * smallest_p_value),
+        )
+        assert smallest_p_value == pytest.approx(
+            one_sided_sign_test_by_scipy(task_seed_with_a_run_count, task_seed_count - task_seed_with_a_run_count)
+        )
+
+
+def test_without_expected_task_seeds_the_analysis_and_the_report_are_those_of_the_task_seeds_of_the_runs(
+    smallest_run_record,
+):
+    """Without the option nothing changes: listing exactly the task seeds of the runs gives the same analysis,
+    the same report apart from the line that names the list and the same README table."""
+    runs = runs_with_task_seed_values(smallest_run_record, [-1.0, 0.0, 2.0, None, -3.0, -1.5])
+    without_the_option = combined(runs)
+    with_the_task_seeds_of_the_runs = combined(runs, expected_task_seeds=range(1, 7))
+    assert without_the_option["expected_task_seeds"] is None
+    assert with_the_task_seeds_of_the_runs["expected_task_seeds"] == [1, 2, 3, 4, 5, 6]
+    analyses = [copy.deepcopy(extract["analysis"]) for extract in (without_the_option, with_the_task_seeds_of_the_runs)]
+    assert [analysis.pop("expected_task_seeds_without_a_run") for analysis in analyses] == [None, []]
+    assert analyses[0] == analyses[1]
+    listed_line = (
+        "- Task seeds of the analysis (--expected-task-seeds): 1, 2, 3, 4, 5 and 6 (6 task seeds); every listed"
+        " task seed has a run."
+    )
+    report_lines = summarize.render_report(with_the_task_seeds_of_the_runs).splitlines()
+    assert listed_line in report_lines
+    report_lines_without_the_option = summarize.render_report(without_the_option).splitlines()
+    assert [line for line in report_lines if line != listed_line] == report_lines_without_the_option
+    assert not [line for line in report_lines_without_the_option if line.startswith("- Task seeds of the analysis")]
+    assert summarize.render_readme_table(without_the_option) == summarize.render_readme_table(
+        with_the_task_seeds_of_the_runs
+    )
+
+
+def test_a_run_of_a_task_seed_that_is_not_listed_is_refused_with_exit_code_2_and_one_line_that_names_it(
+    smallest_runs, smallest_run_record, capsys
+):
+    directories = [str(smallest_runs / f"run_{task_seed}") for task_seed in (1, 2, 3)]
+    with pytest.raises(SystemExit) as exit_information:
+        summarize.main(directories + ["--expected-task-seeds", "1", "4"])
+    assert exit_information.value.code == 2
+    error_text = capsys.readouterr().err
+    assert error_text[error_text.index("error: ") :].splitlines() == [
+        f"error: {smallest_runs / 'run_2'}: task seed 2 (search seed 2) is refused: its task seed is not listed by"
+        " --expected-task-seeds (1 and 4)",
+        f"{smallest_runs / 'run_3'}: task seed 3 (search seed 3) is refused: its task seed is not listed by"
+        " --expected-task-seeds (1 and 4)",
+    ]
+    with pytest.raises(summarize.RunsRefused, match="task seed 2 .search seed 2. is refused"):
+        combined([record_of(smallest_runs / "run_1"), record_of(smallest_runs / "run_2")], expected_task_seeds=[1])
+    # the task seed of a run decides, not its search seed
+    run = synthetic_run(smallest_run_record, 5, search_seed=105)
+    assert combined([run], expected_task_seeds=[5, 6])["analysis"]["expected_task_seeds_without_a_run"] == [6]
+    with pytest.raises(summarize.RunsRefused) as refusal:
+        combined([run], expected_task_seeds=[105])
+    assert str(refusal.value) == (
+        "task seed 5 (search seed 105) is refused: its task seed is not listed by --expected-task-seeds (105)"
+    )
+
+
+@pytest.mark.parametrize(
+    "listed, reason",
+    [
+        ([1, 2, 1], "lists 1 more than once"),
+        ([1, -1, -3], "lists -3 and -1: a task seed lies between 0 and 498999 (evolve_update_rules.LARGEST_TASK_SEED)"),
+        ([1, 499000], "lists 499000: a task seed lies between 0 and 498999 (evolve_update_rules.LARGEST_TASK_SEED)"),
+    ],
+    ids=["repeated_entry", "negative_entries", "entry_above_the_largest_task_seed"],
+)
+def test_a_list_of_expected_task_seeds_with_a_repeated_entry_or_an_entry_that_is_no_task_seed_is_refused(
+    smallest_runs, smallest_run_record, tmp_path, capsys, listed, reason
+):
+    assert evolve_update_rules.LARGEST_TASK_SEED == 498999
+    with pytest.raises(SystemExit) as exit_information:
+        summarize.main([str(smallest_runs / "run_1"), "--expected-task-seeds", *map(str, listed)])
+    assert exit_information.value.code == 2
+    error_text = capsys.readouterr().err
+    assert error_text[error_text.index("error: ") :].splitlines() == [f"error: --expected-task-seeds {reason}"]
+    with pytest.raises(summarize.RunsRefused) as refusal:
+        combined([smallest_run_record], expected_task_seeds=listed)
+    assert str(refusal.value) == f"--expected-task-seeds {reason}"
+    path = extract_with_a_stored_list(smallest_run_record, tmp_path, listed)
+    with pytest.raises(summarize.RunsRefused) as refusal:
+        summarize.load_extract(path)
+    assert str(refusal.value) == f"the expected_task_seeds of {path} {reason}"
+
+
+@pytest.mark.parametrize(
+    "listed, reason",
+    [
+        ([], "lists no task seed"),
+        (["1", 2], 'lists "1", which is not an integer'),
+        ([True, 2], "lists true, which is not an integer"),
+        ([1.0, 2.5], "lists 1.0 and 2.5, which are not integers"),
+    ],
+    ids=["empty_list", "string_entry", "boolean_entry", "float_entries"],
+)
+def test_a_list_of_expected_task_seeds_without_an_entry_or_with_an_entry_that_is_not_an_integer_is_refused(
+    smallest_run_record, tmp_path, capsys, listed, reason
+):
+    """The command line cannot give such a list (type=int, nargs='+'); a call of the functions or a stored list
+    that was edited can."""
+    with pytest.raises(summarize.RunsRefused) as refusal:
+        combined([smallest_run_record], expected_task_seeds=listed)
+    assert str(refusal.value) == f"--expected-task-seeds {reason}"
+    path = extract_with_a_stored_list(smallest_run_record, tmp_path, listed)
+    with pytest.raises(summarize.RunsRefused) as refusal:
+        summarize.load_extract(path)
+    assert str(refusal.value) == f"the expected_task_seeds of {path} {reason}"
+    with pytest.raises(SystemExit) as exit_information:
+        summarize.main(["--from-extract", str(path)])
+    assert exit_information.value.code == 2
+    error_text = capsys.readouterr().err
+    assert error_text[error_text.index("error: ") :].splitlines() == [
+        f"error: the expected_task_seeds of {path} {reason}"
+    ]
+
+
+@pytest.mark.parametrize("stored", [5, "1 2", {"1": 1}], ids=["number", "string", "object"])
+def test_an_extract_whose_stored_expected_task_seeds_is_not_a_list_is_refused(smallest_run_record, tmp_path, stored):
+    path = extract_with_a_stored_list(smallest_run_record, tmp_path, stored)
+    with pytest.raises(summarize.RunsRefused) as refusal:
+        summarize.load_extract(path)
+    assert str(refusal.value) == f"the expected_task_seeds of {path} is {json.dumps(stored)}, not a list of task seeds"
+
+
+def test_task_seed_0_and_the_largest_task_seed_are_task_seeds_that_a_list_may_hold(smallest_run_record):
+    analysis = combined([smallest_run_record], expected_task_seeds=[0, 1, 498999])["analysis"]
+    assert analysis["expected_task_seeds_without_a_run"] == [0, 498999]
+    assert analysis["task_seed_count"] == 3
+
+
+def test_a_repeated_expected_task_seeds_option_lists_the_entries_of_every_occurrence(smallest_runs, tmp_path, capsys):
+    """argparse would keep only the last list of a repeated option, so that a listed task seed without a run could
+    drop out unseen; the entries of every occurrence are joined, and an entry given twice is refused."""
+    directories = [str(smallest_runs / "run_1"), str(smallest_runs / "run_2")]
+    extract_path = tmp_path / "runs.json"
+    extract = summarize.main(
+        directories
+        + ["--expected-task-seeds", "1", "--expected-task-seeds", "2", "4", "--extract-output", str(extract_path)]
+        + ["--report-output", str(tmp_path / "report.md")]
+    )
+    assert extract["expected_task_seeds"] == [1, 2, 4]
+    assert extract["analysis"]["expected_task_seeds_without_a_run"] == [4]
+    for arguments, repeated_text in (
+        (directories + ["--expected-task-seeds", "1", "2", "4", "--expected-task-seeds", "1", "2"], "1 and 2"),
+        (
+            ["--from-extract", str(extract_path), "--expected-task-seeds", "1", "2", "--expected-task-seeds", "4", "2"],
+            "2",
+        ),
+    ):
+        with pytest.raises(SystemExit) as exit_information:
+            summarize.main(arguments)
+        assert exit_information.value.code == 2
+        error_text = capsys.readouterr().err
+        assert error_text[error_text.index("error: ") :].splitlines() == [
+            f"error: --expected-task-seeds lists {repeated_text} more than once"
+        ]
+
+
+def test_the_extract_stores_the_list_of_expected_task_seeds_and_from_extract_uses_it(smallest_runs, tmp_path, capsys):
+    directories = [str(smallest_runs / "run_1"), str(smallest_runs / "run_2")]
+    listed_path, unlisted_path = tmp_path / "listed.json", tmp_path / "unlisted.json"
+    summarize.main(
+        directories
+        + ["--expected-task-seeds", "4", "2", "1", "--extract-output", str(listed_path)]
+        + ["--report-output", str(tmp_path / "listed.md")]
+    )
+    stored = json.loads(listed_path.read_text())
+    assert stored["expected_task_seeds"] == [1, 2, 4]
+    assert stored["analysis"]["expected_task_seeds_without_a_run"] == [4]
+    assert stored["analysis"]["task_seed_count"] == 3
+    # --from-extract uses the stored list, with or without the same list on the command line
+    for same_list in ([], ["--expected-task-seeds", "1", "2", "4"], ["--expected-task-seeds", "4", "1", "2"]):
+        summarize.main(["--from-extract", str(listed_path), "--report-output", str(tmp_path / "again.md")] + same_list)
+        assert (tmp_path / "again.md").read_text() == (tmp_path / "listed.md").read_text()
+    summarize.main(directories + ["--extract-output", str(unlisted_path)])
+    assert json.loads(unlisted_path.read_text())["expected_task_seeds"] is None
+    for path, other_list in (
+        (listed_path, ["1", "2"]),
+        (listed_path, ["1", "2", "4", "5"]),
+        (unlisted_path, ["1", "2"]),
+    ):
+        with pytest.raises(SystemExit) as exit_information:
+            summarize.main(["--from-extract", str(path), "--expected-task-seeds", *other_list])
+        assert exit_information.value.code == 2
+        assert "with --from-extract give the stored list or leave the option out" in capsys.readouterr().err
+
+
+def test_an_extract_with_a_stored_list_is_refused_when_its_analysis_or_its_list_was_edited(smallest_runs, tmp_path):
+    extract = summarize.build_extract([smallest_runs / "run_1", smallest_runs / "run_2"], expected_task_seeds=[1, 2, 4])
+    edited_analysis = copy.deepcopy(extract)
+    edited_analysis["analysis"]["primary_claims"][BEST_TUNED_SEED_CLAIM]["claim_p_value"] = 0.001
+    edited_list = copy.deepcopy(extract)
+    edited_list["expected_task_seeds"] = [1, 2]
+    list_out_of_order = copy.deepcopy(extract)
+    list_out_of_order["expected_task_seeds"] = [4, 2, 1]
+    without_the_list = copy.deepcopy(extract)
+    del without_the_list["expected_task_seeds"]
+    for name, edited in (
+        ("edited_analysis.json", edited_analysis),
+        ("edited_list.json", edited_list),
+        ("list_out_of_order.json", list_out_of_order),
+        ("without_the_list.json", without_the_list),
+    ):
+        summarize.write_extract(tmp_path / name, edited)
+        with pytest.raises(summarize.RunsRefused, match="not the one computed from its runs"):
+            summarize.load_extract(tmp_path / name)
+    summarize.write_extract(tmp_path / "unchanged.json", extract)
+    assert summarize.load_extract(tmp_path / "unchanged.json") == extract
 
 
 # --------------------------------------------------------------------------------------------------
@@ -1092,6 +1677,54 @@ def test_the_command_line_needs_run_directories_or_an_extract_and_takes_no_flag_
     assert message in capsys.readouterr().err
 
 
+def test_the_help_gives_the_run_directories_before_expected_task_seeds_and_says_what_the_option_does(
+    smallest_runs, monkeypatch, capsys
+):
+    """--expected-task-seeds takes every argument after it that is not an option, so the run directories must come
+    first; the usage line that argparse composes would put them last."""
+    monkeypatch.setenv("COLUMNS", "1000")
+    run_directory = str(smallest_runs / "run_1")
+    with pytest.raises(SystemExit) as exit_information:
+        summarize.main(["--expected-task-seeds", "1", run_directory])
+    assert exit_information.value.code == 2
+    assert (
+        f"error: argument --expected-task-seeds: {run_directory!r} is not a task seed; give --expected-task-seeds"
+        " after the run directories" in capsys.readouterr().err
+    )
+    assert summarize.main([run_directory, "--expected-task-seeds", "1"])["expected_task_seeds"] == [1]
+    capsys.readouterr()
+    parser = summarize.build_argument_parser()
+    usage = " ".join(parser.format_usage().split())
+    assert "runs [runs ...] [--expected-task-seeds T [T ...]]" in usage
+    assert "--from-extract FILE" in usage
+    help_text = " ".join(parser.format_help().split())
+    assert (
+        "A listed task seed without a run counts as without a rule in every claim, family and secondary row; a run"
+        " of a task seed that is not listed is refused." in help_text
+    )
+    assert "given more than once, its entries are joined" in help_text
+    # the usage written out names every option that the parser has
+    parser.usage = None
+    for option in set(re.findall(r"--[a-z-]+", parser.format_usage())):
+        assert option in usage, option
+
+
+def test_the_module_docstring_that_help_prints_states_the_rules_of_the_analysis():
+    docstring = " ".join(summarize.__doc__.split())
+    step_3 = docstring[docstring.index("3. For each claim and family") : docstring.index("4. The p-value of a claim")]
+    assert "in which a task seed that is equal or without a rule counts as higher." in step_3
+    assert "exactly zero (equal: a tie)" in step_3
+    assert "leaves zero differences out, so the script passes an equal task seed to it as a positive difference" in (
+        step_3
+    )
+    assert "left out" not in step_3
+    assert "the Runs line of the report counts the task seeds with a run" in docstring
+    assert (
+        "A row rests on the runs that define it and, with --expected-task-seeds, on the listed task seeds without a"
+        " run" in docstring.replace("``", "")
+    )
+
+
 def test_format_helpers_mark_missing_values_and_write_zero_without_a_sign():
     assert summarize.format_estimate(None) == "n/a" and summarize.format_p_value(None) == "n/a"
     assert summarize.format_estimate(0.0) == "0" and summarize.format_estimate(-0.0) == "0"
@@ -1126,12 +1759,12 @@ def test_the_script_combines_three_real_runs_as_their_own_files_say(smallest_run
             present = [number for number in numbers if number is not None]
             lower = sum(1 for number in present if number < 0.0)
             higher = sum(1 for number in present if number > 0.0)
+            equal = len(present) - lower - higher
             without_a_rule = numbers.count(None)
-            counts = [statistics[f"{kind}_count"] for kind in ("lower", "higher", "equal", "without_a_rule")]
-            assert counts == [lower, higher, len(present) - lower - higher, without_a_rule]
+            assert counts_of(statistics) == [lower, higher, equal, without_a_rule]
             assert without_a_rule == 1
             assert statistics["one_sided_sign_test_p_value"] == pytest.approx(
-                one_sided_sign_test_by_scipy(lower, higher + without_a_rule)
+                one_sided_sign_test_by_scipy(lower, higher + equal + without_a_rule)
             )
     per_run_rows = table_after(report, "### Per run")
     for (_, selection, summary), run in zip(files[:2], extract["runs"][:2]):
@@ -1147,3 +1780,31 @@ def test_the_script_combines_three_real_runs_as_their_own_files_say(smallest_run
         assert {row["comparator"] for row in rows} == {best_tuned_seed}
         assert all("best tuned seed chosen on the meta_training problems" in row["notes"] for row in rows)
     assert summarize.load_extract(tmp_path / "runs.json") == extract
+
+
+def test_a_run_with_one_training_family_is_combined_and_its_family_is_named_in_the_singular(
+    one_training_family_run, tmp_path
+):
+    """With one training family the p-value of a claim is the p-value of its family."""
+    extract = summarize.main(
+        [str(one_training_family_run), "--expected-task-seeds", "4", "--report-output", str(tmp_path / "report.md")]
+    )
+    report = (tmp_path / "report.md").read_text()
+    assert extract["runs"][0]["primary_analysis"]["families"] == ["least_squares"]
+    assert extract["runs"][0]["primary"]["available"] is True
+    for claim in extract["analysis"]["primary_claims"].values():
+        assert list(claim["by_family"]) == ["least_squares"]
+        assert claim["claim_p_value"] == claim["by_family"]["least_squares"]["one_sided_sign_test_p_value"]
+    assert " steps on the held-out problems of the training family least_squares, score field " in report
+    assert {row["family"] for row in table_after(report, "### By training family over task seeds")} == {"least_squares"}
+    # one run of one task seed: the counts are named in the singular
+    readme_table = summarize.render_readme_table(extract)
+    assert "Primary analysis over 1 task seed (1 run, commit " in readme_table
+    assert "; with 1 task seed the adjusted p-value of a claim cannot go below " in readme_table
+    failure_counts = extract["analysis"]["primary_claims"]["lower_than_constants_only"]["by_family"]["least_squares"][
+        "failure_counts"
+    ]
+    problem_count = failure_counts["problem_count"]
+    assert summarize._failure_text(failure_counts).startswith(
+        f"{problem_count} {'problem' if problem_count == 1 else 'problems'} of 1 run; diverged: candidate "
+    )

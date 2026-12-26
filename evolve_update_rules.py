@@ -2179,7 +2179,9 @@ SECONDARY_ANALYSES_TEXT = (
 COMBINING_RUNS = {
     "unit": (
         "the task seed; runs that share a task seed are averaged first and a task seed with a run that has no"
-        " number is without a rule; exact duplicates of a run are refused"
+        " number is without a rule; exact duplicates of a run are refused; when the summary script is given"
+        " --expected-task-seeds, a listed task seed without a run is without a rule and a run of a task seed that"
+        " is not listed is refused"
     ),
     "per_run_number": (
         "for each claim and training family, the Hodges-Lehmann estimate of the primary comparison; a run has no"
@@ -2190,7 +2192,9 @@ COMBINING_RUNS = {
         "the median over the task seeds that have a value, with the distribution-free interval from order"
         " statistics (its achieved confidence level printed; no interval below 6 task seeds), the counts lower,"
         " higher, equal and without a rule out of the number of task seeds and the one-sided exact sign test that"
-        " the candidate is lower, in which a task seed without a rule counts as higher and an equal one is left out"
+        " the candidate is lower, in which a task seed that is equal (a tie: its value exactly zero) or without a"
+        " rule counts as higher: the exact binomial test over all task seeds that the value of a task seed is below"
+        " zero with a probability above one half"
     ),
     "claim_over_families": (
         "the largest per-family p-value of the sign tests; the p-values of the two claims are adjusted for each"
