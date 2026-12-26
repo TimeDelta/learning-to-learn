@@ -1,0 +1,8 @@
+gap 0.0894623
+seed 0 area 0.6079 share 0.7682 (rounding interval 0.7673 to 0.7691)
+seed 1 area 0.6226 share 0.5011 (rounding interval 0.5002 to 0.5020)
+seed 2 area 0.6326 share 0.3230 (rounding interval 0.3221 to 0.3239)
+mean share 0.5308
+momentum cap shift over 40 problems: 0.1822; ratio to gap 2.037
+run 2 evolved 0.579 below 0.5816 by 0.0045
+1 - 0.5785/0.5816 = 0.0053, 1 - 0.5795/0.5816 = 0.0036

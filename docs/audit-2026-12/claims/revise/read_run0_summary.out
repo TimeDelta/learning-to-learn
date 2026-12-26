@@ -1,0 +1,70 @@
+arguments: {'config_file': 'neat-config-update-rules', 'generations': 40, 'steps': 30, 'long_horizon_steps': 150, 'meta_train_tasks': 8, 'held_out_tasks': 40, 'random_seed': 0, 'selection_objective': 'training_area', 'output_dir': '/tmp/claude-0/s/053510900313/scratchpad/baseline_run0'}
+
+held_out_30_steps: evolved {'mean_final_validation_log_ratio': -0.11146790030696674, 'geometric_mean_final_validation_ratio': 0.8945201047631953, 'mean_training_area_log_ratio': -0.518483189842814, 'geometric_mean_training_area_ratio': 0.5954230070325225, 'complexity': 38}
+  sgd        area 0.6890 (mean log -0.3725429) validation 0.6975 (mean log -0.3602942)
+      training_area: {'evolved_minus_this_mean_log_ratio': -0.14594025333494637, 'evolved_better_on_problems': 32, 'problems': 40, 'wilcoxon_two_sided_p': 2.0374991436256096e-06}
+      final_validation: {'evolved_minus_this_mean_log_ratio': 0.2488262994236285, 'evolved_better_on_problems': 2, 'problems': 40, 'wilcoxon_two_sided_p': 9.74978320300579e-10}
+  sign_sgd   area 0.7017 (mean log -0.3543097) validation 0.7171 (mean log -0.3326016)
+      training_area: {'evolved_minus_this_mean_log_ratio': -0.16417352057356688, 'evolved_better_on_problems': 37, 'problems': 40, 'wilcoxon_two_sided_p': 6.002665031701326e-11}
+      final_validation: {'evolved_minus_this_mean_log_ratio': 0.22113368772909164, 'evolved_better_on_problems': 6, 'problems': 40, 'wilcoxon_two_sided_p': 3.1401395972352475e-07}
+  momentum   area 1.0590 (mean log +0.0573036) validation 1.0961 (mean log +0.0917986)
+      training_area: {'evolved_minus_this_mean_log_ratio': -0.575786777080629, 'evolved_better_on_problems': 38, 'problems': 40, 'wilcoxon_two_sided_p': 1.8189894035458565e-11}
+      final_validation: {'evolved_minus_this_mean_log_ratio': -0.20326650235472132, 'evolved_better_on_problems': 3, 'problems': 40, 'wilcoxon_two_sided_p': 1.8586324586067349e-06}
+  nesterov   area 0.6839 (mean log -0.3799787) validation 0.6969 (mean log -0.3611166)
+      training_area: {'evolved_minus_this_mean_log_ratio': -0.13850452574195155, 'evolved_better_on_problems': 30, 'problems': 40, 'wilcoxon_two_sided_p': 1.221069942403119e-05}
+      final_validation: {'evolved_minus_this_mean_log_ratio': 0.2496486777941775, 'evolved_better_on_problems': 2, 'problems': 40, 'wilcoxon_two_sided_p': 1.000444171950221e-10}
+  adagrad    area 0.6681 (mean log -0.4033233) validation 0.7019 (mean log -0.3539796)
+      training_area: {'evolved_minus_this_mean_log_ratio': -0.11515985892156606, 'evolved_better_on_problems': 28, 'problems': 40, 'wilcoxon_two_sided_p': 0.0001079662160918815}
+      final_validation: {'evolved_minus_this_mean_log_ratio': 0.24251171247905354, 'evolved_better_on_problems': 2, 'problems': 40, 'wilcoxon_two_sided_p': 7.821654435247183e-11}
+  rmsprop    area 0.6679 (mean log -0.4036400) validation 0.7030 (mean log -0.3523663)
+      training_area: {'evolved_minus_this_mean_log_ratio': -0.11484314754356868, 'evolved_better_on_problems': 28, 'problems': 40, 'wilcoxon_two_sided_p': 0.0001079662160918815}
+      final_validation: {'evolved_minus_this_mean_log_ratio': 0.24089842496345062, 'evolved_better_on_problems': 3, 'problems': 40, 'wilcoxon_two_sided_p': 1.2732925824820995e-10}
+  adam       area 0.6572 (mean log -0.4196912) validation 0.7405 (mean log -0.3004175)
+      training_area: {'evolved_minus_this_mean_log_ratio': -0.09879194085696373, 'evolved_better_on_problems': 32, 'problems': 40, 'wilcoxon_two_sided_p': 1.430089287168812e-05}
+      final_validation: {'evolved_minus_this_mean_log_ratio': 0.1889496435912232, 'evolved_better_on_problems': 2, 'problems': 40, 'wilcoxon_two_sided_p': 1.000444171950221e-10}
+  adamw      area 0.6574 (mean log -0.4193976) validation 0.7401 (mean log -0.3009735)
+      training_area: {'evolved_minus_this_mean_log_ratio': -0.0990856022082939, 'evolved_better_on_problems': 32, 'problems': 40, 'wilcoxon_two_sided_p': 1.430089287168812e-05}
+      final_validation: {'evolved_minus_this_mean_log_ratio': 0.18950555937217675, 'evolved_better_on_problems': 2, 'problems': 40, 'wilcoxon_two_sided_p': 1.000444171950221e-10}
+  adabelief  area 0.6511 (mean log -0.4290209) validation 0.7531 (mean log -0.2835365)
+      training_area: {'evolved_minus_this_mean_log_ratio': -0.08946225251146785, 'evolved_better_on_problems': 32, 'problems': 40, 'wilcoxon_two_sided_p': 1.9500828784657642e-05}
+      final_validation: {'evolved_minus_this_mean_log_ratio': 0.17206862118872374, 'evolved_better_on_problems': 2, 'problems': 40, 'wilcoxon_two_sided_p': 3.765308065339923e-10}
+  lion       area 0.6865 (mean log -0.3761285) validation 0.7202 (mean log -0.3282439)
+      training_area: {'evolved_minus_this_mean_log_ratio': -0.14235467837979449, 'evolved_better_on_problems': 36, 'problems': 40, 'wilcoxon_two_sided_p': 1.9444996723905206e-09}
+      final_validation: {'evolved_minus_this_mean_log_ratio': 0.21677596522861, 'evolved_better_on_problems': 5, 'problems': 40, 'wilcoxon_two_sided_p': 1.5819750842638314e-08}
+
+held_out_150_steps: evolved {'mean_final_validation_log_ratio': 0.2636057886055907, 'geometric_mean_final_validation_ratio': 1.3016149836927058, 'mean_training_area_log_ratio': -1.4563318502147777, 'geometric_mean_training_area_ratio': 0.2330897164901904, 'complexity': 38}
+  sgd        area 0.6352 (mean log -0.4537866) validation 0.7202 (mean log -0.3282908)
+      training_area: {'evolved_minus_this_mean_log_ratio': -1.0025452811414757, 'evolved_better_on_problems': 40, 'problems': 40, 'wilcoxon_two_sided_p': 1.8189894035458565e-12}
+      final_validation: {'evolved_minus_this_mean_log_ratio': 0.5918966326102157, 'evolved_better_on_problems': 1, 'problems': 40, 'wilcoxon_two_sided_p': 3.456079866737127e-11}
+  sign_sgd   area 0.6027 (mean log -0.5062825) validation 0.7618 (mean log -0.2720809)
+      training_area: {'evolved_minus_this_mean_log_ratio': -0.9500493792830371, 'evolved_better_on_problems': 40, 'problems': 40, 'wilcoxon_two_sided_p': 1.8189894035458565e-12}
+      final_validation: {'evolved_minus_this_mean_log_ratio': 0.5356866952603957, 'evolved_better_on_problems': 2, 'problems': 40, 'wilcoxon_two_sided_p': 1.8189894035458565e-11}
+  momentum   area 1.4494 (mean log +0.3711200) validation 2.5094 (mean log +0.9200501)
+      training_area: {'evolved_minus_this_mean_log_ratio': -1.8274518703993645, 'evolved_better_on_problems': 40, 'problems': 40, 'wilcoxon_two_sided_p': 1.8189894035458565e-12}
+      final_validation: {'evolved_minus_this_mean_log_ratio': -0.656444350880294, 'evolved_better_on_problems': 13, 'problems': 40, 'wilcoxon_two_sided_p': 0.3138070678778604}
+  nesterov   area 0.5878 (mean log -0.5313894) validation 0.8359 (mean log -0.1792479)
+      training_area: {'evolved_minus_this_mean_log_ratio': -0.9249424495159385, 'evolved_better_on_problems': 40, 'problems': 40, 'wilcoxon_two_sided_p': 1.8189894035458565e-12}
+      final_validation: {'evolved_minus_this_mean_log_ratio': 0.44285369072756114, 'evolved_better_on_problems': 4, 'problems': 40, 'wilcoxon_two_sided_p': 5.06388460053131e-08}
+  adagrad    area 0.5559 (mean log -0.5871567) validation 0.7901 (mean log -0.2355759)
+      training_area: {'evolved_minus_this_mean_log_ratio': -0.8691751656986828, 'evolved_better_on_problems': 40, 'problems': 40, 'wilcoxon_two_sided_p': 1.8189894035458565e-12}
+      final_validation: {'evolved_minus_this_mean_log_ratio': 0.49918166174863166, 'evolved_better_on_problems': 1, 'problems': 40, 'wilcoxon_two_sided_p': 1.2732925824820995e-10}
+  rmsprop    area 0.5524 (mean log -0.5935330) validation 0.7996 (mean log -0.2236147)
+      training_area: {'evolved_minus_this_mean_log_ratio': -0.8627988282603158, 'evolved_better_on_problems': 40, 'problems': 40, 'wilcoxon_two_sided_p': 1.8189894035458565e-12}
+      final_validation: {'evolved_minus_this_mean_log_ratio': 0.4872204941138351, 'evolved_better_on_problems': 1, 'problems': 40, 'wilcoxon_two_sided_p': 1.2732925824820995e-10}
+  adam       area 0.3425 (mean log -1.0714271) validation 1.3243 (mean log +0.2808515)
+      training_area: {'evolved_minus_this_mean_log_ratio': -0.38490471805862303, 'evolved_better_on_problems': 40, 'problems': 40, 'wilcoxon_two_sided_p': 1.8189894035458565e-12}
+      final_validation: {'evolved_minus_this_mean_log_ratio': -0.01724568428396941, 'evolved_better_on_problems': 19, 'problems': 40, 'wilcoxon_two_sided_p': 0.8785070700851065}
+  adamw      area 0.3444 (mean log -1.0659947) validation 1.3057 (mean log +0.2667269)
+      training_area: {'evolved_minus_this_mean_log_ratio': -0.3903371649661419, 'evolved_better_on_problems': 40, 'problems': 40, 'wilcoxon_two_sided_p': 1.8189894035458565e-12}
+      final_validation: {'evolved_minus_this_mean_log_ratio': -0.0031210689060227337, 'evolved_better_on_problems': 19, 'problems': 40, 'wilcoxon_two_sided_p': 0.9734926504152099}
+  adabelief  area 0.3256 (mean log -1.1220586) validation 1.3631 (mean log +0.3097800)
+      training_area: {'evolved_minus_this_mean_log_ratio': -0.3342732487910214, 'evolved_better_on_problems': 40, 'problems': 40, 'wilcoxon_two_sided_p': 1.8189894035458565e-12}
+      final_validation: {'evolved_minus_this_mean_log_ratio': -0.04617423983128411, 'evolved_better_on_problems': 22, 'problems': 40, 'wilcoxon_two_sided_p': 0.2948169606661395}
+  lion       area 0.4707 (mean log -0.7534445) validation 1.0748 (mean log +0.0721724)
+      training_area: {'evolved_minus_this_mean_log_ratio': -0.7028873401719737, 'evolved_better_on_problems': 40, 'problems': 40, 'wilcoxon_two_sided_p': 1.8189894035458565e-12}
+      final_validation: {'evolved_minus_this_mean_log_ratio': 0.19143337900452112, 'evolved_better_on_problems': 10, 'problems': 40, 'wilcoxon_two_sided_p': 0.0003790976079471875}
+
+first and last history entries:
+{'generation': 0, 'population': 60, 'valid': 46, 'structurally_new': 17, 'best_selection_value': -0.2790549856040264, 'best_final_validation_log_ratio': -0.17756172633332837, 'best_training_area_log_ratio': -0.2790549856040264, 'best_complexity': 33}
+{'generation': 39, 'population': 60, 'valid': 41, 'structurally_new': 41, 'best_selection_value': -0.39229896050110435, 'best_final_validation_log_ratio': -0.031646971005299986, 'best_training_area_log_ratio': -0.39229896050110435, 'best_complexity': 38}
+history length 40

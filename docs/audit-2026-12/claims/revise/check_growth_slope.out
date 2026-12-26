@@ -1,0 +1,8 @@
+                                                  1      2      3      5     10     15     20     30   log-log slope over steps 2..30
+connection (44, 2) into next_state_1: weight 0.6356 -> 1
+10-generation seed-0 rule, as it is            1.56   1.66   1.74   2.01   3.36   5.49   8.36  14.62    0.96
+same rule, next_state_1 weight set to 1        1.56   1.47   1.34   1.21   1.07   1.01   0.98   0.98   -0.13
+
+real	0m3.774s
+user	0m3.740s
+sys	0m0.203s

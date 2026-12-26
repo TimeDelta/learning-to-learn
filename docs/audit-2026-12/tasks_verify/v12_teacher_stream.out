@@ -1,0 +1,18 @@
+teacher_stream: 83 valid seed x factor variants [35s]
+  all: Spearman(area, final validation) on meta-training 0.83 ; Spearman(area, held-out final validation) 0.82
+  best 10 by training area: Spearman(area, final validation) 0.67 ; with held-out final validation 0.01 ; members rmsprop x1, adagrad x10, nesterov x10, lion x300, adabelief x30, adam x30, rmsprop x0.3, adamw x30, adagrad x3, adamw x100
+  best 15 by training area: Spearman(area, final validation) 0.57 ; with held-out final validation 0.36 ; members 
+  best 20 by training area: Spearman(area, final validation) 0.70 ; with held-out final validation 0.66 ; members 
+  best 30 by training area: Spearman(area, final validation) 0.90 ; with held-out final validation 0.85 ; members 
+  best 41 by training area: Spearman(area, final validation) 0.96 ; with held-out final validation 0.94 ; members 
+  best-area rule rmsprop x1: held-out rank 7 of 83, regret 0.147 ; best held-out rule adabelief x30
+    sgd        best by area sgd x3           best by held-out validation sgd x3           held-out cost of tuning by area 0.000
+    sign_sgd   best by area sign_sgd x3      best by held-out validation sign_sgd x1      held-out cost of tuning by area 0.023
+    momentum   best by area momentum x10     best by held-out validation momentum x10     held-out cost of tuning by area 0.000
+    nesterov   best by area nesterov x10     best by held-out validation nesterov x10     held-out cost of tuning by area 0.000
+    adagrad    best by area adagrad x10      best by held-out validation adagrad x10      held-out cost of tuning by area 0.000
+    rmsprop    best by area rmsprop x1       best by held-out validation rmsprop x1       held-out cost of tuning by area 0.000
+    adam       best by area adam x30         best by held-out validation adam x30         held-out cost of tuning by area 0.000
+    adamw      best by area adamw x30        best by held-out validation adamw x30        held-out cost of tuning by area 0.000
+    adabelief  best by area adabelief x30    best by held-out validation adabelief x30    held-out cost of tuning by area 0.000
+    lion       best by area lion x300        best by held-out validation lion x300        held-out cost of tuning by area 0.000

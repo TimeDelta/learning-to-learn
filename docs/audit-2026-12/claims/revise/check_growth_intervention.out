@@ -1,0 +1,22 @@
+verifier pickle keys: ['results', 'per_generation']
+verifier results keys: [5, 10]
+verifier, weights-only seed 0, after 5 generations
+   held-out training area at 30 steps, as it is: 0.6079
+      connection (44, 2) into next_state_1: weight 0.6356 -> 1
+   with next_state_1 weight set to 1: 0.6447
+verifier, weights-only seed 0, after 10 generations
+   held-out training area at 30 steps, as it is: 0.6079
+      connection (44, 2) into next_state_1: weight 0.6356 -> 1
+   with next_state_1 weight set to 1: 0.6444
+auditor, dynamics_weights_only_g5_s0.pkl
+   held-out training area at 30 steps, as it is: 0.6079
+      connection (44, 2) into next_state_1: weight 0.6356 -> 1
+   with next_state_1 weight set to 1: 0.6447
+auditor, dynamics_weights_only_g10_s0.pkl
+   held-out training area at 30 steps, as it is: 0.6079
+      connection (44, 2) into next_state_1: weight 0.6356 -> 1
+   with next_state_1 weight set to 1: 0.6444
+
+real	0m16.275s
+user	0m16.272s
+sys	0m0.188s

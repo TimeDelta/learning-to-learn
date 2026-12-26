@@ -1,0 +1,58 @@
+floors available for 20 problems
+
+=== one learning rate for all 20 problems, repository grid (default lr x LEARNING_RATE_FACTORS) ===
+rule horizon tuned_by          lr      | geo-mean train_area final_train final_val | final_val/KRR  final_val/min(IS,KRR)  final_val/min(IS,HGB,KRR)  max over problems
+sgd     30 training_area     0.3      | 0.694 0.653 0.693 | 1.015  1.122  1.123  1.91 ; diverged problems 0
+sgd     30 final_validation  0.3      | 0.694 0.653 0.693 | 1.015  1.122  1.123  1.91 ; diverged problems 0
+sgd    150 training_area     0.3      | 0.640 0.580 0.726 | 1.064  1.176  1.177  3.04 ; diverged problems 0
+sgd    150 final_validation  0.1      | 0.668 0.638 0.692 | 1.015  1.121  1.122  1.90 ; diverged problems 0
+sgd   1000 training_area     0.3      | 0.451 0.213 0.969 | 1.421  1.570  1.572  3.89 ; diverged problems 0
+sgd   1000 final_validation  0.01     | 0.678 0.650 0.692 | 1.014  1.121  1.122  1.90 ; diverged problems 0
+adam    30 training_area     0.03     | 0.655 0.510 0.733 | 1.074  1.187  1.188  2.64 ; diverged problems 0
+adam    30 final_validation  0.01     | 0.704 0.626 0.697 | 1.022  1.129  1.130  1.90 ; diverged problems 0
+adam   150 training_area     0.1      | 0.302 0.024 1.357 | 1.990  2.199  2.201  4.51 ; diverged problems 0
+adam   150 final_validation  0.001    | 0.717 0.636 0.695 | 1.019  1.126  1.127  1.90 ; diverged problems 0
+adam  1000 training_area     0.1      | 0.068 0.011 1.708 | 2.503  2.766  2.769  5.67 ; diverged problems 0
+adam  1000 final_validation  0.0001   | 0.743 0.650 0.695 | 1.018  1.125  1.126  1.89 ; diverged problems 0
+
+=== paired Adam minus SGD, each at its own best grid learning rate for that horizon and criterion ===
+H=  30 final_validation SGD -0.367 Adam -0.361 | Adam - SGD +0.0068 | SD of paired difference 0.030 | Adam better on 6/20 | Wilcoxon p 0.143 | SD between problems 0.557
+H=  30 training_area    SGD -0.366 Adam -0.423 | Adam - SGD -0.0572 | SD of paired difference 0.104 | Adam better on 14/20 | Wilcoxon p 0.00944 | SD between problems 0.463
+H= 150 final_validation SGD -0.368 Adam -0.363 | Adam - SGD +0.0048 | SD of paired difference 0.027 | Adam better on 7/20 | Wilcoxon p 0.123 | SD between problems 0.561
+H= 150 training_area    SGD -0.447 Adam -1.196 | Adam - SGD -0.7491 | SD of paired difference 0.541 | Adam better on 20/20 | Wilcoxon p 1.91e-06 | SD between problems 0.571
+H=1000 final_validation SGD -0.368 Adam -0.364 | Adam - SGD +0.0040 | SD of paired difference 0.012 | Adam better on 7/20 | Wilcoxon p 0.216 | SD between problems 0.552
+H=1000 training_area    SGD -0.796 Adam -2.689 | Adam - SGD -1.8932 | SD of paired difference 0.693 | Adam better on 20/20 | Wilcoxon p 1.91e-06 | SD between problems 0.862
+
+=== when does validation stop improving, 1000-step runs ===
+sgd  lr 0.3     (tuned at   30 by training_area   ): step of minimum median 16 [q25 4, q75 269] ; min<=30: 0.55 ; min<=150: 0.65 | val(1000) > 1.01 min: 1.00 ; > 1.05 min: 0.85 ; max after min > 1.01 min: 1.00 | val(1000) > val(0): 0.50 | diverged rows 0
+sgd  lr 0.3     (tuned at   30 by final_validation): step of minimum median 16 [q25 4, q75 269] ; min<=30: 0.55 ; min<=150: 0.65 | val(1000) > 1.01 min: 1.00 ; > 1.05 min: 0.85 ; max after min > 1.01 min: 1.00 | val(1000) > val(0): 0.50 | diverged rows 0
+sgd  lr 0.1     (tuned at  150 by final_validation): step of minimum median 144 [q25 12, q75 407] ; min<=30: 0.40 ; min<=150: 0.50 | val(1000) > 1.01 min: 0.90 ; > 1.05 min: 0.55 ; max after min > 1.01 min: 0.90 | val(1000) > val(0): 0.35 | diverged rows 0
+sgd  lr 0.01    (tuned at 1000 by final_validation): step of minimum median 370 [q25 113, q75 1000] ; min<=30: 0.05 ; min<=150: 0.35 | val(1000) > 1.01 min: 0.25 ; > 1.05 min: 0.05 ; max after min > 1.01 min: 0.25 | val(1000) > val(0): 0.10 | diverged rows 0
+adam lr 0.03    (tuned at   30 by training_area   ): step of minimum median 8 [q25 5, q75 26] ; min<=30: 0.80 ; min<=150: 1.00 | val(1000) > 1.01 min: 1.00 ; > 1.05 min: 1.00 ; max after min > 1.01 min: 1.00 | val(1000) > val(0): 0.80 | diverged rows 0
+adam lr 0.01    (tuned at   30 by final_validation): step of minimum median 12 [q25 4, q75 51] ; min<=30: 0.65 ; min<=150: 0.95 | val(1000) > 1.01 min: 1.00 ; > 1.05 min: 1.00 ; max after min > 1.01 min: 1.00 | val(1000) > val(0): 0.75 | diverged rows 0
+adam lr 0.001   (tuned at  150 by final_validation): step of minimum median 60 [q25 30, q75 270] ; min<=30: 0.30 ; min<=150: 0.60 | val(1000) > 1.01 min: 0.90 ; > 1.05 min: 0.85 ; max after min > 1.01 min: 0.90 | val(1000) > val(0): 0.65 | diverged rows 0
+adam lr 0.0001  (tuned at 1000 by final_validation): step of minimum median 784 [q25 194, q75 1000] ; min<=30: 0.00 ; min<=150: 0.10 | val(1000) > 1.01 min: 0.30 ; > 1.05 min: 0.05 ; max after min > 1.01 min: 0.30 | val(1000) > val(0): 0.10 | diverged rows 0
+
+=== learning rate that minimises the mean final-validation log ratio, per horizon ===
+sgd  H=  30 repository grid: lr 0.3      (lr x H = 9     , ratio 0.6926) | 4-per-decade grid: lr 0.3162   (lr x H = 9.49  , ratio 0.6921) ; within 0.005 of the best: lr 0.1 .. 0.3162
+sgd  H=  60 repository grid: lr 0.1      (lr x H = 6     , ratio 0.6936) | 4-per-decade grid: lr 0.1778   (lr x H = 10.7  , ratio 0.6917) ; within 0.005 of the best: lr 0.05623 .. 0.1778
+sgd  H= 100 repository grid: lr 0.1      (lr x H = 10    , ratio 0.6920) | 4-per-decade grid: lr 0.1      (lr x H = 10    , ratio 0.6920) ; within 0.005 of the best: lr 0.03162 .. 0.1
+sgd  H= 150 repository grid: lr 0.1      (lr x H = 15    , ratio 0.6922) | 4-per-decade grid: lr 0.1      (lr x H = 15    , ratio 0.6922) ; within 0.005 of the best: lr 0.01778 .. 0.1
+sgd  H= 300 repository grid: lr 0.03     (lr x H = 9     , ratio 0.6923) | 4-per-decade grid: lr 0.03162  (lr x H = 9.49  , ratio 0.6921) ; within 0.005 of the best: lr 0.01 .. 0.05623
+sgd  H= 600 repository grid: lr 0.01     (lr x H = 6     , ratio 0.6935) | 4-per-decade grid: lr 0.01778  (lr x H = 10.7  , ratio 0.6917) ; within 0.005 of the best: lr 0.005623 .. 0.01778
+sgd  H=1000 repository grid: lr 0.01     (lr x H = 10    , ratio 0.6919) | 4-per-decade grid: lr 0.01     (lr x H = 10    , ratio 0.6919) ; within 0.005 of the best: lr 0.003162 .. 0.01
+sgd  log-log slope of the best learning rate against the horizon: -1.00 (-1 would be lr proportional to 1/horizon)
+adam H=  30 repository grid: lr 0.01     (lr x H = 0.3   , ratio 0.6973) | 4-per-decade grid: lr 0.01     (lr x H = 0.3   , ratio 0.6973) ; within 0.005 of the best: lr 0.005623 .. 0.01
+adam H=  60 repository grid: lr 0.003    (lr x H = 0.18  , ratio 0.6936) | 4-per-decade grid: lr 0.003162 (lr x H = 0.19  , ratio 0.6942) ; within 0.005 of the best: lr 0.001778 .. 0.003162
+adam H= 100 repository grid: lr 0.001    (lr x H = 0.1   , ratio 0.6949) | 4-per-decade grid: lr 0.001    (lr x H = 0.1   , ratio 0.6949) ; within 0.005 of the best: lr 0.001 .. 0.001778
+adam H= 150 repository grid: lr 0.001    (lr x H = 0.15  , ratio 0.6955) | 4-per-decade grid: lr 0.001    (lr x H = 0.15  , ratio 0.6955) ; within 0.005 of the best: lr 0.0005623 .. 0.001
+adam H= 300 repository grid: lr 0.0003   (lr x H = 0.09  , ratio 0.6952) | 4-per-decade grid: lr 0.0003162 (lr x H = 0.0949, ratio 0.6949) ; within 0.005 of the best: lr 0.0003162 .. 0.0003162
+adam H= 600 repository grid: lr 0.0001   (lr x H = 0.06  , ratio 0.7042) | 4-per-decade grid: lr 0.0001778 (lr x H = 0.107 , ratio 0.6947) ; within 0.005 of the best: lr 0.0001778 .. 0.0001778
+adam H=1000 repository grid: lr 0.0001   (lr x H = 0.1   , ratio 0.6947) | 4-per-decade grid: lr 0.0001   (lr x H = 0.1   , ratio 0.6947) ; within 0.005 of the best: lr 0.0001 .. 0.0001
+adam log-log slope of the best learning rate against the horizon: -1.28 (-1 would be lr proportional to 1/horizon)
+
+=== headroom ===
+min(IS,KRR): tuned SGD at 30 steps / floor: geometric mean 1.122, median 1.052, max 1.905 ; problems above 1.2: 6 ; above 1.5: 1
+min(IS,HGB,KRR): tuned SGD at 30 steps / floor: geometric mean 1.123, median 1.056, max 1.905 ; problems above 1.2: 6 ; above 1.5: 1
+constant predictor (training mean) on the validation split / initial validation loss: geometric mean 0.930 ; tuned SGD@30 / constant predictor: geometric mean 0.745
+problems where the constant predictor is within 5% of the floor min(IS,HGB,KRR): 8 of 20

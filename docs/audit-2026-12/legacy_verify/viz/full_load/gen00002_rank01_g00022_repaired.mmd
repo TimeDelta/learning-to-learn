@@ -1,0 +1,7 @@
+graph LR
+  %% genome=22 | gen=2 | rank=1 | fitness=5.5882 | species=1 | task=RegressionTask
+  node_0["0: aten::grad<br/>is_input_pin=0<br/>is_output_pin=1<br/>pin_role=output<br/>pin_slot_index=0"]
+  node_1["1: aten::grad<br/>is_input_pin=0<br/>is_output_pin=0<br/>pin_role=hidden"]
+  node_2["2: prim::SetAttr<br/>is_input_pin=0<br/>is_output_pin=0<br/>pin_role=hidden"]
+  node_1 --> node_0
+  node_2 --> node_0

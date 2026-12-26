@@ -1,0 +1,27 @@
+tuned in 43s
+  sgd        best factor    3.0  meta-train area log ratio -0.2456
+  sign_sgd   best factor    1.0  meta-train area log ratio -0.2381
+  momentum   best factor   30.0  meta-train area log ratio -0.2321
+  nesterov   best factor   10.0  meta-train area log ratio -0.2475
+  adagrad    best factor    3.0  meta-train area log ratio -0.2673
+  rmsprop    best factor    0.3  meta-train area log ratio -0.2675
+  adam       best factor   30.0  meta-train area log ratio -0.2759
+  adamw      best factor   30.0  meta-train area log ratio -0.2757
+  adabelief  best factor   30.0  meta-train area log ratio -0.2791
+  lion       best factor  100.0  meta-train area log ratio -0.2559
+auditor's tuned_pipeline8.pkl equals my tuning result gene for gene: True
+held-out 30 steps (15s): geometric-mean training area, validation ratio
+  adabelief  area=0.6511 validation=0.7531 valid=True
+  adam       area=0.6572 validation=0.7405 valid=True
+  adamw      area=0.6574 validation=0.7401 valid=True
+  rmsprop    area=0.6679 validation=0.7030 valid=True
+  adagrad    area=0.6681 validation=0.7019 valid=True
+  nesterov   area=0.6839 validation=0.6969 valid=True
+  lion       area=0.6865 validation=0.7202 valid=True
+  sgd        area=0.6890 validation=0.6975 valid=True
+  sign_sgd   area=0.7017 validation=0.7171 valid=True
+  momentum   area=1.0590 validation=1.0961 valid=False
+  150 steps adabelief  area=0.3256 validation=1.3631
+  150 steps adam       area=0.3425 validation=1.3243
+  150 steps sgd        area=0.6352 validation=0.7202
+(34s)

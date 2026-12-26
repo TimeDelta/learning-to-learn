@@ -1,0 +1,38 @@
+=== 1. the condition at update_rule_graph.py:234 ===
+  9812 enabled edges into required nodes of 1000 mutated genomes: as-written differs from 'source is required or an input pin' on 0; no edge was dropped
+
+=== 2. scalar-only outputs (loss, previous_loss, step, constants) are broadcast by expand_as ===
+  update = -0.5*loss, three steps: [[-0.5, -3.5, 1.5], [-1.0, -1.5, -2.0]]
+  state_0 = step stored with shape (2, 3) values [3.0, 3.0]
+  the same rule on a 0-dim parameter: torch.Size([]) 1.5
+  loss of shape (1,) with a 0-dim parameter raises RuntimeError: expand(torch.FloatTensor{[1]}, size=[]): the number of sizes provided (0) must be greater 
+
+=== 3. nodes without an enabled input ===
+  hidden exp node with no input, bias 0 -> update -0.25*exp(0): [-0.25, -0.25, -0.25]
+  reciprocal node whose only input is disabled -> constant 1/RECIPROCAL_FLOOR; update: [-1000000064.0, -1000000064.0]
+  next_state_0 with no input and bias 0.7 -> state_0 after one step: [0.699999988079071, 0.699999988079071] (so 'slot_value is None' at line 325 never happens: the slot is overwritten, not kept)
+  values computed for sgd: [-8, -7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3]
+
+=== 4. disabled connections ===
+  momentum with the state_0 edge disabled equals sgd at the same step size: True
+
+=== 5. cycles ===
+  cycle among required nodes -> ValueError: update-rule graph contains a cycle
+  score_rule on the cyclic genome: valid = False
+  genome without the next_state_1 node -> KeyError: 2 (score_rule catches only ValueError)
+
+=== 6. an output pin that feeds a hidden node ===
+  next_state_0 = square(parameter_update): True | required: [0, 1, 2, 3, 7000] | complexity: 4
+
+=== 7. `required` counts machinery that cannot influence the parameter update ===
+  sgd + an accumulator written to next_state_2 that nothing reads: same parameters as sgd: True
+  rule_complexity: sgd 1 -> with dead state 5 | structure_signature differs from sgd: True
+
+=== 8. dtype ===
+  adam on torch.float64: result dtype torch.float64, finite True
+  adam on torch.float16: result dtype torch.float16, finite False
+  0-dim float64 parameter with a float32 loss: result dtype torch.float64
+  0-dim float32 parameter with a float64 loss: result dtype torch.float64 (parameter dtype changed)
+
+=== 9. gradients list shorter than the parameter list ===
+  two parameters, one gradient -> parameters returned: ['a'] (zip truncates silently)

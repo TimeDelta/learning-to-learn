@@ -1,0 +1,68 @@
+
+=== momentum1_p1p2p4_300_s0 {'names': ['momentum'], 'epochs': 300, 'batch_size': 1, 'kl_weight': 0.0, 'latent': 16, 'fitness_weight': 1.5, 'min_active_dims': 16, 'recon_scale': 1.0, 'learning_rate': 0.003, 'seed': 0, 'patches': ['p1', 'p2', 'p4'], 'gdn_layers': None} | 66.9 s, 300 steps, prunes (epoch, active after) []
+  epoch    1 terms [adj, attr, kl*w, fit*w] [2.1006, 4.1825, 0.0, 46.3596] skips 17 active 16 {'type_acc': 0.23529411764705882, 'edge_recall': 0.0, 'edge_acc': 0.9411764705882353, 'stops_found': 0}
+  epoch    2 terms [adj, attr, kl*w, fit*w] [2.0312, 7.8093, 0.0, 47.117] skips 13 active 16 {'type_acc': 0.23529411764705882, 'edge_recall': 0.0, 'edge_acc': 0.9411764705882353, 'stops_found': 0}
+  epoch    5 terms [adj, attr, kl*w, fit*w] [1.784, 7.1907, 0.0, 47.6405] skips 11 active 16 {'type_acc': 0.35294117647058826, 'edge_recall': 0.0, 'edge_acc': 0.9411764705882353, 'stops_found': 0}
+  epoch   10 terms [adj, attr, kl*w, fit*w] [1.2208, 4.7993, 0.0, 43.7697] skips 11 active 16 {'type_acc': 0.35294117647058826, 'edge_recall': 0.0, 'edge_acc': 0.9411764705882353, 'stops_found': 0}
+  epoch   25 terms [adj, attr, kl*w, fit*w] [1.0091, 2.7992, 0.0, 25.5208] skips 9 active 16 {'type_acc': 0.5882352941176471, 'edge_recall': 0.0, 'edge_acc': 0.9411764705882353, 'stops_found': 0}
+  epoch   50 terms [adj, attr, kl*w, fit*w] [0.9389, 1.8048, 0.0, 0.4976] skips 6 active 16 {'type_acc': 0.6470588235294118, 'edge_recall': 0.0, 'edge_acc': 0.9411764705882353, 'stops_found': 0}
+  epoch  100 terms [adj, attr, kl*w, fit*w] [0.9058, 1.0337, 0.0, 0.1395] skips 3 active 16 {'type_acc': 0.8235294117647058, 'edge_recall': 0.375, 'edge_acc': 0.9485294117647058, 'stops_found': 1}
+  epoch  150 terms [adj, attr, kl*w, fit*w] [0.8132, 1.0176, 0.0, 0.0307] skips 3 active 16 {'type_acc': 0.8823529411764706, 'edge_recall': 0.75, 'edge_acc': 0.9632352941176471, 'stops_found': 1}
+  epoch  200 terms [adj, attr, kl*w, fit*w] [0.7098, 0.5985, 0.0, -0.0972] skips None active 16 {'type_acc': 1.0, 'edge_recall': 0.875, 'edge_acc': 0.9852941176470589, 'stops_found': 1}
+  epoch  300 terms [adj, attr, kl*w, fit*w] [0.6721, 0.5575, 0.0, -0.3728] skips None active 16 {'type_acc': 1.0, 'edge_recall': 1.0, 'edge_acc': 1.0, 'stops_found': 1}
+  [after 50 epochs]
+    teacher-forced from latent mean: stop acc 0.9444 (true stops found 0/1), type acc 0.6471 (11/17), edge acc 0.9412 (true-edge recall 0/8), attr-name acc 1.0 (23/23; tokens supervised 23/45), value MAE 0.45051961893710296 MSE 0.35297042712296833 (n=12)
+    graphs with every teacher-forced decision right: {'types': 0, 'edges': 0, 'stops': 0}; posterior-sample TF acc: {'stop_acc': 0.9444444444444444, 'type_acc': 0.6705882352941176, 'edge_acc': 0.9411764705882353}
+    sampled decodes: exact types+edges 0/10, node count right 1/10, readable 0/10, same structure 0/10, same rule 3 decimals 0, 1 decimal 0
+    greedy: exact 0/1, same structure 0/1, deterministic True
+    latent: active dims 16, mean distance between means None, min None, |posterior std| 9.340; replica-vs-decoder loss gap 4.77e-06
+    repairs over readable sampled decodes: {}
+    -- momentum: TF {'nodes': 17, 'stop_right': 17, 'stop_total': 18, 'true_stop_found': False, 'type_right': 11, 'edge_right': 128, 'edge_total': 136, 'true_edges': 8, 'true_edges_found': 0} attr {'attr_tokens_expected': 45, 'attr_tokens_supervised': 23, 'type_mismatch_skips': 6, 'name_right': 23, 'name_total': 23, 'aux_value_mse': 0.3529704411824544}
+       P(count right)=0.15 P(count and edges right)=3.75e-11; sampled {'node_count_right': 1, 'exact': 0} distinct 10 node counts [14, 16.5, 20]
+       greedy {'target_nodes': 17, 'decoded_nodes': 19, 'first_type_difference': 4, 'types_right_on_common': 11, 'target_edges': 8, 'decoded_edges': 3, 'missing_edges': 8, 'extra_edges': 3, 'attr_name_sets_equal': '5/9', 'values_within_0.05': '0/12', 'output_slots_right': '1/1', 'nodes_with_identical_values': '0/11', 'exact_types_and_edges': False} readable=False repairs=None same_structure=None same_rule_3dec=None same_rule_1dec=None deterministic=True
+  [after 100 epochs]
+    teacher-forced from latent mean: stop acc 1.0000 (true stops found 1/1), type acc 0.8235 (14/17), edge acc 0.9485 (true-edge recall 3/8), attr-name acc 1.0 (34/34; tokens supervised 34/45), value MAE 0.16437236039788844 MSE 0.04809836114914662 (n=20)
+    graphs with every teacher-forced decision right: {'types': 0, 'edges': 0, 'stops': 1}; posterior-sample TF acc: {'stop_acc': 1.0, 'type_acc': 0.8235294117647058, 'edge_acc': 0.9485294117647058}
+    sampled decodes: exact types+edges 0/10, node count right 2/10, readable 6/10, same structure 0/10, same rule 3 decimals 0, 1 decimal 0
+    greedy: exact 0/1, same structure 0/1, deterministic True
+    latent: active dims 16, mean distance between means None, min None, |posterior std| 2.030; replica-vs-decoder loss gap 1.67e-06
+    repairs over readable sampled decodes: {'second claim on an output slot made hidden': 11, 'missing state output added as constant zero': 4, 'weight node without a source or a target dropped': 9, 'weight node with several sources or targets expanded': 5, 'direct edge read as weight 1': 26}
+    -- momentum: TF {'nodes': 17, 'stop_right': 18, 'stop_total': 18, 'true_stop_found': True, 'type_right': 14, 'edge_right': 129, 'edge_total': 136, 'true_edges': 8, 'true_edges_found': 3} attr {'attr_tokens_expected': 45, 'attr_tokens_supervised': 34, 'type_mismatch_skips': 3, 'name_right': 34, 'name_total': 34, 'aux_value_mse': 0.048098358511924746}
+       P(count right)=0.249 P(count and edges right)=3.28e-09; sampled {'node_count_right': 2, 'exact': 0, 'readable': 6, 'repairs': 55, 'same_structure': 0, 'same_rule_3_decimals': 0, 'same_rule_1_decimal': 0} distinct 10 node counts [14, 16.5, 18]
+       greedy {'target_nodes': 17, 'decoded_nodes': 17, 'first_type_difference': 12, 'types_right_on_common': 14, 'target_edges': 8, 'decoded_edges': 5, 'missing_edges': 5, 'extra_edges': 2, 'attr_name_sets_equal': '6/9', 'values_within_0.05': '3/20', 'output_slots_right': '2/4', 'nodes_with_identical_values': '0/9', 'exact_types_and_edges': False} readable=True repairs={'second claim on an output slot made hidden': 3, 'missing state output added as constant zero': 1, 'weight node without a source or a target dropped': 3, 'direct edge read as weight 1': 4} same_structure=False same_rule_3dec=False same_rule_1dec=False deterministic=True
+  [after 200 epochs]
+    teacher-forced from latent mean: stop acc 1.0000 (true stops found 1/1), type acc 1.0000 (17/17), edge acc 0.9853 (true-edge recall 7/8), attr-name acc 1.0 (45/45; tokens supervised 45/45), value MAE 0.09839119999590604 MSE 0.01995368434114906 (n=28)
+    graphs with every teacher-forced decision right: {'types': 1, 'edges': 0, 'stops': 1}; posterior-sample TF acc: {'stop_acc': 1.0, 'type_acc': 1.0, 'edge_acc': 0.9852941176470589}
+    sampled decodes: exact types+edges 0/10, node count right 8/10, readable 9/10, same structure 0/10, same rule 3 decimals 0, 1 decimal 0
+    greedy: exact 0/1, same structure 0/1, deterministic True
+    latent: active dims 16, mean distance between means None, min None, |posterior std| 1.242; replica-vs-decoder loss gap 5.50e-07
+    repairs over readable sampled decodes: {'missing state output added as constant zero': 4, 'weight node without a source or a target dropped': 8, 'node of another type ignored': 1, 'second claim on an output slot made hidden': 5, 'direct edge read as weight 1': 9, 'parallel connection merged by adding weights': 6, 'weight node with several sources or targets expanded': 2}
+    -- momentum: TF {'nodes': 17, 'stop_right': 18, 'stop_total': 18, 'true_stop_found': True, 'type_right': 17, 'edge_right': 134, 'edge_total': 136, 'true_edges': 8, 'true_edges_found': 7} attr {'attr_tokens_expected': 45, 'attr_tokens_supervised': 45, 'type_mismatch_skips': 0, 'name_right': 45, 'name_total': 45, 'aux_value_mse': 0.019953683018684387}
+       P(count right)=0.955 P(count and edges right)=0.0052; sampled {'node_count_right': 8, 'exact': 0, 'readable': 9, 'repairs': 35, 'same_structure': 0, 'same_rule_3_decimals': 0, 'same_rule_1_decimal': 0} distinct 10 node counts [16, 17.0, 18]
+       greedy {'target_nodes': 17, 'decoded_nodes': 17, 'first_type_difference': None, 'types_right_on_common': 17, 'target_edges': 8, 'decoded_edges': 8, 'missing_edges': 1, 'extra_edges': 1, 'attr_name_sets_equal': '9/9', 'values_within_0.05': '10/28', 'output_slots_right': '5/5', 'nodes_with_identical_values': '0/9', 'exact_types_and_edges': False} readable=True repairs={} same_structure=False same_rule_3dec=False same_rule_1dec=False deterministic=True
+  [final, after 300 epochs]
+    teacher-forced from latent mean: stop acc 1.0000 (true stops found 1/1), type acc 1.0000 (17/17), edge acc 1.0000 (true-edge recall 8/8), attr-name acc 1.0 (45/45; tokens supervised 45/45), value MAE 0.004944417646411471 MSE 4.575744061170764e-05 (n=28)
+    graphs with every teacher-forced decision right: {'types': 1, 'edges': 1, 'stops': 1}; posterior-sample TF acc: {'stop_acc': 1.0, 'type_acc': 1.0, 'edge_acc': 1.0}
+    sampled decodes: exact types+edges 9/10, node count right 10/10, readable 10/10, same structure 9/10, same rule 3 decimals 0, 1 decimal 0
+    greedy: exact 1/1, same structure 1/1, deterministic True
+    latent: active dims 16, mean distance between means None, min None, |posterior std| 1.086; replica-vs-decoder loss gap 6.41e-09
+    repairs over readable sampled decodes: {'weight node with several sources or targets expanded': 1}
+    -- momentum: TF {'nodes': 17, 'stop_right': 18, 'stop_total': 18, 'true_stop_found': True, 'type_right': 17, 'edge_right': 136, 'edge_total': 136, 'true_edges': 8, 'true_edges_found': 8} attr {'attr_tokens_expected': 45, 'attr_tokens_supervised': 45, 'type_mismatch_skips': 0, 'name_right': 45, 'name_total': 45, 'aux_value_mse': 4.5757437224632925e-05}
+       P(count right)=0.994 P(count and edges right)=0.873; sampled {'node_count_right': 10, 'exact': 9, 'readable': 10, 'repairs': 1, 'same_structure': 9, 'same_rule_3_decimals': 0, 'same_rule_1_decimal': 0} distinct 2 node counts [17, 17.0, 17]
+       greedy {'target_nodes': 17, 'decoded_nodes': 17, 'first_type_difference': None, 'types_right_on_common': 17, 'target_edges': 8, 'decoded_edges': 8, 'missing_edges': 0, 'extra_edges': 0, 'attr_name_sets_equal': '9/9', 'values_within_0.05': '28/28', 'output_slots_right': '5/5', 'nodes_with_identical_values': '0/9', 'exact_types_and_edges': True} readable=True repairs={} same_structure=True same_rule_3dec=False same_rule_1dec=False deterministic=True
+  value MSE (teacher-forced, from the decoder's own aux) at checkpoints: {'50': 0.35297, '100': 0.0481, '200': 0.01995} final: 5e-05
+  first evaluated epoch with type acc 1.0, edge acc 1.0 and the true stop found: 230
+  greedy decode vs target: {'target_nodes': 17, 'decoded_nodes': 17, 'first_type_difference': None, 'types_right_on_common': 17, 'target_edges': 8, 'decoded_edges': 8, 'missing_edges': 0, 'extra_edges': 0, 'attr_name_sets_equal': '9/9', 'values_within_0.05': '28/28', 'output_slots_right': '5/5', 'nodes_with_identical_values': '0/9', 'exact_types_and_edges': True}
+  greedy decoded attribute values per node (index 8..):
+      8 node::sum::identity    decoded {'bias_log10': 0.0002, 'bias_sign': -0.0003, 'output_slot': 1.9967, 'response': 0.9985} | target {'bias_sign': 0.0, 'bias_log10': 0.0, 'response': 1.0, 'output_slot': 2.0}
+      9 node::sum::identity    decoded {'bias_log10': -0.0015, 'bias_sign': -0.0001, 'output_slot': 2.9999, 'response': 0.9991} | target {'bias_sign': 0.0, 'bias_log10': 0.0, 'response': 1.0, 'output_slot': 3.0}
+     10 weight                 decoded {'weight_log10': -0.0518, 'weight_sign': 0.9872} | target {'weight_sign': 1.0, 'weight_log10': -0.045757490560675115}
+     11 weight                 decoded {'weight_log10': -0.0039, 'weight_sign': 0.9987} | target {'weight_sign': 1.0, 'weight_log10': 0.0}
+     12 node::sum::identity    decoded {'bias_log10': -0.0046, 'bias_sign': -0.002, 'output_slot': -1.0031, 'response': 0.9939} | target {'bias_sign': 0.0, 'bias_log10': 0.0, 'response': 1.0, 'output_slot': -1.0}
+     13 weight                 decoded {'weight_log10': -2.0062, 'weight_sign': -0.9903} | target {'weight_sign': -1.0, 'weight_log10': -2.0}
+     14 node::sum::identity    decoded {'bias_log10': 0.011, 'bias_sign': 0.0079, 'output_slot': 0.0169, 'response': 1.0153} | target {'bias_sign': 0.0, 'bias_log10': 0.0, 'response': 1.0, 'output_slot': 0.0}
+     15 weight                 decoded {'weight_log10': 0.0094, 'weight_sign': 0.9985} | target {'weight_sign': 1.0, 'weight_log10': 0.0}
+     16 node::sum::identity    decoded {'bias_log10': -0.0028, 'bias_sign': -0.0026, 'output_slot': 0.9944, 'response': 0.9982} | target {'bias_sign': 0.0, 'bias_log10': 0.0, 'response': 1.0, 'output_slot': 1.0}
+  seed rule: 'n5 = 0.9*state_0 + gradient\nparameter_update = -0.01*n5\nnext_state_0 = n5' valid=True final -0.631 area -0.338
+  decoded rule: 'n4 = 0.9939*(0.8876*state_0 + 0.9911*gradient)\nparameter_update = 1.015*(-0.009859*n4)\nnext_state_0 = 0.9982*(1.022*n4)' repairs {}
+  decoded rule valid=True final -0.630 area -0.336 | same structure True | canonical 3 decimals equal False | 1 decimal equal False

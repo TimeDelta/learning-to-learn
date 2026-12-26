@@ -1,0 +1,18 @@
+mixture: 90 valid seed x factor variants [35s]
+  all: Spearman(area, final validation) on meta-training 0.88 ; Spearman(area, held-out final validation) 0.88
+  best 10 by training area: Spearman(area, final validation) -0.71 ; with held-out final validation -0.65 ; members adam x100, adamw x100, adabelief x100, momentum x100, adagrad x10, rmsprop x1, adabelief x30, lion x300, adam x30, adamw x30
+  best 15 by training area: Spearman(area, final validation) -0.55 ; with held-out final validation -0.43 ; members 
+  best 20 by training area: Spearman(area, final validation) -0.10 ; with held-out final validation -0.01 ; members 
+  best 30 by training area: Spearman(area, final validation) 0.04 ; with held-out final validation -0.12 ; members 
+  best 45 by training area: Spearman(area, final validation) 0.56 ; with held-out final validation 0.54 ; members 
+  best-area rule adam x100: held-out rank 28 of 90, regret 0.284 ; best held-out rule adagrad x10
+    sgd        best by area sgd x10          best by held-out validation sgd x10          held-out cost of tuning by area 0.000
+    sign_sgd   best by area sign_sgd x3      best by held-out validation sign_sgd x1      held-out cost of tuning by area 0.058
+    momentum   best by area momentum x100    best by held-out validation momentum x10     held-out cost of tuning by area 0.182
+    nesterov   best by area nesterov x100    best by held-out validation nesterov x10     held-out cost of tuning by area 0.367
+    adagrad    best by area adagrad x10      best by held-out validation adagrad x10      held-out cost of tuning by area 0.000
+    rmsprop    best by area rmsprop x1       best by held-out validation rmsprop x1       held-out cost of tuning by area 0.000
+    adam       best by area adam x100        best by held-out validation adam x10         held-out cost of tuning by area 0.221
+    adamw      best by area adamw x100       best by held-out validation adamw x10        held-out cost of tuning by area 0.214
+    adabelief  best by area adabelief x100   best by held-out validation adabelief x10    held-out cost of tuning by area 0.275
+    lion       best by area lion x300        best by held-out validation lion x100        held-out cost of tuning by area 0.120

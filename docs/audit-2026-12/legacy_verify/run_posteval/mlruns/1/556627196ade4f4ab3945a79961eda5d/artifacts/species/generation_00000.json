@@ -1,0 +1,65 @@
+{
+  "generation": 0,
+  "population_size": 26,
+  "species_count": 7,
+  "compatibility_threshold": 2.5,
+  "total_extinctions": 0,
+  "species": [
+    {
+      "species_id": 1,
+      "age": null,
+      "size": 4,
+      "fitness": null,
+      "adjusted_fitness": null,
+      "stagnation": 0
+    },
+    {
+      "species_id": 2,
+      "age": null,
+      "size": 8,
+      "fitness": null,
+      "adjusted_fitness": null,
+      "stagnation": 0
+    },
+    {
+      "species_id": 3,
+      "age": null,
+      "size": 5,
+      "fitness": null,
+      "adjusted_fitness": null,
+      "stagnation": 0
+    },
+    {
+      "species_id": 4,
+      "age": null,
+      "size": 6,
+      "fitness": null,
+      "adjusted_fitness": null,
+      "stagnation": 0
+    },
+    {
+      "species_id": 5,
+      "age": null,
+      "size": 1,
+      "fitness": null,
+      "adjusted_fitness": null,
+      "stagnation": 0
+    },
+    {
+      "species_id": 6,
+      "age": null,
+      "size": 1,
+      "fitness": null,
+      "adjusted_fitness": null,
+      "stagnation": 0
+    },
+    {
+      "species_id": 7,
+      "age": null,
+      "size": 1,
+      "fitness": null,
+      "adjusted_fitness": null,
+      "stagnation": 0
+    }
+  ]
+}

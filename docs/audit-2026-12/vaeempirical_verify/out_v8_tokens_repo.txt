@@ -1,0 +1,11 @@
+repo: 200 teacher-forced decoder calls in 200 epochs (40 CPU s, 0.20 s per step); graphs returned per call [1]
+  attribute-name tokens that received a loss per step (of 115 in the batch): min 0, median 28, max 33; mean over all steps 27.2; last 50 steps: min 28, max 33, mean 29.7
+  share of the batch's attribute tokens supervised over the whole run: 0.237; type-mismatch skips per step: mean 4.8
+  loss terms [adj, attr, kl*w, fit*w] at epoch 1 [0.9029, 4.1972, 0.0102, 51.8208], 100 [0.3182, 2.1763, 1.7532, 0.4226], 200 [0.3086, 1.9865, 0.586, 0.2102]
+  [after 200 epochs]
+    teacher-forced from latent mean: stop acc 0.9375 (true stops found 0/3), type acc 0.8222 (37/45), edge acc 0.9592 (true-edge recall 3/14), attr-name acc 1.0 (89/89; tokens supervised 89/115), value MAE 0.7087110624863551 MSE 0.7466930672068082 (n=52)
+    graphs with every teacher-forced decision right: {'types': 0, 'edges': 0, 'stops': 0}; posterior-sample TF acc: {'stop_acc': 0.9375, 'type_acc': 0.8222222222222222, 'edge_acc': 0.9605015673981191}
+    sampled decodes: exact types+edges 0/30, node count right 3/30, readable 18/30, same structure 0/30, same rule 3 decimals 0, 1 decimal 0
+    greedy: exact 0/3, same structure 0/3, deterministic True
+    latent: active dims 10, mean distance between means 0.28468528389930725, min 0.15772104263305664, |posterior std| 1.100; replica-vs-decoder loss gap 1.01e-06
+    repairs over readable sampled decodes: {'second claim on an output slot made hidden': 120, 'missing state output added as constant zero': 36, 'direct edge read as weight 1': 144}

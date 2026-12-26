@@ -1,0 +1,22 @@
+[21] detected      activation abs is the identity   <- FAILED test_first_part.py::test_activation_values[abs]
+[22] detected      activation tanh is the identity   <- FAILED test_first_part.py::test_activation_values[tanh]
+[23] detected      activation clamp clamps to [0, 1]   <- FAILED test_first_part.py::test_activation_values[clamp]
+[24] detected      activation log without the floor (log(0) = -inf)   <- FAILED test_first_part.py::test_activation_values[log]
+[25] detected      activation sqrt without abs (NaN for negative input)   <- FAILED test_first_part.py::test_activation_values[sqrt]
+[26] detected      activation reciprocal loses the sign of negative input   <- FAILED test_first_part.py::test_activation_values[reciprocal]
+[27] detected      activation reciprocal without the floor (1/0 = inf)   <- FAILED test_first_part.py::test_activation_values[reciprocal]
+[28] detected      activation exp without the clamp   <- FAILED test_first_part.py::test_activation_values[exp]
+[29] detected      scale_learning_rate scales every connection   <- FAILED test_first_part.py::test_scaled_seed_matches_torch_at_the_scaled_learning_rate_for_60_steps[0.3-adagrad]
+[30] detected      scale_learning_rate: adamw weight-decay edge is not a learning-rate edge   <- FAILED test_first_part.py::test_scaled_seed_matches_torch_at_the_scaled_learning_rate_for_60_steps[0.3-adamw]
+[31] detected      rule_complexity counts disabled edges   <- FAILED test_first_part.py::test_disabled_connections_and_unreachable_nodes_are_ignored
+[32] detected      rule_complexity ignores hidden nodes   <- FAILED test_first_part.py::test_seed_complexities_and_keys
+[33] detected      required_node_keys follows disabled connections   <- FAILED test_first_part.py::test_disabled_connections_and_unreachable_nodes_are_ignored
+[34] detected      build_seed_genomes does not move the node counter past the seed keys   <- FAILED test_first_part.py::test_seed_complexities_and_keys
+[35] detected      seeds share hidden node keys (each seed restarts its counter)   <- FAILED test_first_part.py::test_seed_complexities_and_keys
+[36] detected      describe_update_rule drops the node bias   <- FAILED test_first_part.py::test_bias_response_and_constant_nodes
+[37] detected      weight mutation ignores weight_min_value / weight_max_value   <- FAILED test_first_part.py::test_weight_mutation_is_multiplicative_and_bounded
+[38] detected      weight mutation flips the sign half of the time   <- FAILED test_first_part.py::test_weight_mutation_is_multiplicative_and_bounded
+[39] detected      weight mutation is additive N(0, 0.35) (the problem the class exists to avoid)   <- FAILED test_first_part.py::test_weight_mutation_is_multiplicative_and_bounded
+[40] detected      weight mutation never changes a weight   <- FAILED test_first_part.py::test_weight_mutation_is_multiplicative_and_bounded
+
+0 of 20 faults not detected by proposed_test_update_rule_graph_extra.py

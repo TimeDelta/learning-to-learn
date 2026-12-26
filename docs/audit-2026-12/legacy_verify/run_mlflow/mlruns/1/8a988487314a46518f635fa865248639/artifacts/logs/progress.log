@@ -1,0 +1,83 @@
+[gen 0] Seeded decoder replay with 26 initial population graphs
+[gen 0] Seeded latent structure buffer with 26 population graphs
+Population invalid gen 0: evaluated=26 invalid_total=0 inactive=0
+[gen 0] Running initial SCAE warmup (10 epochs (test mode))
+Epoch 1/10, Loss terms per batch: [adjacency_recon=0.1159, attribute_recon=1000000.0000, graph_kl=0.0360, fitness=54.7276, wl_structural=0.0218, kl_beta=0.0500] (total=1000054.9375) | active_modules=encoder,decoder,fitness | attr_type_mismatch_skips=17 | node_type_ce=2.9958 (tokens=558)
+Epoch 2/10, Loss terms per batch: [adjacency_recon=1.4619, attribute_recon=3.0016, graph_kl=0.0354, fitness=54.2134, wl_structural=0.0223, kl_beta=0.0500] (total=58.7346) | active_modules=encoder,decoder,fitness | attr_type_mismatch_skips=32 | node_type_ce=2.9968 (tokens=558)
+Epoch 3/10, Loss terms per batch: [adjacency_recon=0.2119, attribute_recon=1000000.0000, graph_kl=0.0342, fitness=54.1413, wl_structural=0.0238, kl_beta=0.0500] (total=1000054.4375) | active_modules=encoder,decoder,fitness | attr_type_mismatch_skips=17 | node_type_ce=2.9951 (tokens=558)
+Epoch 4/10, Loss terms per batch: [adjacency_recon=0.2118, attribute_recon=1000000.0000, graph_kl=0.0333, fitness=54.2996, wl_structural=0.0345, kl_beta=0.0500] (total=1000054.6250) | active_modules=encoder,decoder,fitness | attr_type_mismatch_skips=17 | node_type_ce=2.9961 (tokens=558)
+Epoch 5/10, Loss terms per batch: [adjacency_recon=0.2117, attribute_recon=1000000.0000, graph_kl=0.0328, fitness=54.2472, wl_structural=0.0364, kl_beta=0.0500] (total=1000054.5625) | active_modules=encoder,decoder,fitness | attr_type_mismatch_skips=18 | node_type_ce=2.9961 (tokens=558)
+Epoch 6/10, Loss terms per batch: [adjacency_recon=0.4040, attribute_recon=3.0011, graph_kl=0.0323, fitness=53.9451, wl_structural=0.0136, kl_beta=0.0500] (total=57.3960) | active_modules=encoder,decoder,fitness | attr_type_mismatch_skips=18 | node_type_ce=2.9966 (tokens=558)
+Latent pruning gen 0 epoch 6: active_before=32, active_after=31, pruned=1
+Epoch 7/10, Loss terms per batch: [adjacency_recon=0.3076, attribute_recon=1000000.0000, graph_kl=0.0318, fitness=53.8242, wl_structural=0.0217, kl_beta=0.0500] (total=1000054.1875) | active_modules=encoder,decoder,fitness | attr_type_mismatch_skips=21 | node_type_ce=2.9951 (tokens=558)
+Epoch 8/10, Loss terms per batch: [adjacency_recon=0.4038, attribute_recon=1000000.0000, graph_kl=0.0314, fitness=53.8149, wl_structural=0.0316, kl_beta=0.0500] (total=1000054.3125) | active_modules=encoder,decoder,fitness | attr_type_mismatch_skips=19 | node_type_ce=2.9962 (tokens=558)
+Epoch 9/10, Loss terms per batch: [adjacency_recon=1.1729, attribute_recon=1000000.0000, graph_kl=0.0312, fitness=53.7170, wl_structural=0.0164, kl_beta=0.0500] (total=1000054.8750) | active_modules=encoder,decoder,fitness | attr_type_mismatch_skips=17 | node_type_ce=2.9952 (tokens=558)
+Epoch 10/10, Loss terms per batch: [adjacency_recon=0.4038, attribute_recon=1000000.0000, graph_kl=0.0310, fitness=53.6230, wl_structural=0.0160, kl_beta=0.0500] (total=1000054.0625) | active_modules=encoder,decoder,fitness | attr_type_mismatch_skips=17 | node_type_ce=2.9946 (tokens=558)
+[gen 0] Teacher-forcing refresh: epochs=5 weight=2.000 empty_ratio=0.000 replay_graphs=26
+Epoch 1/5, Loss terms per batch: [decoder_adj=0.1408, decoder_attr=1000000.0000] (total=1000000.1408) | attr_type_mismatch_skips=18 | node_type_ce=2.9963 (tokens=1116)
+Epoch 2/5, Loss terms per batch: [decoder_adj=0.0444, decoder_attr=1000000.0000] (total=1000000.0444) | attr_type_mismatch_skips=17 | node_type_ce=2.9953 (tokens=1116)
+Epoch 3/5, Loss terms per batch: [decoder_adj=0.3805, decoder_attr=1000000.0000] (total=1000000.3805) | attr_type_mismatch_skips=23 | node_type_ce=2.9952 (tokens=1116)
+Epoch 4/5, Loss terms per batch: [decoder_adj=0.1879, decoder_attr=1000000.0000] (total=1000000.1879) | attr_type_mismatch_skips=19 | node_type_ce=2.9959 (tokens=1116)
+Epoch 5/5, Loss terms per batch: [decoder_adj=0.1875, decoder_attr=5.9971] (total=6.1846) | attr_type_mismatch_skips=22 | node_type_ce=2.9958 (tokens=1116)
+[gen 0] Trainer dataset sizes (generation 0): valid=26 invalid=0 total=26
+Dataset sizes gen 0: valid=26, invalid=0, total=26
+[gen 0] Species 1 mean fitness metrics (4/4 members contributing): Area Under Task Metrics: 12.1458, MSE: 0.4296, Memory Cost: 0.0000, Novelty Score: 0.1283, Time Cost: 0.0464
+[gen 0] Species 2 mean fitness metrics (8/8 members contributing): Area Under Task Metrics: 7.4908, MSE: 0.2329, Memory Cost: 0.0000, Novelty Score: 0.0763, Time Cost: 0.0397
+[gen 0] Species 3 mean fitness metrics (5/5 members contributing): Area Under Task Metrics: 9.5511, MSE: 0.2711, Memory Cost: 0.0000, Novelty Score: 0.0945, Time Cost: 0.0450
+[gen 0] Species 4 mean fitness metrics (6/6 members contributing): Area Under Task Metrics: 46.2696, MSE: 0.5003, Memory Cost: 0.0000, Novelty Score: 0.0660, Time Cost: 0.0384
+[gen 0] Species 7 mean fitness metrics (1/1 members contributing): Area Under Task Metrics: 14.8845, MSE: 0.6010, Memory Cost: 0.0000, Novelty Score: 0.1532, Time Cost: 0.0621
+[gen 0] Species 6 mean fitness metrics (1/1 members contributing): Area Under Task Metrics: 10.3002, MSE: 0.2356, Memory Cost: 0.0000, Novelty Score: 0.1063, Time Cost: 0.0701
+[gen 0] Species 5 mean fitness metrics (1/1 members contributing): Area Under Task Metrics: 13.8275, MSE: 0.5214, Memory Cost: 0.0000, Novelty Score: 0.0977, Time Cost: 0.0789
+[gen 0] Average adjusted fitness: 0.674
+[gen 0] Latent structure penalty mean 3.784354 (last=3.784354, samples=50)
+[gen 0] Latent decoder relax penalty mean 2.339429 (last=2.339429, samples=50)
+[gen 0] Guided offspring summary: 0/2 survived (duplicates=0, empty=0, rebuild_failures=0, inactive=2)
+[gen 0] Fallback optimizer for species 1 failed validation; proceeding to keep minimum graph child.
+[gen 0] Inserted fallback minimum graph for species 1 after an unsuccessful offspring attempt.
+[gen 0] Fallback optimizer for species 1 failed validation; proceeding to keep minimum graph child.
+[gen 0] Inserted fallback minimum graph for species 1 after an unsuccessful offspring attempt.
+[gen 0] Latent structure penalty mean 0.000000 (last=0.000000, samples=50)
+[gen 0] Latent decoder relax penalty mean 2.433935 (last=2.433935, samples=50)
+[gen 0] Guided offspring summary: 0/2 survived (duplicates=0, empty=0, rebuild_failures=0, inactive=2)
+[gen 0] Fallback optimizer for species 2 failed validation; proceeding to keep minimum graph child.
+[gen 0] Inserted fallback minimum graph for species 2 after an unsuccessful offspring attempt.
+[gen 0] Fallback optimizer for species 2 failed validation; proceeding to keep minimum graph child.
+[gen 0] Inserted fallback minimum graph for species 2 after an unsuccessful offspring attempt.
+[gen 0] Latent structure penalty mean 0.001317 (last=0.001317, samples=50)
+[gen 0] Latent decoder relax penalty mean 2.457434 (last=2.457434, samples=50)
+[gen 0] Guided offspring summary: 0/2 survived (duplicates=0, empty=0, rebuild_failures=0, inactive=2)
+[gen 0] Fallback optimizer for species 3 failed validation; proceeding to keep minimum graph child.
+[gen 0] Inserted fallback minimum graph for species 3 after an unsuccessful offspring attempt.
+[gen 0] Latent structure penalty mean 0.000000 (last=0.000000, samples=50)
+[gen 0] Latent decoder relax penalty mean 2.391776 (last=2.391776, samples=50)
+[gen 0] Guided offspring summary: 0/2 survived (duplicates=0, empty=0, rebuild_failures=0, inactive=2)
+[gen 0] Fallback optimizer for species 4 failed validation; proceeding to keep minimum graph child.
+[gen 0] Inserted fallback minimum graph for species 4 after an unsuccessful offspring attempt.
+[gen 0] Fallback optimizer for species 4 failed validation; proceeding to keep minimum graph child.
+[gen 0] Inserted fallback minimum graph for species 4 after an unsuccessful offspring attempt.
+[gen 0] Latent structure penalty mean 0.000000 (last=0.000000, samples=50)
+[gen 0] Latent decoder relax penalty mean 2.411844 (last=2.411844, samples=50)
+[gen 0] Guided offspring summary: 0/2 survived (duplicates=0, empty=0, rebuild_failures=0, inactive=2)
+[gen 0] Fallback optimizer for species 7 failed validation; proceeding to keep minimum graph child.
+[gen 0] Inserted fallback minimum graph for species 7 after an unsuccessful offspring attempt.
+[gen 0] Fallback optimizer for species 7 failed validation; proceeding to keep minimum graph child.
+[gen 0] Inserted fallback minimum graph for species 7 after an unsuccessful offspring attempt.
+[gen 0] Latent structure penalty mean 0.098324 (last=0.098324, samples=50)
+[gen 0] Latent decoder relax penalty mean 2.423797 (last=2.423797, samples=50)
+[gen 0] Guided offspring summary: 0/2 survived (duplicates=0, empty=0, rebuild_failures=0, inactive=2)
+[gen 0] Fallback optimizer for species 6 failed validation; proceeding to keep minimum graph child.
+[gen 0] Inserted fallback minimum graph for species 6 after an unsuccessful offspring attempt.
+[gen 0] Fallback optimizer for species 6 failed validation; proceeding to keep minimum graph child.
+[gen 0] Inserted fallback minimum graph for species 6 after an unsuccessful offspring attempt.
+[gen 0] Latent structure penalty mean 0.082887 (last=0.082887, samples=50)
+[gen 0] Latent decoder relax penalty mean 2.381847 (last=2.381847, samples=50)
+[gen 0] Guided offspring summary: 0/2 survived (duplicates=0, empty=0, rebuild_failures=0, inactive=2)
+[gen 0] Fallback optimizer for species 5 failed validation; proceeding to keep minimum graph child.
+[gen 0] Inserted fallback minimum graph for species 5 after an unsuccessful offspring attempt.
+[gen 0] Fallback optimizer for species 5 failed validation; proceeding to keep minimum graph child.
+[gen 0] Inserted fallback minimum graph for species 5 after an unsuccessful offspring attempt.
+[gen 0] Mean genetic distance 3.588, standard deviation 1.413
+[gen 0] Increased compatibility threshold to 2.625 to control species proliferation
+Guided offspring gen 0: requested=14, created=14, invalid_total=14, inactive_cases=14, structure_penalty_mean=0.082887 (last=0.082887, samples=50), validator_confusion={ validator_inactive_task_inactive=40 } :: inactive_optimizer=14
+[gen 0] Guided offspring invalid counts: total=14 :: inactive_optimizer=14
+Found solution in generation 1

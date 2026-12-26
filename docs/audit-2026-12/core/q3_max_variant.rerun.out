@@ -1,0 +1,6 @@
+nodes with max aggregation in the returned rule: [20] | nodes whose activation differs from tuned adam: [(2, 'abs')]
+  tuned adam seed                                meta-train area 0.7589 valid=True | held-out area 0.6572 validation 0.7405
+  tuned adam seed with that node set to max      meta-train area 0.7457 valid=True | held-out area 0.6422 validation 0.7751
+  returned rule                                  meta-train area 0.7396 valid=True | held-out area 0.6450 validation 0.8097
+  returned rule with that node set back to sum   meta-train area 0.7526 valid=True | held-out area 0.6581 validation 0.7632
+  tuned adabelief seed                           meta-train area 0.7565 valid=True | held-out area 0.6511 validation 0.7531

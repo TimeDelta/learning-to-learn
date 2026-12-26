@@ -1,0 +1,3 @@
+part 2: parents = 20 best valid training rules (areas -0.782 .. -0.635); 5 children each
+  rng 21: classes {'structure changed': 69, 'identical': 4, 'constant changed': 27} | valid 68/100 by class: structure changed: 39/69; identical: 4/4; constant changed: 25/27 | 'new valid structures' key-based (script) 39, key-independent 38 | better than best training rule 1 (86 s)
+  rng 22: classes {'structure changed': 71, 'constant changed': 25, 'identical': 4}

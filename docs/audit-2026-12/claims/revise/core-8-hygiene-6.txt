@@ -1,0 +1,87 @@
+===== FINDING core-8
+--- id:
+core-8
+--- title:
+The AdaBelief seed is not Algorithm 2 of the paper (no epsilon inside the second moment); with the paper's epsilon the 'best tuned seed' in the README would be Adam
+--- category:
+documentation
+--- severity:
+low
+--- files:
+['/home/user/learning-to-learn/update_rule_graph.py', '/home/user/learning-to-learn/README.md']
+--- evidence:
+_adam_direction with centered=True (/home/user/learning-to-learn/update_rule_graph.py:506-519) accumulates (gradient - first_moment)**2 with no epsilon added to the accumulator; epsilon 1e-8 is added only to the root (line 518). Zhuang et al. 2020, Algorithm 2, adds epsilon to s_t at every step.
+- Against a hand-written reference (/tmp/claude-0/s/053510900313/scratchpad/audit/core/q1_seeds.out): the seed matches 'no epsilon inside s_t' to 1.2e-7 at 12 and 300 steps. Against the paper's form with epsilon 1e-8 the difference/displacement is 6.2e-4 at 12 steps, and allclose(rtol=1e-4, atol=1e-6) fails at 300 steps and on a problem with exactly-zero gradient coordinates.
+- On the pipeline's own problems, each variant tuned on the same grid (all choose factor 30), held-out area at 30 and 150 steps (/tmp/claude-0/s/053510900313/scratchpad/audit/core/q1_adabelief_pipeline_seed0.out): seed 0.6511 and 0.3256; paper form with 1e-8 inside s_t 0.6605 and 0.3797; reference implementation's default epsilon 1e-16 0.6511 and 0.3257; Adam seed 0.6572 and 0.3425. The seed is faster than the paper form on 33 of 40 problems at 30 steps (p = 2.5e-7) and 40 of 40 at 150.
+So the seed is the stronger variant and equals the reference implementation's default to four digits, which makes the README's baseline conservative; but 'AdaBelief' at README.md:237-242 names a variant, and with the paper's constant the best tuned seed would be Adam. The accumulated 1e-8 acts like an epsilon of about 3e-3 on the root (sqrt(1e-8 / (1 - 0.999))), which explains the gap.
+--- reproduction:
+Prefix: cd /home/user/learning-to-learn && PYTHONDONTWRITEBYTECODE=1 /home/user/.venvs/ltl/bin/python
+/tmp/claude-0/s/053510900313/scratchpad/audit/core/q1_seeds.py   (sections A and C)
+/tmp/claude-0/s/053510900313/scratchpad/audit/core/q1_adabelief_pipeline.py 0
+--- proposed_change:
+State the variant in the comment at update_rule_graph.py:508 and in the README's list of seeds: 'AdaBelief with epsilon only on the root (the limit of the reference implementation's default epsilon of 1e-16), not epsilon = 1e-8 inside s_t as in Algorithm 2 of the paper'. Keep the seed as it is. The reference test for this variant is test_adabelief_matches_the_centered_second_moment in /tmp/claude-0/s/053510900313/scratchpad/audit/core/proposed_test_update_rule_graph_extra.py (core-5).
+--- effort:
+small
+--- expected_benefit:
+A reader comparing the README's AdaBelief numbers with another implementation knows which variant was run, and the three seeds without a torch counterpart gain a written reference.
+===== VERDICT core-8
+--- id:
+core-8
+--- verdict:
+confirmed
+--- checked_how:
+Own script /tmp/claude-0/s/053510900313/scratchpad/audit/core_verify/v8_adabelief.py with references written by hand; update_rule_graph.py:506-519 read (centered second moment, no epsilon in the accumulator, epsilon 1e-8 as the bias of the reciprocal node).
+- Seed against 'no epsilon inside s_t': largest difference 2.5e-7 at 12 steps and 1.2e-6 at 300 steps; allclose(rtol=1e-4, atol=1e-6) holds.
+- Seed against Algorithm 2 with epsilon 1e-8 inside s_t: difference/displacement 6.2e-4 at 12 steps; allclose fails at 300 steps, also when half the gradient coordinates are exactly zero. A graph variant of mine with bias 1e-8 on s_t tracks Algorithm 2 to 2.5e-7 at 12 steps, so the reference is the right one.
+- Pipeline, each variant tuned on the same ten factors (all choose 30), held-out area at 30 and 150 steps: seed 0.6511 and 0.3256; Algorithm 2 form 0.6605 and 0.3797; epsilon 1e-16 form 0.6511 and 0.3257; Adam seed 0.6572 and 0.3425. Seed faster than the Algorithm 2 form on 33 of 40 problems at 30 steps (p = 2.5e-7) and 40 of 40 at 150. Adam also beats the Algorithm 2 form on the meta-training problems (log ratio -0.2759 against -0.2679), so the best tuned seed would be Adam.
+- sqrt(1e-8 / (1 - 0.999)) = 3.16e-3.
+- Sources fetched: the paper's Algorithm 2 (arXiv 2010.07468, read through ar5iv) is s_t = beta2*s_{t-1} + (1-beta2)*(g_t - m_t)^2 + epsilon, with epsilon typically 1e-8; adabelief_pytorch 0.2.0 has eps=1e-16 and adds it in place to exp_avg_var.
+--- correction:
+No error found. Two small differences in my numbers: against the 'no epsilon' reference I get 2.5e-7 at 12 steps and 1.2e-6 at 300 steps (float32 accumulation on my test problem), not 1.2e-7 at both; and on my zero-gradient problem the allclose check against Algorithm 2 fails at 300 steps but still holds at 12.
+
+===== FINDING hygiene-6
+--- id:
+hygiene-6
+--- title:
+README has no install or test instructions, and several of its commands, links and one table label do not match the code
+--- category:
+documentation
+--- severity:
+medium
+--- files:
+['/home/user/learning-to-learn/README.md', '/home/user/learning-to-learn/scripts/visualize_final_population.py', '/home/user/learning-to-learn/evolve_update_rules.py', '/home/user/learning-to-learn/scripts/evaluate_latent_guidance.py']
+--- evidence:
+(1) /home/user/learning-to-learn/README.md never mentions requirements.txt, pip, pytest or create-optimizer-graphs.sh (grep). The only setup line, line 45, uses python3.10 and a command different from the shipped script. A reader who then runs main.py gets the ValueError described in hygiene-1.
+(2) Lines 299-301 give `python3 scripts/visualize_final_population.py --snapshot ... --top-k 12 --format svg`. As written it fails with `ModuleNotFoundError: No module named 'population'`; with PYTHONPATH=. it fails with `error: unrecognized arguments: --format svg`. No script defines --format.
+(3) Contents: 5 anchors do not resolve: line 7 `#multi-objective-fitness--pareto-optimization-`, line 10 `#stabilizing-graph-attribute-decoding` (the heading at line 110 is 'Stabilizing Graph Decoding'), line 11 `#generative-cross-species-crossover--graph-vae-`, lines 15 and 16 `#future-ideas` and `#maybe-ideas` (no such sections). 13 of 24 headings cannot be reached from Contents.
+(4) Links: line 157 `(fsearch_space_compression.py)` is a typo; lines 320, 438 and 445 have URLs without a scheme, which render as relative links; line 421 has two URLs run together; reference 57 at line 460 has no URL; line 99 uses `\element`, which is not LaTeX; line 190 is a heading marked '(!!TODO)'.
+(5) [GuidedPopulation] keys are documented as settable but are ignored (hygiene-4).
+(6) The results table at lines 235-246 is transcribed by hand. Row 'run 0, 30 steps' names the best tuned seed by validation as '0.697 (SGD)'. Re-running tuning and the held-out comparison for seed 0 gives Nesterov 0.696898 and SGD 0.697471, so the number is right and the label is not. The other three baseline cells of run 0 reproduce exactly. The heading dates the results 'this commit' without a hash, and summary.json records the arguments but neither git commit nor package versions, so a table cannot be tied to the code that produced it.
+(7) Checked and consistent, no change needed: --num-generations default 1000, --test, --selection-objective choices and default, the --latent-* and --wl-iterations flags, the claim that seven seeds are checked against torch.optim, and the diagnose_offspring_validity.py result (re-run with 1 mutation per seed in 6 s: 26 of 26 active as loaded, 0 of 26 after an unmutated round trip, 0 of 26 after one mutation).
+Not checked: external URLs were not fetched.
+--- reproduction:
+PY=/home/user/.venvs/ltl/bin/python; C=/tmp/claude-0/s/053510900313/scratchpad/audit/hygiene/clone; cd $C
+$PY /tmp/claude-0/s/053510900313/scratchpad/audit/hygiene/scripts/check_readme.py $C | head -40    # 5 broken anchors, links without scheme, --format NOT DEFINED BY ANY SCRIPT
+$PY scripts/visualize_final_population.py --help; echo $?    # ModuleNotFoundError; 1
+PYTHONPATH=. $PY scripts/visualize_final_population.py --top-k 12 --format svg    # error: unrecognized arguments: --format svg
+PYTHONPATH=. $PY /tmp/claude-0/s/053510900313/scratchpad/audit/hygiene/scripts/reproduce_validation_exact.py 0    # 31 s: nesterov 0.696898, sgd 0.697471
+grep -n -i 'requirements\|pytest\|pip install\|create-optimizer' README.md    # no output
+--- proposed_change:
+1. Add a 'Setup and tests' section: Python 3.12; `pip install --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt`; `python scripts/build_seed_optimizers.py` (needed only for main.py once hygiene-1 lands); `python -m pytest -q` with the expected '173 passed'; replace line 45.
+2. Lines 299-301: drop `--format svg` (the script writes Mermaid .mmd files) or implement the option; apply the import fix from hygiene-7.
+3. Fix the 5 anchors, add the missing Contents entries (the Update-Rule Search section among them), repair the links listed above, and resolve or delete the TODO section.
+4. Generate the results table instead of typing it: add scripts/summarize_update_rule_runs.py that prints the Markdown table from artifacts/update_rules/*/summary.json, and make evolve_update_rules.py and scripts/evaluate_latent_guidance.py write the git commit, Python version and torch, numpy and neat-python versions into summary.json. Correct the label at line 237 to Nesterov.
+--- effort:
+small
+--- expected_benefit:
+A newcomer or agent can install, test and run the project from the README alone, and the headline numbers stay traceable to a commit and regenerable by one command.
+===== VERDICT hygiene-6
+--- id:
+hygiene-6
+--- verdict:
+partially_confirmed
+--- checked_how:
+My own README checker /tmp/claude-0/s/053510900313/scratchpad/audit/hygiene_verify/scripts/readme_verify.py (anchors by GitHub slug rules, links, flags, file names): 24 headings; 5 Contents anchors do not resolve (lines 7, 10, 11, 15, 16) and 9 do, so 13 sections besides the title and Contents cannot be reached; `(fsearch_space_compression.py)` at line 157; URLs without scheme at 320, 438 and 445; two URLs run together at 421; reference 57 at line 460 without URL; `\element` at line 99; the '(!!TODO)' heading at 190; of 24 flags named in the README only --format (line 301) is defined by no script. grep finds no requirements, pip, pytest or create-optimizer-graphs.sh in the README; line 45 uses python3.10. `scripts/visualize_final_population.py --help` exits 1 with `ModuleNotFoundError: No module named 'population'`; with PYTHONPATH=. the README command ends with `error: unrecognized arguments: --format svg`; the script writes .mmd files (line 175-176). Results table: my own re-run of tuning and the held-out comparison for seed 0 gives Nesterov 0.696898 and SGD 0.697471 at 30 steps, so the label at README line 237 is wrong and the number right; the other three baseline cells of run 0 reproduce (0.651146 and 0.325609 for AdaBelief, 0.720154 for SGD). evolve_update_rules.py:456-467 writes no commit or package version into summary.json, and line 232 says 'this commit' without a hash. Items reported as consistent, re-checked: --num-generations default 1000 (main.py:816), selection objective choices and default (evolve_update_rules.py:90 and :413), seven torch.optim references, and scripts/diagnose_offspring_validity.py with 1 mutation per seed: 26/26, 0/26, 0/26 in 9 s. External URLs were not fetched by me either.
+--- correction:
+All evidence items reproduce; the proposed change is incomplete in two places. (1) Step 2 does not make the README command work. After the import fix and without `--format svg`, the command still fails on a snapshot written by main.py of this commit (from my own 1-generation `--test` run): population_visualizer.py:39 calls torch.load without weights_only=False, and torch 2.15 refuses with `Unsupported global: GLOBAL metrics.MSELoss`. With weights_only=False in a scratch copy the command writes 12 .mmd files and summary.json. No test loads a snapshot, so add one with the fix. (2) Step 4: artifacts/ is git-ignored and absent from the checkout, so a table generator has nothing to read until the six runs are repeated or their summary.json files are stored in the repository.
+

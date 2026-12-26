@@ -1,0 +1,23 @@
+(a) mask after prune_latent_dims: [1.0, 1.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+    resize_bottleneck raised NameError: name 'old' is not defined
+
+(b) before training: vocabulary rows 3, embedding held by optimizer: True
+    after 150 epochs (450 steps, batch size 1): vocabulary rows 10, same Parameter object as before: False, held by optimizer: False
+    step   0: |grad of embedding (never zeroed)| =      0.00   |all other grads| =   30.45   clip factor applied to every gradient = 0.1642 (would be 0.1642 without the stale term)
+    step  50: |grad of embedding (never zeroed)| =      0.11   |all other grads| =   28.30   clip factor applied to every gradient = 0.1767 (would be 0.1767 without the stale term)
+    step 150: |grad of embedding (never zeroed)| =      1.64   |all other grads| =   37.02   clip factor applied to every gradient = 0.1349 (would be 0.1351 without the stale term)
+    step 300: |grad of embedding (never zeroed)| =      0.45   |all other grads| =   10.47   clip factor applied to every gradient = 0.4771 (would be 0.4775 without the stale term)
+    step 449: |grad of embedding (never zeroed)| =      0.21   |all other grads| =    3.40   clip factor applied to every gradient = 1.0000 (would be 1.0000 without the stale term)
+
+(c) batch of 3 graphs with [13, 44, 17] nodes -> 1 decoded graph with 17 nodes (it is compared with target graph 0, 13 nodes)
+    reconstruction terms without the decoder's teacher-forced losses: loss_adj=0.4266 requires_grad=False | loss_feat=0.0000 requires_grad=False
+    mean stop BCE 0.7309 + mean edge BCE 0.7011 = 1.4320 ; their contribution to loss_adj = 0.4773 (divided by batch.num_graphs=3)
+    mean type CE 4.1860 ; its contribution to loss_feat = 4.1860 (not divided)
+Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+
+(d) untrained decoder, 6 random latents: nodes with >= 2 decoded attribute values: 0; of these, nodes whose attribute values are all identical: 0

@@ -1,0 +1,346 @@
+/home/user/.venvs/ltl/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/home/user/.venvs/ltl/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/home/user/.venvs/ltl/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+2026-12-25 04:28:13 [INFO] genome: setting compatibility_disjoint_coefficient to 1.0
+2026-12-25 04:28:13 [INFO] genome: setting compatibility_weight_coefficient to 0.5
+2026-12-25 04:28:13 [INFO] genome: setting attribute_add_prob to 0.03
+2026-12-25 04:28:13 [INFO] genome: setting attribute_delete_prob to 0.03
+2026-12-25 04:28:13 [INFO] genome: setting conn_add_prob to 0.5
+2026-12-25 04:28:13 [INFO] genome: setting conn_delete_prob to 0.05
+2026-12-25 04:28:13 [INFO] genome: setting node_add_prob to 0.2
+2026-12-25 04:28:13 [INFO] genome: setting node_delete_prob to 0.02
+2026-12-25 04:28:13 [INFO] genome: setting single_structural_mutation to False
+2026-12-25 04:28:13 [INFO] genome: setting structural_mutation_surer to default
+2026-12-25 04:28:13 [INFO] genome: setting num_inputs to 3
+2026-12-25 04:28:13 [INFO] genome: setting num_outputs to 1
+2026-12-25 04:28:13 [INFO] genome: setting node_type_default to random
+2026-12-25 04:28:13 [INFO] genome: setting node_type_options to ['aten::add', 'aten::sub', 'aten::mul', 'aten::div', 'aten::pow', 'aten::matmul', 'aten::transpose', 'aten::max', 'aten::min', 'aten::sum', 'aten::len', 'aten::grad', 'prim::Constant', 'prim::ListConstruct', 'prim::DictConstruct', 'prim::Loop', 'prim::GetAttr', 'prim::SetAttr', 'prim::min', 'tensor']
+2026-12-25 04:28:13 [INFO] genome: setting node_type_mutate_rate to 0.01
+2026-12-25 04:28:13 [INFO] genome: setting attribute_add_prob_default to 1.0
+2026-12-25 04:28:13 [INFO] genome: setting attribute_add_prob_init_mean to 0.0
+2026-12-25 04:28:13 [INFO] genome: setting attribute_add_prob_init_stdev to 1.0
+2026-12-25 04:28:13 [INFO] genome: setting attribute_add_prob_init_type to gaussian
+2026-12-25 04:28:13 [INFO] genome: setting attribute_add_prob_replace_rate to 0.03
+2026-12-25 04:28:13 [INFO] genome: setting attribute_add_prob_mutate_rate to 0.03
+2026-12-25 04:28:13 [INFO] genome: setting attribute_add_prob_mutate_power to 0.5
+2026-12-25 04:28:13 [INFO] genome: setting attribute_add_prob_max_value to 1000.0
+2026-12-25 04:28:13 [INFO] genome: setting attribute_add_prob_min_value to -1000.0
+2026-12-25 04:28:13 [INFO] genome: setting attribute_delete_prob_default to 1.0
+2026-12-25 04:28:13 [INFO] genome: setting attribute_delete_prob_init_mean to 0.0
+2026-12-25 04:28:13 [INFO] genome: setting attribute_delete_prob_init_stdev to 1.0
+2026-12-25 04:28:13 [INFO] genome: setting attribute_delete_prob_init_type to gaussian
+2026-12-25 04:28:13 [INFO] genome: setting attribute_delete_prob_replace_rate to 0.03
+2026-12-25 04:28:13 [INFO] genome: setting attribute_delete_prob_mutate_rate to 0.03
+2026-12-25 04:28:13 [INFO] genome: setting attribute_delete_prob_mutate_power to 0.5
+2026-12-25 04:28:13 [INFO] genome: setting attribute_delete_prob_max_value to 1000.0
+2026-12-25 04:28:13 [INFO] genome: setting attribute_delete_prob_min_value to -1000.0
+2026-12-25 04:28:13 [INFO] genome: setting enabled_default to True
+2026-12-25 04:28:13 [INFO] genome: setting enabled_mutate_rate to 0.01
+2026-12-25 04:28:13 [INFO] genome: setting enabled_rate_to_true_add to 0.0
+2026-12-25 04:28:13 [INFO] genome: setting enabled_rate_to_false_add to 0.0
+2026-12-25 04:28:13 [INFO] __main__: Loading NEAT config (neat-config) completed in 0.001s (pop_size=50, overrides=7, test_mode=1, trainer_batch_cap=256)
+2026-12-25 04:28:13 [INFO] tasks:   Calculating Task Features
+2026-12-25 04:28:13 [INFO] tasks:     Training Data Inputs
+2026-12-25 04:28:13 [INFO] tasks:     Training Data Outputs
+2026-12-25 04:28:13 [INFO] tasks:     Validation Data Inputs
+2026-12-25 04:28:13 [INFO] tasks:     Validation Data Outputs
+2026-12-25 04:28:13 [INFO] population: Validator task configured: samples=64 inputs=2 outputs=2
+2026-12-25 04:28:13 [INFO] __main__: Constructing GuidedPopulation completed in 0.338s (initial_pop=50)
+/home/user/.venvs/ltl/lib/python3.12/site-packages/torch/jit/_serialization.py:176: FutureWarning: `torch.jit.load` is deprecated. Please switch to `torch.export`.
+  warnings.warn(
+/home/user/.venvs/ltl/lib/python3.12/site-packages/torch/jit/_serialization.py:89: FutureWarning: `torch.jit.save` is deprecated. Please switch to `torch.export`.
+  warnings.warn(
+2026-12-25 04:28:14 [INFO] __main__: Loading TorchScript seed optimizers completed in 1.059s (assigned=26 unique_seeds=26)
+2026-12-25 04:28:14 [INFO] __main__: Initial speciation pass completed in 0.087s (species=7)
+
+ ****** Running generation 0 ****** 
+
+Seeded decoder replay with 26 initial population graphs
+Seeded latent structure buffer with 26 population graphs
+2026-12-25 04:28:15 [INFO] population: Evaluating genomes on RegressionTask for 25 steps
+2026-12-25 04:28:15 [INFO] population:   Evaluating 1 (computation_graphs/optimizers/scaled_signsgd_backprop.pt)
+2026-12-25 04:28:15 [INFO] population:     Area Under Task Metrics: 19.308792412281036 | Validation Metrics: {MSE: 0.6357417106628418} | Time Cost: 0.10882015300012426 | Memory Cost: 0.0
+2026-12-25 04:28:15 [INFO] population:   Evaluating 2 (computation_graphs/optimizers/adagrad_backprop.pt)
+2026-12-25 04:28:15 [INFO] population:     Area Under Task Metrics: 17.004608154296875 | Validation Metrics: {MSE: 0.53987717628479} | Time Cost: 0.04196763599998121 | Memory Cost: 0.0
+2026-12-25 04:28:15 [INFO] population:   Evaluating 3 (computation_graphs/optimizers/qhadam_backprop.pt)
+2026-12-25 04:28:15 [INFO] population:     Area Under Task Metrics: 16.52483379840851 | Validation Metrics: {MSE: 0.5376489758491516} | Time Cost: 0.05730071899984068 | Memory Cost: 0.0
+2026-12-25 04:28:15 [INFO] population:   Evaluating 4 (computation_graphs/optimizers/adahessian_backprop.pt)
+2026-12-25 04:28:16 [INFO] population:     Area Under Task Metrics: 18.705784261226654 | Validation Metrics: {MSE: 0.5892420411109924} | Time Cost: 0.1162244350000492 | Memory Cost: 0.0
+2026-12-25 04:28:16 [INFO] population:   Evaluating 5 (computation_graphs/optimizers/rmsprop_backprop.pt)
+2026-12-25 04:28:16 [INFO] population:     Area Under Task Metrics: 16.233241975307465 | Validation Metrics: {MSE: 0.5394676327705383} | Time Cost: 0.04658298599997579 | Memory Cost: 0.0
+2026-12-25 04:28:16 [INFO] population:   Evaluating 6 (computation_graphs/optimizers/ada_belief_backprop.pt)
+2026-12-25 04:28:16 [INFO] population:     Area Under Task Metrics: 17.413340985774994 | Validation Metrics: {MSE: 0.538131833076477} | Time Cost: 0.055349432000184606 | Memory Cost: 0.0
+2026-12-25 04:28:16 [INFO] population:   Evaluating 7 (computation_graphs/optimizers/momentum_sgd_backprop.pt)
+2026-12-25 04:28:16 [INFO] population:     Area Under Task Metrics: 16.595067620277405 | Validation Metrics: {MSE: 0.5312641263008118} | Time Cost: 0.056942937000030724 | Memory Cost: 0.0
+2026-12-25 04:28:16 [INFO] population:   Evaluating 8 (computation_graphs/optimizers/lion_backprop.pt)
+2026-12-25 04:28:16 [INFO] population:     Area Under Task Metrics: 19.23400241136551 | Validation Metrics: {MSE: 0.6292299032211304} | Time Cost: 0.04307916600009776 | Memory Cost: 0.0
+2026-12-25 04:28:16 [INFO] population:   Evaluating 9 (computation_graphs/optimizers/adam_backprop.pt)
+2026-12-25 04:28:16 [INFO] population:     Area Under Task Metrics: 16.267799705266953 | Validation Metrics: {MSE: 0.6021106243133545} | Time Cost: 0.0531585249998443 | Memory Cost: 0.0
+2026-12-25 04:28:16 [INFO] population:   Evaluating 10 (computation_graphs/optimizers/ftrl_proximal_backprop.pt)
+2026-12-25 04:28:16 [INFO] population:     Area Under Task Metrics: 19.090654850006104 | Validation Metrics: {MSE: 0.6417340040206909} | Time Cost: 0.07340869299991937 | Memory Cost: 0.0
+2026-12-25 04:28:16 [INFO] population:   Evaluating 11 (computation_graphs/optimizers/adamw_backprop.pt)
+2026-12-25 04:28:16 [INFO] population:     Area Under Task Metrics: 17.805716633796692 | Validation Metrics: {MSE: 0.5540787577629089} | Time Cost: 0.05516893100002562 | Memory Cost: 0.0
+2026-12-25 04:28:16 [INFO] population:   Evaluating 12 (computation_graphs/optimizers/lookahead_adam_backprop.pt)
+2026-12-25 04:28:16 [INFO] population:     Area Under Task Metrics: 18.339689195156097 | Validation Metrics: {MSE: 0.5859035849571228} | Time Cost: 0.06622666699990987 | Memory Cost: 0.0
+2026-12-25 04:28:16 [INFO] population:   Evaluating 13 (computation_graphs/optimizers/adafactor_backprop.pt)
+/home/user/learning-to-learn/population.py:3758: UserWarning: Optimizer state mismatch detected; resetting state buffers and retrying
+  warn("Optimizer state mismatch detected; resetting state buffers and retrying")
+2026-12-25 04:28:16 [INFO] population:     Area Under Task Metrics: 19.1154625415802 | Validation Metrics: {MSE: 0.6258324980735779} | Time Cost: 0.18407879699998375 | Memory Cost: 0.0
+2026-12-25 04:28:16 [INFO] population:   Evaluating 14 (computation_graphs/optimizers/rprop_backprop.pt)
+2026-12-25 04:28:16 [INFO] population:     Area Under Task Metrics: 14.494568645954132 | Validation Metrics: {MSE: 0.5706661343574524} | Time Cost: 0.059140399999932924 | Memory Cost: 0.0
+2026-12-25 04:28:16 [INFO] population:   Evaluating 15 (computation_graphs/optimizers/lamb_backprop.pt)
+2026-12-25 04:28:16 [INFO] population:     Area Under Task Metrics: 17.30508518218994 | Validation Metrics: {MSE: 0.5380366444587708} | Time Cost: 0.06537242200010951 | Memory Cost: 0.0
+2026-12-25 04:28:16 [INFO] population:   Evaluating 16 (computation_graphs/optimizers/adan_backprop.pt)
+2026-12-25 04:28:16 [INFO] population:     Area Under Task Metrics: 18.185270249843597 | Validation Metrics: {MSE: 0.5694547891616821} | Time Cost: 0.06452519999993456 | Memory Cost: 0.0
+2026-12-25 04:28:16 [INFO] population:   Evaluating 17 (computation_graphs/optimizers/rmsprop_norm_backprop.pt)
+2026-12-25 04:28:16 [INFO] population:     Area Under Task Metrics: 4679.294710636139 | Validation Metrics: {MSE: 3888.68115234375} | Time Cost: 0.06092388199999732 | Memory Cost: 0.0
+2026-12-25 04:28:16 [INFO] population:   Evaluating 18 (computation_graphs/optimizers/gradient_descent_backprop.pt)
+2026-12-25 04:28:17 [INFO] population:     Area Under Task Metrics: 16.93535006046295 | Validation Metrics: {MSE: 0.5449953079223633} | Time Cost: 0.04840541399994436 | Memory Cost: 0.0
+2026-12-25 04:28:17 [INFO] population:   Evaluating 19 (computation_graphs/optimizers/nesterov_sgd_backprop.pt)
+2026-12-25 04:28:17 [INFO] population:     Area Under Task Metrics: 16.35753881931305 | Validation Metrics: {MSE: 0.5336286425590515} | Time Cost: 0.06323406100000284 | Memory Cost: 0.0
+2026-12-25 04:28:17 [INFO] population:   Evaluating 20 (computation_graphs/optimizers/yogi_backprop.pt)
+2026-12-25 04:28:17 [INFO] population:     Area Under Task Metrics: 16.414855241775513 | Validation Metrics: {MSE: 0.5482175946235657} | Time Cost: 0.056172353999954794 | Memory Cost: 0.0
+2026-12-25 04:28:17 [INFO] population:   Evaluating 21 (computation_graphs/optimizers/radam_backprop.pt)
+2026-12-25 04:28:17 [INFO] population:     Area Under Task Metrics: 19.348481953144073 | Validation Metrics: {MSE: 0.6345309615135193} | Time Cost: 0.056624662999865905 | Memory Cost: 0.0
+2026-12-25 04:28:17 [INFO] population:   Evaluating 22 (computation_graphs/optimizers/sgdw_backprop.pt)
+2026-12-25 04:28:17 [INFO] population:     Area Under Task Metrics: 17.55571162700653 | Validation Metrics: {MSE: 0.5522908568382263} | Time Cost: 0.05329163300007167 | Memory Cost: 0.0
+2026-12-25 04:28:17 [INFO] population:   Evaluating 23 (computation_graphs/optimizers/adagrad_norm_backprop.pt)
+2026-12-25 04:28:17 [INFO] population:     Area Under Task Metrics: 16.462288677692413 | Validation Metrics: {MSE: 0.5433147549629211} | Time Cost: 0.07048929000006865 | Memory Cost: 0.0
+2026-12-25 04:28:17 [INFO] population:   Evaluating 24 (computation_graphs/optimizers/lookahead_rmsprop_backprop.pt)
+2026-12-25 04:28:17 [INFO] population:     Area Under Task Metrics: 16.59564197063446 | Validation Metrics: {MSE: 0.5410199761390686} | Time Cost: 0.06240731000002597 | Memory Cost: 0.0
+2026-12-25 04:28:17 [INFO] population:   Evaluating 25 (computation_graphs/optimizers/irprop_plus_backprop.pt)
+2026-12-25 04:28:17 [INFO] population:     Area Under Task Metrics: 13.966354578733444 | Validation Metrics: {MSE: 0.5606861114501953} | Time Cost: 0.06300840900007643 | Memory Cost: 0.0
+2026-12-25 04:28:17 [INFO] population:   Evaluating 26 (computation_graphs/optimizers/adanorm_backprop.pt)
+2026-12-25 04:28:17 [INFO] population:     Area Under Task Metrics: 18.895619750022888 | Validation Metrics: {MSE: 0.6087757349014282} | Time Cost: 0.07956166400003895 | Memory Cost: 0.0
+2026-12-25 04:28:17 [INFO] population:   Calculating Pareto Fronts
+2026-12-25 04:28:17 [INFO] population:     2: 3.6119155224117367
+2026-12-25 04:28:17 [INFO] population:     3: 3.613535964402761
+2026-12-25 04:28:17 [INFO] population:     5: 3.594964121786242
+2026-12-25 04:28:17 [INFO] population:     6: 3.6018801891414025
+2026-12-25 04:28:17 [INFO] population:     7: 3.580368965842871
+2026-12-25 04:28:17 [INFO] population:     8: 3.6143467082040015
+2026-12-25 04:28:17 [INFO] population:     9: 3.6087319053763416
+2026-12-25 04:28:17 [INFO] population:     11: 3.6709771957408295
+2026-12-25 04:28:17 [INFO] population:     12: 3.765668784080114
+2026-12-25 04:28:17 [INFO] population:     14: 3.5758072567825625
+2026-12-25 04:28:17 [INFO] population:     15: 3.613879421456227
+2026-12-25 04:28:17 [INFO] population:     18: 3.602858027783125
+2026-12-25 04:28:17 [INFO] population:     19: 3.582014301414922
+2026-12-25 04:28:17 [INFO] population:     20: 3.6141071811000547
+2026-12-25 04:28:17 [INFO] population:     21: 3.6880624205078294
+2026-12-25 04:28:17 [INFO] population:     23: 3.6565076898098843
+2026-12-25 04:28:17 [INFO] population:     24: 3.645670415603999
+2026-12-25 04:28:17 [INFO] population:     25: 3.5934917646447833
+2026-12-25 04:28:17 [INFO] population:     22: 2.5854653610196694
+2026-12-25 04:28:17 [INFO] population:     17: 2.1904166678124897
+2026-12-25 04:28:17 [INFO] population:     1: 2.574928430953184
+2026-12-25 04:28:17 [INFO] population:     4: 2.5268397838116883
+2026-12-25 04:28:17 [INFO] population:     16: 2.598066718764363
+2026-12-25 04:28:17 [INFO] population:     26: 2.6053137568321616
+2026-12-25 04:28:17 [INFO] population:     10: 1.5570832338322014
+2026-12-25 04:28:17 [INFO] population:     13: 1.4397259324277836
+2026-12-25 04:28:17 [INFO] population: Generation 0 genome evaluation completed in 1.865s (genomes=26 steps=25)
+2026-12-25 04:28:17 [INFO] population: Generation 0 dataset assembly completed in 0.192s (valid_graphs=26 invalid_graphs=0)
+Running initial SCAE warmup (10 epochs (test mode))
+/home/user/learning-to-learn/search_space_compression.py:3297: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+  node_type_loss_total += float(decoder_aux.get("node_type_loss", 0.0))
+2026-12-25 04:28:24 [INFO] search_space_compression: Epoch 1/10, Loss terms per batch: [adjacency_recon=0.4295, attribute_recon=1e+06, graph_kl=0.04807, fitness=51.26, wl_structural=0.02558, kl_beta=0.05, active=encoder+decoder+fitness, attr_type_mismatch_skips=16, node_type_ce=3.002 (tokens=558)] (total=1000051.7500)
+2026-12-25 04:28:32 [INFO] search_space_compression: Epoch 2/10, Loss terms per batch: [adjacency_recon=17.9, attribute_recon=133.3, graph_kl=9.738e+07, fitness=202.2, wl_structural=0.04591, kl_beta=0.05, active=encoder+decoder+fitness, attr_type_mismatch_skips=21, node_type_ce=133.3 (tokens=558)] (total=97380600.0000)
+2026-12-25 04:28:39 [INFO] search_space_compression: Epoch 3/10, Loss terms per batch: [adjacency_recon=17.37, attribute_recon=122.6, graph_kl=9.731e+07, fitness=194.6, wl_structural=0.05504, kl_beta=0.05, active=encoder+decoder+fitness, attr_type_mismatch_skips=19, node_type_ce=122.6 (tokens=558)] (total=97308144.0000)
+2026-12-25 04:28:48 [INFO] search_space_compression: Epoch 4/10, Loss terms per batch: [adjacency_recon=11.64, attribute_recon=1e+06, graph_kl=9.722e+07, fitness=190.1, wl_structural=0.04686, kl_beta=0.05, active=encoder+decoder+fitness, attr_type_mismatch_skips=16, node_type_ce=91.3 (tokens=558)] (total=98224504.0000)
+2026-12-25 04:28:57 [INFO] search_space_compression: Epoch 5/10, Loss terms per batch: [adjacency_recon=5.024, attribute_recon=3.728e+05, graph_kl=9.714e+07, fitness=190.1, wl_structural=0.07447, kl_beta=0.05, active=encoder+decoder+fitness, attr_type_mismatch_skips=21, node_type_ce=82.69 (tokens=558)] (total=97508896.0000)
+2026-12-25 04:29:04 [INFO] search_space_compression: Epoch 6/10, Loss terms per batch: [adjacency_recon=5.175, attribute_recon=1e+06, graph_kl=9.704e+07, fitness=188.9, wl_structural=0.05203, kl_beta=0.05, active=encoder+decoder+fitness, attr_type_mismatch_skips=17, node_type_ce=74.16 (tokens=558)] (total=98044960.0000)
+2026-12-25 04:29:13 [INFO] search_space_compression: Epoch 7/10, Loss terms per batch: [adjacency_recon=5.949, attribute_recon=77.44, graph_kl=9.695e+07, fitness=186.2, wl_structural=0.08358, kl_beta=0.05, active=encoder+decoder+fitness, attr_type_mismatch_skips=19, node_type_ce=77.44 (tokens=558)] (total=96952184.0000)
+2026-12-25 04:29:22 [INFO] search_space_compression: Epoch 8/10, Loss terms per batch: [adjacency_recon=3.22, attribute_recon=66.35, graph_kl=9.686e+07, fitness=185.6, wl_structural=0.07621, kl_beta=0.05, active=encoder+decoder+fitness, attr_type_mismatch_skips=19, node_type_ce=66.35 (tokens=558)] (total=96858208.0000)
+2026-12-25 04:29:31 [INFO] search_space_compression: Epoch 9/10, Loss terms per batch: [adjacency_recon=3.774, attribute_recon=1e+06, graph_kl=9.676e+07, fitness=183.2, wl_structural=0.04244, kl_beta=0.05, active=encoder+decoder+fitness, attr_type_mismatch_skips=18, node_type_ce=59.54 (tokens=558)] (total=97763344.0000)
+2026-12-25 04:29:44 [INFO] search_space_compression: Epoch 10/10, Loss terms per batch: [adjacency_recon=5.815, attribute_recon=72.2, graph_kl=9.667e+07, fitness=181.3, wl_structural=0.05119, kl_beta=0.05, active=encoder+decoder+fitness, attr_type_mismatch_skips=27, node_type_ce=72.2 (tokens=558)] (total=96668072.0000)
+2026-12-25 04:29:44 [INFO] population: Generation 0 surrogate training completed in 87.071s (dataset=26 epochs=10 batch=26)
+Teacher-forcing refresh: epochs=5 weight=2.000 empty_ratio=0.000 replay_graphs=26
+2026-12-25 04:29:44 [INFO] search_space_compression: Teacher-forcing pass: epochs=5 batch_size=52 weight=2.0
+2026-12-25 04:29:54 [INFO] search_space_compression: Teacher force epoch 1/5: adj_loss=2.0302 attr_loss=1000000.0000
+2026-12-25 04:30:02 [INFO] search_space_compression: Teacher force epoch 2/5: adj_loss=1.3682 attr_loss=109.4979
+2026-12-25 04:30:12 [INFO] search_space_compression: Teacher force epoch 3/5: adj_loss=1.1831 attr_loss=1000000.0000
+2026-12-25 04:30:23 [INFO] search_space_compression: Teacher force epoch 4/5: adj_loss=0.8626 attr_loss=99.8625
+2026-12-25 04:30:32 [INFO] search_space_compression: Teacher force epoch 5/5: adj_loss=0.3685 attr_loss=1000000.0000
+2026-12-25 04:30:32 [INFO] population: Generation 0 teacher-forcing refresh completed in 47.511s (epochs=5 batch=52 replay=26)
+Trainer dataset sizes (generation 0): valid=26 invalid=0 total=26
+Species 1 mean fitness metrics (4/4 members contributing): Area Under Task Metrics: 18.1073, MSE: 0.5830, Memory Cost: 0.0000, Novelty Score: 0.1188, Time Cost: 0.0755
+Species 7 mean fitness metrics (1/1 members contributing): Area Under Task Metrics: 19.3485, MSE: 0.6345, Memory Cost: 0.0000, Novelty Score: 0.1297, Time Cost: 0.0566
+Species 3 mean fitness metrics (5/5 members contributing): Area Under Task Metrics: 17.3729, MSE: 0.5535, Memory Cost: 0.0000, Novelty Score: 0.0828, Time Cost: 0.0680
+Species 4 mean fitness metrics (6/6 members contributing): Area Under Task Metrics: 793.7246, MSE: 648.5990, Memory Cost: 0.0000, Novelty Score: 0.0779, Time Cost: 0.0627
+Species 6 mean fitness metrics (1/1 members contributing): Area Under Task Metrics: 17.3051, MSE: 0.5380, Memory Cost: 0.0000, Novelty Score: 0.0861, Time Cost: 0.0654
+Species 2 mean fitness metrics (8/8 members contributing): Area Under Task Metrics: 17.0050, MSE: 0.5607, Memory Cost: 0.0000, Novelty Score: 0.0589, Time Cost: 0.0546
+Species 5 mean fitness metrics (1/1 members contributing): Area Under Task Metrics: 19.1155, MSE: 0.6258, Memory Cost: 0.0000, Novelty Score: 0.0812, Time Cost: 0.1841
+Average adjusted fitness: 0.715
+Latent structure penalty mean 3204.554443 (last=3204.554443, samples=50)
+Latent decoder relax penalty mean 3.372698 (last=3.372698, samples=50)
+/home/user/.venvs/ltl/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/home/user/learning-to-learn/population.py:2748: UserWarning: Guided offspring optimizer failed to modify model parameters; assigning penalty fitness.
+  warn("Guided offspring optimizer failed to modify model parameters; assigning penalty fitness.")
+/home/user/learning-to-learn/population.py:2866: UserWarning: Guided offspring optimizers with no parameter updates: 2
+  warn(f"Guided offspring optimizers with no parameter updates: {inactive_optimizer_count}")
+Guided offspring summary: 0/2 survived (duplicates=0, empty=0, rebuild_failures=0, inactive=2)
+/home/user/learning-to-learn/reproduction.py:199: UserWarning: NEAT offspring optimizer failed parameter-update check; inserting fallback child.
+  warn("NEAT offspring optimizer failed parameter-update check; inserting fallback child.")
+Fallback optimizer for species 1 failed validation; proceeding to keep minimum graph child.
+Inserted fallback minimum graph for species 1 after an unsuccessful offspring attempt.
+Fallback optimizer for species 1 failed validation; proceeding to keep minimum graph child.
+Inserted fallback minimum graph for species 1 after an unsuccessful offspring attempt.
+Latent structure penalty mean 1812.369263 (last=1812.369263, samples=50)
+Latent decoder relax penalty mean 2.873997 (last=2.873997, samples=50)
+Guided offspring summary: 0/2 survived (duplicates=0, empty=0, rebuild_failures=0, inactive=2)
+Fallback optimizer for species 7 failed validation; proceeding to keep minimum graph child.
+Inserted fallback minimum graph for species 7 after an unsuccessful offspring attempt.
+Fallback optimizer for species 7 failed validation; proceeding to keep minimum graph child.
+Inserted fallback minimum graph for species 7 after an unsuccessful offspring attempt.
+Fallback optimizer for species 7 failed validation; proceeding to keep minimum graph child.
+Inserted fallback minimum graph for species 7 after an unsuccessful offspring attempt.
+Latent structure penalty mean 1898.282593 (last=1898.282593, samples=50)
+Latent decoder relax penalty mean 3.348053 (last=3.348053, samples=50)
+Guided offspring summary: 0/2 survived (duplicates=0, empty=0, rebuild_failures=0, inactive=2)
+Fallback optimizer for species 3 failed validation; proceeding to keep minimum graph child.
+Inserted fallback minimum graph for species 3 after an unsuccessful offspring attempt.
+Fallback optimizer for species 3 failed validation; proceeding to keep minimum graph child.
+Inserted fallback minimum graph for species 3 after an unsuccessful offspring attempt.
+Latent structure penalty mean 2089.988525 (last=2089.988525, samples=50)
+Latent decoder relax penalty mean 3.348054 (last=3.348054, samples=50)
+Guided offspring summary: 0/2 survived (duplicates=0, empty=0, rebuild_failures=0, inactive=2)
+Fallback optimizer for species 4 failed validation; proceeding to keep minimum graph child.
+Inserted fallback minimum graph for species 4 after an unsuccessful offspring attempt.
+Fallback optimizer for species 4 failed validation; proceeding to keep minimum graph child.
+Inserted fallback minimum graph for species 4 after an unsuccessful offspring attempt.
+Latent structure penalty mean 1766.401001 (last=1766.401001, samples=50)
+Latent decoder relax penalty mean 2.399993 (last=2.399993, samples=50)
+Guided offspring summary: 0/2 survived (duplicates=0, empty=0, rebuild_failures=0, inactive=2)
+Fallback optimizer for species 6 failed validation; proceeding to keep minimum graph child.
+Inserted fallback minimum graph for species 6 after an unsuccessful offspring attempt.
+Fallback optimizer for species 6 failed validation; proceeding to keep minimum graph child.
+Inserted fallback minimum graph for species 6 after an unsuccessful offspring attempt.
+Fallback optimizer for species 6 failed validation; proceeding to keep minimum graph child.
+Inserted fallback minimum graph for species 6 after an unsuccessful offspring attempt.
+Latent structure penalty mean 2262.644531 (last=2262.644531, samples=50)
+Latent decoder relax penalty mean 2.216368 (last=2.216368, samples=50)
+Guided offspring summary: 0/2 survived (duplicates=0, empty=0, rebuild_failures=0, inactive=2)
+Fallback optimizer for species 2 failed validation; proceeding to keep minimum graph child.
+Inserted fallback minimum graph for species 2 after an unsuccessful offspring attempt.
+Fallback optimizer for species 2 failed validation; proceeding to keep minimum graph child.
+Inserted fallback minimum graph for species 2 after an unsuccessful offspring attempt.
+Latent structure penalty mean 1899.918579 (last=1899.918579, samples=50)
+Latent decoder relax penalty mean 1.693037 (last=1.693037, samples=50)
+Aborted guided offspring decoding early after hitting decoder max-edges cap (species=unknown, children_skipped=1)
+Guided offspring summary: 0/2 survived (duplicates=0, empty=0, rebuild_failures=0, inactive=0)
+Fallback optimizer for species 5 failed validation; proceeding to keep minimum graph child.
+Inserted fallback minimum graph for species 5 after an unsuccessful offspring attempt.
+Fallback optimizer for species 5 failed validation; proceeding to keep minimum graph child.
+Inserted fallback minimum graph for species 5 after an unsuccessful offspring attempt.
+Fallback optimizer for species 5 failed validation; proceeding to keep minimum graph child.
+Inserted fallback minimum graph for species 5 after an unsuccessful offspring attempt.
+2026-12-25 04:31:32 [INFO] reproduction: Reproduction gen 0 completed in 60.205s (offspring=30 surviving_species=7 guided_fraction=0.50 guided=13)
+2026-12-25 04:31:32 [INFO] population: Generation 0 reproduction completed in 60.205s (offspring=30)
+Mean genetic distance 2.862, standard deviation 1.081
+2026-12-25 04:31:32 [INFO] population: Generation 0 speciation completed in 0.142s (species=8)
+Increased compatibility threshold to 2.625 to control species proliferation
+Guided offspring invalid counts: total=13 :: decoder_max_edges=1, inactive_optimizer=12
+Population of 30 members in 8 species:
+   ID   age  size   fitness   adj fit  stag
+  ====  ===  ====  =========  =======  ====
+     1    0     3      3.766    0.734     0
+     2    0     5      3.612    0.763     0
+     3    0     3      3.671    0.845     0
+     4    0     1      3.657    0.759     0
+     5    0     1      1.440    0.000     0
+     6    0     1      3.614    0.935     0
+     7    0     8      3.688    0.967     0
+     8    0     8         --       --     0
+Total extinctions: 0
+Generation time: 198.034 sec
+
+ ****** Running generation 1 ****** 
+
+2026-12-25 04:31:32 [INFO] population: Evaluating genomes on RegressionTask for 25 steps
+2026-12-25 04:31:32 [INFO] population:   Evaluating 12 (None)
+2026-12-25 04:31:32 [INFO] population:     Area Under Task Metrics: 19.87968683242798 | Validation Metrics: {MSE: 0.6921758651733398} | Time Cost: 0.0316413850000572 | Memory Cost: 0.0
+2026-12-25 04:31:32 [INFO] population:   Evaluating 24 (None)
+2026-12-25 04:31:32 [INFO] population:     Area Under Task Metrics: 19.87968683242798 | Validation Metrics: {MSE: 0.6921758651733398} | Time Cost: 0.032483950000141704 | Memory Cost: 0.0
+2026-12-25 04:31:32 [INFO] population:   Evaluating 16 (None)
+2026-12-25 04:31:32 [INFO] population:     Area Under Task Metrics: 19.87968683242798 | Validation Metrics: {MSE: 0.6921758651733398} | Time Cost: 0.03212193599983948 | Memory Cost: 0.0
+2026-12-25 04:31:32 [INFO] population:   Evaluating 2 (computation_graphs/optimizers/adagrad_backprop.pt)
+2026-12-25 04:31:32 [INFO] population:     Area Under Task Metrics: 15.970154583454132 | Validation Metrics: {MSE: 0.6105670928955078} | Time Cost: 0.06469218899997031 | Memory Cost: 0.0
+2026-12-25 04:31:32 [INFO] population:   Evaluating 3 (computation_graphs/optimizers/qhadam_backprop.pt)
+2026-12-25 04:31:33 [INFO] population:     Area Under Task Metrics: 16.545163810253143 | Validation Metrics: {MSE: 0.575684130191803} | Time Cost: 0.07710296799996286 | Memory Cost: 0.0
+2026-12-25 04:31:33 [INFO] population:   Evaluating 21 (None)
+2026-12-25 04:31:33 [INFO] population:     Area Under Task Metrics: 19.87968683242798 | Validation Metrics: {MSE: 0.6921758651733398} | Time Cost: 0.03067322299989428 | Memory Cost: 0.0
+2026-12-25 04:31:33 [INFO] population:   Evaluating 4 (computation_graphs/optimizers/adahessian_backprop.pt)
+2026-12-25 04:31:33 [INFO] population:     Area Under Task Metrics: 19.021963953971863 | Validation Metrics: {MSE: 0.611545741558075} | Time Cost: 0.13534158199990998 | Memory Cost: 0.0
+2026-12-25 04:31:33 [INFO] population:   Evaluating 5 (computation_graphs/optimizers/rmsprop_backprop.pt)
+2026-12-25 04:31:33 [INFO] population:     Area Under Task Metrics: 16.167451083660126 | Validation Metrics: {MSE: 0.5720197558403015} | Time Cost: 0.05659255099999427 | Memory Cost: 0.0
+2026-12-25 04:31:33 [INFO] population:   Evaluating 6 (computation_graphs/optimizers/ada_belief_backprop.pt)
+2026-12-25 04:31:33 [INFO] population:     Area Under Task Metrics: 17.505527555942535 | Validation Metrics: {MSE: 0.5422327518463135} | Time Cost: 0.07013547200017456 | Memory Cost: 0.0
+2026-12-25 04:31:33 [INFO] population:   Evaluating 7 (None)
+2026-12-25 04:31:33 [INFO] population:     Area Under Task Metrics: 19.87968683242798 | Validation Metrics: {MSE: 0.6921758651733398} | Time Cost: 0.029972391000001153 | Memory Cost: 0.0
+2026-12-25 04:31:33 [INFO] population:   Evaluating 8 (computation_graphs/optimizers/lion_backprop.pt)
+2026-12-25 04:31:33 [INFO] population:     Area Under Task Metrics: 19.610921561717987 | Validation Metrics: {MSE: 0.668743371963501} | Time Cost: 0.05478949600001215 | Memory Cost: 0.0
+2026-12-25 04:31:33 [INFO] population:   Evaluating 11 (None)
+2026-12-25 04:31:33 [INFO] population:     Area Under Task Metrics: 19.87968683242798 | Validation Metrics: {MSE: 0.6921758651733398} | Time Cost: 0.02417193600012979 | Memory Cost: 0.0
+2026-12-25 04:31:33 [INFO] population:   Evaluating 20 (None)
+2026-12-25 04:31:33 [INFO] population:     Area Under Task Metrics: 19.87968683242798 | Validation Metrics: {MSE: 0.6921758651733398} | Time Cost: 0.02282357200010665 | Memory Cost: 0.0
+2026-12-25 04:31:33 [INFO] population:   Evaluating 9 (computation_graphs/optimizers/adam_backprop.pt)
+2026-12-25 04:31:33 [INFO] population:     Area Under Task Metrics: 14.93483653664589 | Validation Metrics: {MSE: 0.6466789841651917} | Time Cost: 0.060089517000051273 | Memory Cost: 0.0
+2026-12-25 04:31:33 [INFO] population:   Evaluating 25 (None)
+2026-12-25 04:31:33 [INFO] population:     Area Under Task Metrics: 19.87968683242798 | Validation Metrics: {MSE: 0.6921758651733398} | Time Cost: 0.03546415599998909 | Memory Cost: 0.0
+2026-12-25 04:31:33 [INFO] population:   Evaluating 13 (computation_graphs/optimizers/adafactor_backprop.pt)
+2026-12-25 04:31:33 [INFO] population:     Area Under Task Metrics: 18.88165771961212 | Validation Metrics: {MSE: 0.6436564922332764} | Time Cost: 0.12393882500009568 | Memory Cost: 0.0
+2026-12-25 04:31:33 [INFO] population:   Evaluating 15 (computation_graphs/optimizers/lamb_backprop.pt)
+2026-12-25 04:31:33 [INFO] population:     Area Under Task Metrics: 17.373388350009918 | Validation Metrics: {MSE: 0.5447925329208374} | Time Cost: 0.051089744000137216 | Memory Cost: 0.0
+2026-12-25 04:31:33 [INFO] population:   Evaluating 18 (computation_graphs/optimizers/gradient_descent_backprop.pt)
+2026-12-25 04:31:33 [INFO] population:     Area Under Task Metrics: 17.036469519138336 | Validation Metrics: {MSE: 0.5491564869880676} | Time Cost: 0.03233506799983843 | Memory Cost: 0.0
+2026-12-25 04:31:33 [INFO] population:   Evaluating 19 (computation_graphs/optimizers/nesterov_sgd_backprop.pt)
+2026-12-25 04:31:33 [INFO] population:     Area Under Task Metrics: 16.29996383190155 | Validation Metrics: {MSE: 0.5741423964500427} | Time Cost: 0.03935319100014567 | Memory Cost: 0.0
+2026-12-25 04:31:33 [INFO] population:   Evaluating 27 (None)
+2026-12-25 04:31:33 [INFO] population:     Area Under Task Metrics: 19.87968683242798 | Validation Metrics: {MSE: 0.6921758651733398} | Time Cost: 0.017470117999891954 | Memory Cost: 0.0
+2026-12-25 04:31:33 [INFO] population:   Evaluating 28 (None)
+2026-12-25 04:31:33 [INFO] population:     Area Under Task Metrics: 19.87968683242798 | Validation Metrics: {MSE: 0.6921758651733398} | Time Cost: 0.02145708900002319 | Memory Cost: 0.0
+2026-12-25 04:31:33 [INFO] population:   Evaluating 29 (None)
+2026-12-25 04:31:33 [INFO] population:     Area Under Task Metrics: 19.87968683242798 | Validation Metrics: {MSE: 0.6921758651733398} | Time Cost: 0.017311137000206145 | Memory Cost: 0.0
+2026-12-25 04:31:33 [INFO] population:   Calculating Pareto Fronts
+2026-12-25 04:31:33 [INFO] population:     12: 6.375717709104821
+2026-12-25 04:31:33 [INFO] population:     2: 6.386692228782647
+2026-12-25 04:31:33 [INFO] population:     3: 6.395697761145976
+2026-12-25 04:31:33 [INFO] population:     5: 6.44488193029181
+2026-12-25 04:31:33 [INFO] population:     6: 6.411179834397655
+2026-12-25 04:31:33 [INFO] population:     9: 6.392452431361436
+2026-12-25 04:31:33 [INFO] population:     15: 6.450103988614333
+2026-12-25 04:31:33 [INFO] population:     18: 6.480304233026346
+2026-12-25 04:31:33 [INFO] population:     19: 6.46487378859637
+2026-12-25 04:31:33 [INFO] population:     28: 6.374560624739588
+2026-12-25 04:31:33 [INFO] population:     29: 6.380868124399942
+2026-12-25 04:31:33 [INFO] population:     4: 5.150938091645564
+2026-12-25 04:31:33 [INFO] population:     8: 5.179779139453999
+2026-12-25 04:31:33 [INFO] population:     13: 5.131092241274842
+2026-12-25 04:31:33 [INFO] population:     16: 5.355827891566295
+2026-12-25 04:31:33 [INFO] population:     20: 5.366592974277653
+2026-12-25 04:31:33 [INFO] population:     27: 5.357211619576099
+2026-12-25 04:31:33 [INFO] population:     11: 4.361616037821359
+2026-12-25 04:31:33 [INFO] population:     7: 3.3356565729580625
+2026-12-25 04:31:33 [INFO] population:     21: 2.334099233355076
+2026-12-25 04:31:33 [INFO] population:     25: 2.3263508976299696
+2026-12-25 04:31:33 [INFO] population:     24: 1.3310309961722846
+Invalid or skipped guided offspring penalized: 8/30
+Invalid guided offspring reasons (spawned gen 1): decoder_max_edges=1, inactive_optimizer=12
+2026-12-25 04:31:33 [INFO] population: Generation 1 genome evaluation completed in 1.100s (genomes=30 steps=25)
+2026-12-25 04:31:35 [INFO] population: Generation 1 dataset assembly completed in 1.809s (valid_graphs=22 invalid_graphs=8)
+2026-12-25 04:32:22 [INFO] search_space_compression: Epoch 1/5, Loss terms per batch: [adjacency_recon=7.567, attribute_recon=11.42, graph_kl=4.385e+07, fitness=114.2, wl_structural=0.2864, kl_beta=0.05, active=encoder+decoder+fitness, attr_type_mismatch_skips=207, node_type_ce=9.072 (tokens=4466)] (total=43851048.0000)
+2026-12-25 04:32:59 [INFO] search_space_compression: Epoch 2/5, Loss terms per batch: [adjacency_recon=0.2519, attribute_recon=9.986, graph_kl=4.574e+07, fitness=114.5, wl_structural=0.2679, kl_beta=0.05, active=encoder+decoder+fitness, attr_type_mismatch_skips=214, node_type_ce=9.614 (tokens=4466)] (total=45743624.0000)
+2026-12-25 04:33:05 [INFO] population: [invalid-offspring] total=21 :: decoder_max_edges=2, inactive_optimizer=19
+2026-12-25 04:33:05 [INFO] population: Generation 1 surrogate training completed in 89.913s
+2026-12-25 04:33:05 [INFO] __main__: Evolution loop (3 generations) completed in 291.081s
+2026-12-25 04:33:07 [INFO] population: [invalid-offspring] total=21 :: decoder_max_edges=2, inactive_optimizer=19
+
+real	5m3.664s
+user	2m36.091s
+sys	0m0.861s

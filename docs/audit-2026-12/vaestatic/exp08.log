@@ -1,0 +1,3 @@
+unmodified             train: 1 graphs back for 3 latents, node counts [17] | name tokens supervised 0 + skipped nodes 17 (available 224) | value tokens 0 (available 150) | eval decode of 3 latents -> 1 graphs
+Insufficient node count | total=9 required_inputs=9 required_outputs=0 min_pin_nodes=9
+per-graph emulation    train: 3 graphs back for 3 latents, node counts [13, 44, 17] | name tokens supervised 0 + skipped nodes 74 (available 224) | value tokens 0 (available 150) | eval decode of 3 latents -> 3 graphs

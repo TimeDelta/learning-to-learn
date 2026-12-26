@@ -1,0 +1,12 @@
+[  15s] mixture tuned (meta seed 1000, held seed 2000000)
+[  40s] seed variants: 29 in the auditor-style set, 90 valid seed x factor variants
+seed variants only         n=29 | C 0.34 [top -0.45] | D area 0.33 [-0.39] pick rank 20 regret 0.284 (adam x100) | D final 0.96 [0.95] rank  5 regret 0.037 | D val-area 0.81 rank  1 | D best-val 0.94 [0.92] rank  2 regret 0.004
+all valid seed x factor    n=90 | C 0.88 [top 0.56] | D area 0.88 [0.54] pick rank 28 regret 0.284 (adam x100) | D final 0.99 [0.96] rank  5 regret 0.037 | D val-area 0.92 rank  1 | D best-val 0.97 [0.93] rank  2 regret 0.004
+with children, seed 100    n=41 | C 0.38 [top -0.51] | D area 0.41 [-0.50] pick rank 28 regret 0.284 (adam x100) | D final 0.97 [0.96] rank  2 regret 0.004 | D val-area 0.85 rank  2 | D best-val 0.93 [0.85] rank  2 regret 0.004
+with children, seed 101    n=37 | C 0.27 [top -0.56] | D area 0.28 [-0.49] pick rank 24 regret 0.284 (adam x100) | D final 0.97 [0.97] rank  6 regret 0.037 | D val-area 0.83 rank  1 | D best-val 0.94 [0.94] rank  2 regret 0.004
+with children, seed 102    n=38 | C 0.46 [top -0.44] | D area 0.50 [-0.34] pick rank 25 regret 0.284 (adam x100) | D final 0.97 [0.92] rank  6 regret 0.037 | D val-area 0.85 rank  1 | D best-val 0.94 [0.88] rank  2 regret 0.004
+with children, seed 103    n=41 | C 0.48 [top -0.21] | D area 0.47 [-0.20] pick rank 25 regret 0.284 (adam x100) | D final 0.97 [0.95] rank  3 regret 0.005 | D val-area 0.88 rank  3 | D best-val 0.94 [0.89] rank  3 regret 0.005
+with children, seed 104    n=41 | C 0.25 [top -0.43] | D area 0.25 [-0.39] pick rank 26 regret 0.284 (adam x100) | D final 0.97 [0.95] rank  3 regret 0.005 | D val-area 0.85 rank  3 | D best-val 0.92 [0.92] rank  3 regret 0.005
+with children, seed 105    n=41 | C 0.45 [top -0.39] | D area 0.48 [-0.33] pick rank 28 regret 0.284 (adam x100) | D final 0.96 [0.93] rank  3 regret 0.006 | D val-area 0.85 rank  3 | D best-val 0.94 [0.90] rank  3 regret 0.006
+over 6 child draws: C 0.25..0.48 (mean 0.38) ; C top half -0.56..-0.21 (mean -0.42) ; D area 0.25..0.50 (mean 0.40) ; D final 0.96..0.97 (mean 0.97) ; D best-val 0.92..0.94 (mean 0.93) ; rank of the best-training-area rule 24..28 ; its regret 0.284..0.284
+[  80s] done

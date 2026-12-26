@@ -1,0 +1,20 @@
+compatibility_threshold 3.0, 8 generations, random seed 0
+after evolve()'s own speciate call, before generation 0: species 1, sizes [60]
+generation 0: valid 46/60, structurally new 17, best training_area log ratio -0.2791 (complexity 33)
+generation 0: species 1 sizes [60] | seeds with at least one unmixed descendant: 10 | seeds present in any ancestry: 10 | by carried hidden keys: 10 groups {'sgd/none': 6, 'sign_sgd': 6, 'momentum': 6, 'nesterov': 6, 'adagrad': 6, 'rmsprop': 6, 'adam': 6, 'adamw': 6, 'adabelief': 6, 'lion': 6}
+generation 1: valid 37/60, structurally new 16, best training_area log ratio -0.2791 (complexity 33)
+generation 1: species 1 sizes [60] | seeds with at least one unmixed descendant: 6 | seeds present in any ancestry: 8 | by carried hidden keys: 8 groups {'nesterov': 16, 'adamw': 16, 'adam': 9, 'adabelief': 6, 'lion': 4, 'sgd/none': 4, 'rmsprop': 3, 'momentum': 2}
+generation 2: valid 32/60, structurally new 21, best training_area log ratio -0.2791 (complexity 33)
+generation 2: species 1 sizes [60] | seeds with at least one unmixed descendant: 2 | seeds present in any ancestry: 7 | by carried hidden keys: 6 groups {'adabelief': 16, 'nesterov': 15, 'adam': 12, 'lion': 10, 'momentum': 4, 'sgd/none': 3}
+generation 3: valid 40/60, structurally new 32, best training_area log ratio -0.2797 (complexity 33)
+generation 3: species 1 sizes [60] | seeds with at least one unmixed descendant: 1 | seeds present in any ancestry: 7 | by carried hidden keys: 6 groups {'adabelief': 19, 'nesterov': 14, 'momentum': 13, 'adam': 7, 'sgd/none': 4, 'lion': 3}
+generation 4: valid 43/60, structurally new 34, best training_area log ratio -0.2805 (complexity 33)
+generation 4: species 1 sizes [60] | seeds with at least one unmixed descendant: 0 | seeds present in any ancestry: 7 | by carried hidden keys: 5 groups {'nesterov': 28, 'adam': 14, 'momentum': 9, 'adabelief': 7, 'sgd/none': 2}
+generation 5: valid 44/60, structurally new 36, best training_area log ratio -0.2820 (complexity 33)
+generation 5: species 1 sizes [60] | seeds with at least one unmixed descendant: 0 | seeds present in any ancestry: 7 | by carried hidden keys: 4 groups {'nesterov': 29, 'adam': 13, 'adabelief': 12, 'momentum': 6}
+generation 6: valid 45/60, structurally new 39, best training_area log ratio -0.2820 (complexity 33)
+generation 6: species 1 sizes [60] | seeds with at least one unmixed descendant: 0 | seeds present in any ancestry: 7 | by carried hidden keys: 3 groups {'nesterov': 38, 'adabelief': 14, 'momentum': 8}
+generation 7: valid 41/60, structurally new 38, best training_area log ratio -0.2928 (complexity 35)
+generation 7: species 1 sizes [60] | seeds with at least one unmixed descendant: 0 | seeds present in any ancestry: 7 | by carried hidden keys: 3 groups {'nesterov': 37, 'adabelief': 20, 'momentum': 3}
+done in 189s
+exit 0

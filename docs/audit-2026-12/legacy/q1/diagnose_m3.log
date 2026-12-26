@@ -1,0 +1,40 @@
+/home/user/.venvs/ltl/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/home/user/.venvs/ltl/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/home/user/.venvs/ltl/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+scaled_signsgd_backprop.pt           genes=  25n/  27c seed_active=True  identity_active=False                              mutated_active=0/3 compile_errors=0
+adagrad_backprop.pt                  genes=  18n/  16c seed_active=True  identity_active=False                              mutated_active=0/3 compile_errors=0
+qhadam_backprop.pt                   genes=  21n/  21c seed_active=True  identity_active=False                              mutated_active=0/3 compile_errors=0
+adahessian_backprop.pt               genes=  21n/  15c seed_active=True  identity_active=False                              mutated_active=0/3 compile_errors=0
+rmsprop_backprop.pt                  genes=  18n/  16c seed_active=True  identity_active=False                              mutated_active=0/3 compile_errors=0
+ada_belief_backprop.pt               genes=  21n/  21c seed_active=True  identity_active=False                              mutated_active=0/3 compile_errors=0
+momentum_sgd_backprop.pt             genes=  18n/  16c seed_active=True  identity_active=False                              mutated_active=0/3 compile_errors=0
+lion_backprop.pt                     genes=  19n/  16c seed_active=True  identity_active=False                              mutated_active=0/3 compile_errors=0
+adam_backprop.pt                     genes=  21n/  21c seed_active=True  identity_active=False                              mutated_active=0/3 compile_errors=0
+ftrl_proximal_backprop.pt            genes=  18n/  16c seed_active=True  identity_active=False                              mutated_active=0/3 compile_errors=0
+adamw_backprop.pt                    genes=  27n/  29c seed_active=True  identity_active=False                              mutated_active=0/3 compile_errors=0
+lookahead_adam_backprop.pt           genes=  32n/  35c seed_active=True  identity_active=False                              mutated_active=0/3 compile_errors=0
+adafactor_backprop.pt                genes=  24n/  21c seed_active=True  identity_active=False                              mutated_active=0/3 compile_errors=0
+rprop_backprop.pt                    genes=  19n/  16c seed_active=True  identity_active=False                              mutated_active=0/3 compile_errors=0
+lamb_backprop.pt                     genes=  25n/  21c seed_active=True  identity_active=False                              mutated_active=0/3 compile_errors=0
+adan_backprop.pt                     genes=  22n/  21c seed_active=True  identity_active=False                              mutated_active=0/3 compile_errors=0
+rmsprop_norm_backprop.pt             genes=  19n/  16c seed_active=True  identity_active=False                              mutated_active=0/3 compile_errors=0
+gradient_descent_backprop.pt         genes=  18n/  16c seed_active=True  identity_active=False                              mutated_active=0/3 compile_errors=0
+nesterov_sgd_backprop.pt             genes=  18n/  16c seed_active=True  identity_active=False                              mutated_active=0/3 compile_errors=0
+yogi_backprop.pt                     genes=  21n/  21c seed_active=True  identity_active=False                              mutated_active=0/3 compile_errors=0
+radam_backprop.pt                    genes=  29n/  28c seed_active=True  identity_active=False                              mutated_active=0/3 compile_errors=0
+sgdw_backprop.pt                     genes=  18n/  16c seed_active=True  identity_active=False                              mutated_active=0/3 compile_errors=0
+adagrad_norm_backprop.pt             genes=  19n/  16c seed_active=True  identity_active=False                              mutated_active=0/3 compile_errors=0
+lookahead_rmsprop_backprop.pt        genes=  26n/  27c seed_active=True  identity_active=False                              mutated_active=0/3 compile_errors=0
+irprop_plus_backprop.pt              genes=  22n/  20c seed_active=True  identity_active=False                              mutated_active=0/3 compile_errors=0
+adanorm_backprop.pt                  genes=  19n/  16c seed_active=True  identity_active=False                              mutated_active=0/3 compile_errors=0
+
+seeds active as loaded:            26/26
+active after unmutated round trip: 0/26
+active after one mutate() call:    0/78
+
+real	0m6.029s
+user	0m5.597s
+sys	0m0.313s

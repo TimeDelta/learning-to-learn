@@ -1,0 +1,55 @@
+benchmark=pipeline records=1800
+columns: n children; fraction with any gene changed; fraction with structure_signature changed; then the fraction in each class
+(identical = same losses and parameters as the parent; better/worse = learns and training-loss area below/above the parent's;
+ no-learn = finite but final loss not below the initial (quadratic) or score_rule.valid False (pipeline); both = better area AND lower final loss than parent)
+
+forced single operator: all seeds
+                                                     n  genes struct  identical     better      worse   no-learn non-finite   both
+  add_node                                         200   1.00   1.00       1.00       0.00       0.00       0.00       0.00   0.00
+  delete_node                                      200   0.90   0.90       0.10       0.00       0.25       0.42       0.23   0.00
+  add_connection                                   200   0.65   0.65       0.65       0.03       0.20       0.09       0.04   0.01
+  delete_connection                                200   1.00   1.00       0.00       0.07       0.31       0.38       0.24   0.06
+  weight                                           200   1.00   0.00       0.06       0.43       0.41       0.06       0.04   0.24
+  enabled_flip                                     200   1.00   1.00       0.00       0.07       0.29       0.40       0.24   0.06
+  bias                                             200   1.00   0.00       0.31       0.09       0.46       0.12       0.04   0.01
+  activation                                       200   1.00   1.00       0.36       0.01       0.27       0.19       0.17   0.01
+  aggregation                                      200   1.00   1.00       0.78       0.01       0.10       0.04       0.07   0.00
+
+forced single operator, by detail
+                                                     n  genes struct  identical     better      worse   no-learn non-finite   both
+  add_connection: hidden node -> product node        5   1.00   1.00       0.00       0.00       0.20       0.80       0.00   0.00
+  add_connection: hidden node -> sum node           36   1.00   1.00       0.36       0.08       0.44       0.08       0.03   0.06
+  add_connection: no connection added               70   0.00   0.00       1.00       0.00       0.00       0.00       0.00   0.00
+  add_connection: output node -> product node        3   1.00   1.00       0.00       0.00       0.00       1.00       0.00   0.00
+  add_connection: output node -> sum node            8   1.00   1.00       0.50       0.12       0.38       0.00       0.00   0.00
+  add_connection: scalar input (loss, previous_loss, step) -> product node     2   1.00   1.00       0.00       0.00       0.50       0.50       0.00   0.00
+  add_connection: scalar input (loss, previous_loss, step) -> sum node    27   1.00   1.00       0.37       0.00       0.22       0.15       0.26   0.00
+  add_connection: tensor input (gradient, parameter, state) -> product node     4   1.00   1.00       0.00       0.00       0.50       0.50       0.00   0.00
+  add_connection: tensor input (gradient, parameter, state) -> sum node    45   1.00   1.00       0.71       0.02       0.22       0.02       0.02   0.02
+  add_node: split an enabled edge                  200   1.00   1.00       1.00       0.00       0.00       0.00       0.00   0.00
+  weight: learning-rate edge                        54   1.00   0.00       0.00       0.43       0.50       0.00       0.07   0.09
+  weight: other edge                               146   1.00   0.00       0.08       0.44       0.37       0.08       0.03   0.30
+
+forced single operator, simple seeds (sgd, sign_sgd, momentum, nesterov, lion)
+                                                     n  genes struct  identical     better      worse   no-learn non-finite   both
+  activation                                       100   1.00   1.00       0.59       0.03       0.09       0.10       0.19   0.02
+  add_connection                                   100   0.54   0.54       0.81       0.02       0.06       0.05       0.06   0.01
+  add_node                                         100   1.00   1.00       1.00       0.00       0.00       0.00       0.00   0.00
+  aggregation                                      100   1.00   1.00       0.85       0.02       0.07       0.05       0.01   0.00
+  bias                                             100   1.00   0.00       0.49       0.05       0.27       0.12       0.07   0.00
+  delete_connection                                100   1.00   1.00       0.00       0.12       0.32       0.56       0.00   0.12
+  delete_node                                      100   0.80   0.80       0.20       0.00       0.18       0.62       0.00   0.00
+  enabled_flip                                     100   1.00   1.00       0.00       0.12       0.29       0.59       0.00   0.12
+  weight                                           100   1.00   0.00       0.12       0.40       0.36       0.04       0.08   0.20
+
+forced single operator, adaptive seeds (adagrad, rmsprop, adam, adamw, adabelief)
+                                                     n  genes struct  identical     better      worse   no-learn non-finite   both
+  activation                                       100   1.00   1.00       0.14       0.00       0.44       0.28       0.14   0.00
+  add_connection                                   100   0.76   0.76       0.48       0.03       0.33       0.13       0.03   0.02
+  add_node                                         100   1.00   1.00       1.00       0.00       0.00       0.00       0.00   0.00
+  aggregation                                      100   1.00   1.00       0.70       0.01       0.13       0.02       0.14   0.00
+  bias                                             100   1.00   0.00       0.13       0.12       0.64       0.11       0.00   0.02
+  delete_connection                                100   1.00   1.00       0.00       0.02       0.30       0.20       0.48   0.00
+  delete_node                                      100   1.00   1.00       0.00       0.00       0.32       0.23       0.45   0.00
+  enabled_flip                                     100   1.00   1.00       0.00       0.01       0.29       0.21       0.49   0.00
+  weight                                           100   1.00   0.00       0.00       0.47       0.45       0.08       0.00   0.29

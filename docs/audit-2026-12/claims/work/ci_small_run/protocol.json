@@ -1,0 +1,201 @@
+{
+ "arguments": {
+  "population_size": 60,
+  "generations": 2,
+  "rules_per_search": 120,
+  "steps": 5,
+  "long_horizon_steps": 8,
+  "training_families": [
+   "teacher_student_streaming",
+   "least_squares"
+  ],
+  "held_out_families": [
+   "mixture_classification_streaming",
+   "noisy_regression_full_batch"
+  ],
+  "meta_training_problems": 2,
+  "selection_problems": 2,
+  "held_out_problems": 3,
+  "retuning_problems": 2,
+  "random_seed": 0,
+  "task_seed": 0,
+  "search_seed": 0,
+  "selection_objective": "final_validation",
+  "search_modes": [
+   "structure_and_constants",
+   "constants_only"
+  ],
+  "selection_candidates": 10,
+  "workers": 1,
+  "overwrite_output_dir": false,
+  "output_directory_name": "ci_small_run",
+  "config_file_name": "neat-config-update-rules"
+ },
+ "task_seed": 0,
+ "search_seed": 0,
+ "largest_generation_count": 20,
+ "problem_sets": {
+  "meta_training": {
+   "seed": 1000,
+   "families": [
+    "teacher_student_streaming",
+    "least_squares"
+   ],
+   "problems_per_family": 2,
+   "seed_by_family": {
+    "teacher_student_streaming": 20001038,
+    "least_squares": 30001057
+   },
+   "problem_digests": [
+    "3c16af1a0d3cbd4bd4c74934d585d571057b0168771e78726adb75955d15b5ec",
+    "b7c591aa7338260ad66f9da08c702b9afcf4a2aba68c652764364affdefcc034",
+    "0a94c0f06c6993b236e4b2e834a16ef6d5eb1623ba44525c0f90bdb3b2cdf0ad",
+    "477fa44a144760a6392cd4c7dde86d970220ff2636f4c57394014a0ed760601e"
+   ]
+  },
+  "selection": {
+   "seed": 500000,
+   "families": [
+    "teacher_student_streaming",
+    "least_squares"
+   ],
+   "problems_per_family": 2,
+   "seed_by_family": {
+    "teacher_student_streaming": 20500038,
+    "least_squares": 30500057
+   },
+   "problem_digests": [
+    "10e4f8ac9b0cd1a58654f77ff2fcbb65195aa5227a4b9c849e2cd2214614a3e3",
+    "4a33d15dc1d4d12b87201644d4c11173f6368aa47331803115ddcbe928a9a403",
+    "fddf5c5817cf6d9aa1783850515721969d3e8acc517543df9d743fd568e3164d",
+    "c7b3f15ef2e956f8bbbda967c1f5140f971387fe8d0c8a2ba3760fe4206a7d45"
+   ]
+  },
+  "held_out": {
+   "seed": 2000000,
+   "families": [
+    "teacher_student_streaming",
+    "least_squares",
+    "mixture_classification_streaming",
+    "noisy_regression_full_batch"
+   ],
+   "problems_per_family": 3,
+   "seed_by_family": {
+    "teacher_student_streaming": 22000038,
+    "least_squares": 32000057,
+    "mixture_classification_streaming": 42000076,
+    "noisy_regression_full_batch": 2000000
+   },
+   "problem_digests": [
+    "9976a3bb30e37120a5c7da208066b190f06f77710ee1986bc46b03355482a1d8",
+    "01ccda22af3a22b74e940c333e168ad9a1677c6114d492e1de23d29f24b36b73",
+    "5652ac864f3ee43b7a73f6f272c4a0657fc1f0500501036bc9117804ac4b9ae4",
+    "b412b0266c76421f97b071baeb99033813ef0f017b7c18dbaa30f735cee89c19",
+    "6ce9d724c58f43884655564fdcadd2a02fd119f2f37972f2d02fd3fa60974f9b",
+    "97bb9fe5c392dba1023b5895eb2aef7e6a4b9de8d9a88bc1c9b9425556bba9e2",
+    "106700eaa8b128fed022530e95de2c576e98c289b91c81dafce6edd009599023",
+    "86db6c8524a71f6f44c7bf3ae1ddefec6bec88b0c90b8d68943ca55f1292510e",
+    "b143a250d3190d1e2282e669c2a884fe71ed3c23be87ffc17c14014f4d26d585",
+    "660e53d88c0e16bb0aec8fd3727adcfe9edeb95e39ee5d12ec3938a3746a8cd2",
+    "333d1684e83819505614a4e0a1572c81f4249f1702924f7d6c53ee34066b21ec",
+    "0c0d3920b6b190b798ed241d6d987bd96a621c6e8efe0e343dfa092201780be0"
+   ]
+  },
+  "retuning": {
+   "seed": 3000000,
+   "families": [
+    "mixture_classification_streaming",
+    "noisy_regression_full_batch"
+   ],
+   "problems_per_family": 2,
+   "seed_by_family": {
+    "mixture_classification_streaming": 43000076,
+    "noisy_regression_full_batch": 3000000
+   },
+   "problem_digests": [
+    "826a04a5960c387e8f265bcdd92e6c277da48c716771991c4a6f32000b7a2e15",
+    "1481978439507ca0186f8b67d0e22c9201e84ff74a390eaf88c88f97835d5301",
+    "1909ced049eacb2b3434844e74d9250daca5cb8dfb48a2d4be8a249daee5eac7",
+    "b67c79e0d835b910e7c4b85a4ff090edcc8056ff1fa31fb6e2d9286f70e65f8b"
+   ]
+  }
+ },
+ "steps_without_sample_reuse": 200,
+ "largest_horizon_steps": 8,
+ "code": {
+  "git_commit": null,
+  "git_changed_tracked_files": [],
+  "git_untracked_files": [],
+  "source_file_sha256": {
+   "complexity.py": "24f095e490c9c31d8d9af715a84f86c75c6e663da9ee2c4e002e9171c5425f22",
+   "data.py": "af01e98f8772adb3f801a245b72cb24986d8836831cc3eecee441542453e3f97",
+   "evolve_update_rules.py": "52f81891f1d18e8f9f68eb25528b193177c79f4b65a2c9a1cdb6e5ab49f5b9ef",
+   "metrics.py": "84dc89cdef1e1eaf8e5dfa6390a9a70e6a0b5afca78a2a3fca40d718bcc00a54",
+   "models.py": "3b0cbbabd7f5506caf2ee6f9627f55a5a68e343ea3883efeb8e1f8a073ea991a",
+   "pareto.py": "6749d3da8572f569f9e1fc7a28f7afb2a68b3efc745884f37d49b1587600a782",
+   "tasks.py": "2efe61dea9a53fbfe1d77121de08ba25de04383e1b7235464f040b0aed4f6110",
+   "update_rule_evaluation.py": "8a0808f9febe28171cb5687b70f064c60d27c8837072cc3db8d9fd3b330d78fa",
+   "update_rule_graph.py": "3f890296f09d155f8a8ffeeca0dcde9063f36869cc890f36690f97babb65d667",
+   "update_rule_problems.py": "32e3c447d7310bcfecd839c690c170c5b85d6e3b8192187dd8776db7b26b0cc3",
+   "update_rule_statistics.py": "048cfe15b3865ee6f8135d09f549e30faa93716b75a1f52dda47f59d0bcfcb3b",
+   "utility.py": "a250dead75cbe3026e1f54f17e04a33afb425baa0d4547a9c89d5409c6a2e345"
+  },
+  "config_file_sha256": "5ceab04965cac59ca9851cf23ff0072ea8fa7b5f4ca8cdc1c1f6a69b99587825",
+  "config_text": "# NEAT configuration for evolve_update_rules.py (update_rule_graph.py).\n# The pins are fixed by update_rule_graph.INPUT_NAMES (8 inputs) and OUTPUT_NAMES (4 outputs).\n\n[NEAT]\npop_size              = 60\nfitness_criterion     = max\nfitness_threshold     = 1000000000.0\nno_fitness_termination = True\nreset_on_extinction   = False\n\n[UpdateRuleGenome]\nnum_inputs              = 8\nnum_outputs             = 4\nnum_hidden              = 0\nfeed_forward            = True\ninitial_connection      = unconnected\n\n# Mutation (update_rule_graph.UpdateRuleGenome.mutate): every connection mutates its weight with\n# probability weight_mutate_rate; then a child gets at most one other change. The seven settings\n#     conn_add_prob node_add_prob activation_mutate_rate aggregation_mutate_rate bias_mutate_rate\n#     conn_delete_prob node_delete_prob\n# are the probabilities, per child, of a change of each kind. The kinds exclude each other, so the sum of\n# the seven (0.3) is the probability that a child gets such a change. They are not neat-python's rates per\n# gene, and the other node settings below (response, replace rates) are read but not used.\n#\n# A node is added on an enabled connection only. It is identity(sum(...)) with bias 0 and response 1,\n# whatever the defaults below say, so the rule computes what it computed before the change.\nactivation_default      = identity\nactivation_options      = identity square sqrt reciprocal sign abs exp log tanh clamp\nactivation_mutate_rate  = 0.06\naggregation_default     = sum\naggregation_options     = sum product max min\naggregation_mutate_rate = 0.03\n\n# A bias change adds a normal step of standard deviation bias_mutate_power to the bias of one live node.\nbias_init_mean          = 0.0\nbias_init_stdev         = 0.0\nbias_max_value          = 10.0\nbias_min_value          = -10.0\nbias_mutate_power       = 0.01\nbias_mutate_rate        = 0.03\nbias_replace_rate       = 0.0\n\nresponse_init_mean      = 1.0\nresponse_init_stdev     = 0.0\nresponse_max_value      = 10.0\nresponse_min_value      = -10.0\nresponse_mutate_power   = 0.0\nresponse_mutate_rate    = 0.0\nresponse_replace_rate   = 0.0\n\n# Weight mutation is multiplicative (update_rule_graph.LogScaleConnectionGene); weight_mutate_power and\n# weight_replace_rate are read by neat-python but not used by that gene. A new connection gets a random sign\n# times 10 ** uniform(-4, -2) (UpdateRuleGenome.NEW_CONNECTION_LOG10_MAGNITUDE_RANGE), not a draw from\n# weight_init_mean and weight_init_stdev.\nweight_init_mean        = 0.0\nweight_init_stdev       = 0.1\nweight_max_value        = 30.0\nweight_min_value        = -30.0\nweight_mutate_power     = 0.0\nweight_mutate_rate      = 0.15\nweight_replace_rate     = 0.0\n\nconn_add_prob           = 0.09\nconn_delete_prob        = 0.021\nnode_add_prob           = 0.06\nnode_delete_prob        = 0.009\n\n# A connection is disabled only when a node is added on it; no mutation flips the flag at random.\nenabled_default         = True\nenabled_mutate_rate     = 0.0\n\ncompatibility_disjoint_coefficient = 1.0\ncompatibility_weight_coefficient   = 0.5\n\n[DefaultSpeciesSet]\n# The search is one population: every genome is closer than inf to every other, so no second species\n# forms. (With the weight and bias bounds above the distance of two genomes is at most 51.5, but the\n# learning-rate weights of a tuned seed can lie outside those bounds.)\ncompatibility_threshold = inf\n\n[DefaultStagnation]\nspecies_fitness_func = max\nmax_stagnation       = 20\nspecies_elitism      = 3\n\n[DefaultReproduction]\nelitism            = 2\nsurvival_threshold = 0.3\nmin_species_size   = 2\n"
+ },
+ "environment": {
+  "python": "3.12.3",
+  "torch": "2.15.0+cpu",
+  "numpy": "1.26.4",
+  "scipy": "1.17.1",
+  "neat_python": "0.93",
+  "platform": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39"
+ },
+ "validity": "A rule is valid on a set of problems when it diverges on none of them, ends on none of them with a final validation loss above the initial one and lowers the validation loss on average in every family (update_rule_evaluation.score_rule).",
+ "budget": "The random search and each evolution run rules_per_search rules on the meta-training problems. A rule run is a genome whose content key the search has not scored before, counted as by an evaluator of the search's own. The random search divides the budget equally over the seed rules; an evolution runs generations until the budget is used and scores the genomes of its last generation in order while the budget lasts.",
+ "selection": "Every method hands over up to selection_candidates rules: valid rules only unless it has none, best first by selection value on the meta-training problems, rules with equal per-problem scores once (the simplest kept), taken in rounds over structures. The candidate with the lowest selection value on the selection problems among those valid there is the method's rule; when none is valid, the first candidate is, and no_candidate_valid says so.",
+ "primary_analysis": {
+  "candidate": "evolved",
+  "candidate_search_mode": "structure_and_constants",
+  "candidate_is_run": true,
+  "reason_without_candidate": null,
+  "comparison": "held_out_5_steps",
+  "horizon_steps": 5,
+  "problems": "the held-out problems of the training families",
+  "families": [
+   "teacher_student_streaming",
+   "least_squares"
+  ],
+  "score_field": "final_validation_log_ratio",
+  "difference": "candidate minus comparator on each problem, in log loss ratio; lower is better",
+  "test": "exact Wilcoxon signed-rank test with Pratt's treatment of zero differences, mid-ranks for ties and the exact conditional null distribution (update_rule_statistics.exact_signed_rank_test), in each family on its own",
+  "null_hypothesis": "in each family on its own, the differences are independent and symmetric about zero, as when the two rules are exchangeable on each problem (for continuous differences, a centre of symmetry above zero only lowers the rejection rate); the null hypothesis of a claim is the union of these over the families. A rejection says that the differences tend to be negative in the sense of their pseudo-median (the median of the mean of two independent differences, which the Hodges-Lehmann estimate estimates), not that the candidate is lower on most problems: with skewed differences a claim can hold while the candidate is lower on fewer than half of the problems of a family",
+  "direction": "one-sided: the candidate is lower (one_sided_p_candidate_lower)",
+  "estimate": "Hodges-Lehmann estimate of the difference with the two-sided interval that inverts the two-sided signed-rank test, the one-sided upper bound that inverts the one-sided test (below zero exactly when that test rejects at the level, for differences without zeros and ties) and the share of problems on which the candidate is lower",
+  "combination_over_families": "intersection-union: a claim holds when the one-sided test rejects in every family; its p-value is the largest per-family p-value (Berger 1982)",
+  "level": 0.05,
+  "claims": [
+   {
+    "name": "lower_than_the_best_tuned_seed",
+    "comparator": "best_tuned_seed",
+    "comparator_resolution": "among the grid-tuned seed rules and the results of their random searches, the rule with the lowest selection value on the selection problems among those valid there, or among all when none is; resolved and written to selection.json before any held-out problem is scored",
+    "comparator_is_run": true
+   },
+   {
+    "name": "lower_than_constants_only",
+    "comparator": "constants_only",
+    "comparator_resolution": "the rule that selection chose for the constants_only evolution",
+    "comparator_is_run": true
+   }
+  ],
+  "multiplicity": "Holm's step-down adjustment over the two claims (Holm 1979); a claim that cannot be made counts with p-value 1, so the family always has two members. A claim holds when its adjusted p-value is at most the level and some candidate of the structure search was valid on the selection problems; in a run where none was (a failed selection) no claim holds."
+ },
+ "secondary_analyses": "Every comparison (both horizons, as selected and with update scales retuned on a held-out family) compares each evolved rule with every other rule in each family and score field. For one comparison, candidate, family and score field, the one-sided p-values (candidate lower) against all other rules are one family for Holm's adjustment (holm_adjusted_one_sided_p_candidate_lower). Claims over the training families and over every tuned seed rule are intersection-union claims with the largest one-sided p-value. At the long horizon the selected rules are checked before any held-out problem is scored, family by family: on the selection problems for the training families and on the retuning problems for the held-out families (the retuned rules on the retuning problems of their family). In a family where the candidate or the other rule failed that check, the test is reported separately (tests_reported_separately): it enters no claim and its own Holm family. A candidate that failed in a claim family makes no claim (claims_not_made). At the training horizon a rule whose selection or retuning failed is only marked. Every one of these is secondary.",
+ "combining_runs": {
+  "unit": "the task seed; runs that share a task seed are averaged first and a task seed with a run that has no number is without a rule; exact duplicates of a run are refused",
+  "per_run_number": "for each claim and training family, the Hodges-Lehmann estimate of the primary comparison; a run has no number when it has no primary analysis, when the claim is not available or when no candidate of the structure search was valid on the selection problems (a failed selection)",
+  "per_family_report": "the median over the task seeds that have a value, with the distribution-free interval from order statistics (its achieved confidence level printed; no interval below 6 task seeds), the counts lower, higher, equal and without a rule out of the number of task seeds and the one-sided exact sign test that the candidate is lower, in which a task seed without a rule counts as higher and an equal one is left out",
+  "claim_over_families": "the largest per-family p-value of the sign tests; the p-values of the two claims are adjusted for each other by Holm's method; a claim holds when its adjusted p-value is at most the level",
+  "differing_protocols": "runs whose primary analysis differs are refused; runs whose protocol arguments or code version differ are refused unless a flag allows it; the report lists the differences"
+ }
+}

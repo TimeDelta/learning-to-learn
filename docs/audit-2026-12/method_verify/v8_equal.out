@@ -1,0 +1,14 @@
+== equality, all 10 seeds, 8 meta problems, 30 steps ==
+   sgd       batched max|diff| 0.00e+00 ; within-problem flat max|diff| 0.00e+00
+   sign_sgd  batched max|diff| 0.00e+00 ; within-problem flat max|diff| 0.00e+00
+   momentum  batched max|diff| 0.00e+00 ; within-problem flat max|diff| 0.00e+00
+   nesterov  batched max|diff| 0.00e+00 ; within-problem flat max|diff| 0.00e+00
+   adagrad   batched max|diff| 0.00e+00 ; within-problem flat max|diff| 0.00e+00
+   rmsprop   batched max|diff| 0.00e+00 ; within-problem flat max|diff| 0.00e+00
+   adam      batched max|diff| 0.00e+00 ; within-problem flat max|diff| 0.00e+00
+   adamw     batched max|diff| 0.00e+00 ; within-problem flat max|diff| 0.00e+00
+   adabelief batched max|diff| 0.00e+00 ; within-problem flat max|diff| 0.00e+00
+   lion      batched max|diff| 0.00e+00 ; within-problem flat max|diff| 0.00e+00
+   momentum x30 on 40 held-out: capped ref 2 batched 2 max|diff| 0.00e+00
+   sgd x10 on meta (all diverge): capped ref 8 batched 8 max|diff| 0.00e+00
+   mutated genomes: 48 tested, bit-identical 48, largest |diff| 0.000e+00; (tested, identical) by kind: {'mutate() only': (24, 24), 'forced exp/log/tanh node': (16, 16), 'transcendental of scalar loss': (8, 8)}

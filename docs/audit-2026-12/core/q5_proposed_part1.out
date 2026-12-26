@@ -1,0 +1,24 @@
+unmodified module: return code 0: 50 passed, 1 skipped in 7.58s
+[ 0] detected      seed sign_sgd: sign removed (becomes sgd)   <- FAILED test_first_part.py::test_sign_sgd_matches_its_definition
+[ 1] detected      seed lion: sign removed   <- FAILED test_first_part.py::test_lion_matches_chen_et_al_2023
+[ 2] detected      seed lion: momentum ignored (becomes sign_sgd)   <- FAILED test_first_part.py::test_lion_matches_chen_et_al_2023
+[ 3] detected      seed lion: stored momentum uses beta1 instead of beta2   <- FAILED test_first_part.py::test_lion_matches_chen_et_al_2023
+[ 4] detected      seed adabelief: not centered (becomes adam)   <- FAILED test_first_part.py::test_adabelief_matches_the_centered_second_moment
+[ 5] detected      seed adabelief: (gradient + first moment) instead of (gradient - first moment)   <- FAILED test_first_part.py::test_adabelief_matches_the_centered_second_moment
+[ 6] detected      seed adamw: weight decay 0.005 instead of 0.01   <- FAILED test_first_part.py::test_scaled_seed_matches_torch_at_the_scaled_learning_rate_for_60_steps[1.0-adamw]
+[ 7] detected      seed adam: epsilon 1e-5 instead of 1e-8   <- FAILED test_first_part.py::test_adaptive_seed_matches_torch_when_gradients_are_tiny[adam]
+[ 8] detected      seed rmsprop: epsilon inside the square root's input instead of added to the root   <- FAILED test_first_part.py::test_adaptive_seed_matches_torch_when_gradients_are_tiny[rmsprop]
+[ 9] detected      EXPONENT_CLAMP 2 instead of 30 (Adam bias correction wrong from step 19)   <- FAILED test_first_part.py::test_scaled_seed_matches_torch_at_the_scaled_learning_rate_for_60_steps[1.0-adam]
+[10] detected      seed adam: second-moment bias correction uses beta1   <- FAILED test_first_part.py::test_scaled_seed_matches_torch_at_the_scaled_learning_rate_for_60_steps[1.0-adam]
+[11] detected      interpreter: node response ignored   <- FAILED test_first_part.py::test_bias_response_and_constant_nodes
+[12] detected      interpreter: constant node skips its activation   <- FAILED test_first_part.py::test_bias_response_and_constant_nodes
+[13] detected      interpreter: disabled connections are evaluated   <- FAILED test_first_part.py::test_disabled_connections_and_unreachable_nodes_are_ignored
+[14] detected      interpreter: a None gradient is not replaced by zeros   <- FAILED test_first_part.py::test_none_gradient_zero_dim_and_float64
+[15] detected      interpreter: reset() keeps the state and the step count   <- FAILED test_first_part.py::test_scalar_inputs_step_counter_and_state_slots
+[16] detected      interpreter: loss and previous_loss swapped   <- FAILED test_first_part.py::test_scalar_inputs_step_counter_and_state_slots
+[17] detected      interpreter: step input is always 1 for a second parameter-independent reason (step not advanced)   <- FAILED test_first_part.py::test_scaled_seed_matches_torch_at_the_scaled_learning_rate_for_60_steps[1.0-adam]
+[18] detected      interpreter: state slots 1 and 2 swapped when stored   <- FAILED test_first_part.py::test_scaled_seed_matches_torch_at_the_scaled_learning_rate_for_60_steps[1.0-adagrad]
+[19] detected      aggregation max computes min   <- FAILED test_first_part.py::test_aggregation_of_three_weighted_inputs[max-expected2]
+[20] detected      aggregation product computes sum for more than two inputs... (product of first two only)   <- FAILED test_first_part.py::test_aggregation_of_three_weighted_inputs[product-expected1]
+
+0 of 21 faults not detected by proposed_test_update_rule_graph_extra.py

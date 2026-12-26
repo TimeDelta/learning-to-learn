@@ -319,7 +319,7 @@ Geometric mean over the 40 held-out problems of the training area (mean training
   With 1e-8 in both places its held-out training area is 0.6605 and 0.3797, which would make Adam (0.6572 and 0.3425) the best tuned seed.
   10 seeds, 2 objectives and 2 horizons are compared without a multiplicity correction; in run 0, 36 of the 40 tests have p < 0.05 and all 36 stay below 0.05 after Holm's adjustment over the 40.
 
-The measurements in the list below were made on 25 December 2026 with the code of commit `57d8c65`; the scripts that made them are not in the repository.
+The measurements in the list below were made on 25 December 2026 with the code of commit `57d8c65`; [`docs/audit-2026-12/MANIFEST.md`](docs/audit-2026-12/MANIFEST.md) lists the scripts that made them and their outputs.
 What these results do not show:
 
 - That the gain needs a new structure.

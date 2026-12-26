@@ -1,0 +1,8 @@
+epoch   1 | stop_bce 0.716 type_ce 4.172 edge_bce 0.687 | attr-name tok   12 ce 1.459 | value tok    8 mse 1.050 | type-mismatch skips  41 | active dims 16 | adj 2.360 attr 5.401 kl*b 1.7631 fit 54.393 | 0s
+epoch 100 | stop_bce 0.101 type_ce 0.302 edge_bce 0.108 | attr-name tok   88 ce 0.001 | value tok   50 mse 0.177 | type-mismatch skips   7 | active dims 16 | adj 0.897 attr 1.173 kl*b 1.7287 fit 5.254 | 88s
+epoch 200 | stop_bce 0.011 type_ce 0.035 edge_bce 0.042 | attr-name tok  115 ce 0.000 | value tok   70 mse 0.011 | type-mismatch skips   0 | active dims 16 | adj 0.727 attr 0.661 kl*b 1.7042 fit 0.227 | 136s
+epoch 300 | stop_bce 0.002 type_ce 0.002 edge_bce 0.018 | attr-name tok  115 ce 0.000 | value tok   70 mse 0.000 | type-mismatch skips   0 | active dims 16 | adj 0.695 attr 0.617 kl*b 1.6923 fit 0.039 | 161s
+epoch 400 | stop_bce 0.001 type_ce 0.001 edge_bce 0.008 | attr-name tok  115 ce 0.000 | value tok   70 mse 0.000 | type-mismatch skips   0 | active dims 16 | adj 0.686 attr 0.616 kl*b 1.6855 fit -0.182 | 194s
+epoch 500 | stop_bce 0.016 type_ce 0.120 edge_bce 0.059 | attr-name tok  109 ce 0.000 | value tok   66 mse 0.037 | type-mismatch skips   2 | active dims 16 | adj 0.750 attr 0.785 kl*b 1.6810 fit -0.422 | 234s
+epoch 600 | stop_bce 0.001 type_ce 0.002 edge_bce 0.083 | attr-name tok  115 ce 0.000 | value tok   70 mse 0.000 | type-mismatch skips   0 | active dims 16 | adj 0.764 attr 0.617 kl*b 1.6779 fit -0.702 | 289s
+saved /tmp/claude-0/s/053510900313/scratchpad/audit/vaestatic/s3_G_oracle_bs1_gdnid_namecond.pt after 668 epochs; seconds 320.4

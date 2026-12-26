@@ -1,0 +1,11 @@
+p3: 200 teacher-forced decoder calls in 200 epochs (56 CPU s, 0.28 s per step); graphs returned per call [3]
+  attribute-name tokens that received a loss per step (of 115 in the batch): min 0, median 88, max 89; mean over all steps 81.7; last 50 steps: min 79, max 89, mean 86.5
+  share of the batch's attribute tokens supervised over the whole run: 0.710; type-mismatch skips per step: mean 13.7
+  loss terms [adj, attr, kl*w, fit*w] at epoch 1 [1.7476, 4.1972, 0.0102, 51.8208], 100 [0.7823, 2.0909, 1.6009, 0.422], 200 [0.7647, 1.7597, 0.5478, 0.2035]
+  [after 200 epochs]
+    teacher-forced from latent mean: stop acc 0.9583 (true stops found 1/3), type acc 0.7778 (35/45), edge acc 0.9687 (true-edge recall 5/14), attr-name acc 1.0 (79/79; tokens supervised 79/115), value MAE 0.624690519137816 MSE 0.6047043149556287 (n=44)
+    graphs with every teacher-forced decision right: {'types': 0, 'edges': 0, 'stops': 1}; posterior-sample TF acc: {'stop_acc': 0.9583333333333334, 'type_acc': 0.7777777777777778, 'edge_acc': 0.9667711598746082}
+    sampled decodes: exact types+edges 0/30, node count right 5/30, readable 15/30, same structure 0/30, same rule 3 decimals 0, 1 decimal 0
+    greedy: exact 0/3, same structure 0/3, deterministic True
+    latent: active dims 10, mean distance between means 0.3243529498577118, min 0.1904381811618805, |posterior std| 1.220; replica-vs-decoder loss gap 2.89e-06
+    repairs over readable sampled decodes: {'second claim on an output slot made hidden': 66, 'missing state output added as constant zero': 30, 'direct edge read as weight 1': 52, 'weight node without a source or a target dropped': 8, 'weight node with several sources or targets expanded': 2, 'parallel connection merged by adding weights': 1}

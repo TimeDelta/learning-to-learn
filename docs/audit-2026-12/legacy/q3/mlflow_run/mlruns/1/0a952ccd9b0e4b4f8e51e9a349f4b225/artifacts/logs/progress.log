@@ -1,0 +1,148 @@
+[gen 0] Seeded decoder replay with 26 initial population graphs
+[gen 0] Seeded latent structure buffer with 26 population graphs
+Population invalid gen 0: evaluated=26 invalid_total=0 inactive=0
+[gen 0] Running initial SCAE warmup (1 epochs (test mode))
+Epoch 1/1, Loss terms per batch: [adjacency_recon=0.4295, attribute_recon=1000000.0000, graph_kl=0.0480, fitness=51.3667, wl_structural=0.0220, kl_beta=0.0500] (total=1000051.8750) | active_modules=encoder,decoder,fitness | attr_type_mismatch_skips=16 | node_type_ce=3.0010 (tokens=558)
+[gen 0] Teacher-forcing refresh: epochs=1 weight=2.000 empty_ratio=0.000 replay_graphs=26
+Epoch 1/1, Loss terms per batch: [decoder_adj=0.1047, decoder_attr=127606590537728.0000] (total=127606590537728.1094) | attr_type_mismatch_skips=18 | node_type_ce=3.0014 (tokens=1116)
+[gen 0] Trainer dataset sizes (generation 0): valid=26 invalid=0 total=26
+Dataset sizes gen 0: valid=26, invalid=0, total=26
+[gen 0] Species 1 mean fitness metrics (4/4 members contributing): Area Under Task Metrics: 18.1073, MSE: 0.5830, Memory Cost: 0.0000, Novelty Score: 0.1188, Time Cost: 0.0512
+[gen 0] Species 4 mean fitness metrics (6/6 members contributing): Area Under Task Metrics: 793.7246, MSE: 648.5990, Memory Cost: 0.0000, Novelty Score: 0.0779, Time Cost: 0.0355
+[gen 0] Species 2 mean fitness metrics (8/8 members contributing): Area Under Task Metrics: 17.0050, MSE: 0.5607, Memory Cost: 0.0000, Novelty Score: 0.0589, Time Cost: 0.0365
+[gen 0] Species 3 mean fitness metrics (5/5 members contributing): Area Under Task Metrics: 17.3729, MSE: 0.5535, Memory Cost: 0.0000, Novelty Score: 0.0828, Time Cost: 0.0452
+[gen 0] Species 6 mean fitness metrics (1/1 members contributing): Area Under Task Metrics: 17.3051, MSE: 0.5380, Memory Cost: 0.0000, Novelty Score: 0.0861, Time Cost: 0.0481
+[gen 0] Species 7 mean fitness metrics (1/1 members contributing): Area Under Task Metrics: 19.3485, MSE: 0.6345, Memory Cost: 0.0000, Novelty Score: 0.1297, Time Cost: 0.0437
+[gen 0] Species 5 mean fitness metrics (1/1 members contributing): Area Under Task Metrics: 19.1155, MSE: 0.6258, Memory Cost: 0.0000, Novelty Score: 0.0812, Time Cost: 0.0919
+[gen 0] Average adjusted fitness: 0.716
+[gen 0] Latent structure penalty mean 3.166544 (last=3.166544, samples=50)
+[gen 0] Latent decoder relax penalty mean 2.701469 (last=2.701469, samples=50)
+[gen 0] Guided offspring summary: 0/1 survived (duplicates=0, empty=0, rebuild_failures=0, inactive=1)
+[gen 0] Fallback optimizer for species 1 failed validation; proceeding to keep minimum graph child.
+[gen 0] Inserted fallback minimum graph for species 1 after an unsuccessful offspring attempt.
+[gen 0] Latent structure penalty mean 0.000000 (last=0.000000, samples=50)
+[gen 0] Latent decoder relax penalty mean 2.774338 (last=2.774338, samples=50)
+[gen 0] Guided offspring summary: 0/2 survived (duplicates=0, empty=0, rebuild_failures=0, inactive=2)
+[gen 0] Fallback optimizer for species 4 failed validation; proceeding to keep minimum graph child.
+[gen 0] Inserted fallback minimum graph for species 4 after an unsuccessful offspring attempt.
+[gen 0] Fallback optimizer for species 4 failed validation; proceeding to keep minimum graph child.
+[gen 0] Inserted fallback minimum graph for species 4 after an unsuccessful offspring attempt.
+[gen 0] Latent structure penalty mean 0.000000 (last=0.000000, samples=50)
+[gen 0] Latent decoder relax penalty mean 2.698321 (last=2.698321, samples=50)
+[gen 0] Guided offspring summary: 0/4 survived (duplicates=0, empty=0, rebuild_failures=0, inactive=4)
+[gen 0] Fallback optimizer for species 2 failed validation; proceeding to keep minimum graph child.
+[gen 0] Inserted fallback minimum graph for species 2 after an unsuccessful offspring attempt.
+[gen 0] Fallback optimizer for species 2 failed validation; proceeding to keep minimum graph child.
+[gen 0] Inserted fallback minimum graph for species 2 after an unsuccessful offspring attempt.
+[gen 0] Fallback optimizer for species 2 failed validation; proceeding to keep minimum graph child.
+[gen 0] Inserted fallback minimum graph for species 2 after an unsuccessful offspring attempt.
+[gen 0] Latent structure penalty mean 0.038944 (last=0.038944, samples=50)
+[gen 0] Latent decoder relax penalty mean 2.790087 (last=2.790087, samples=50)
+[gen 0] Guided offspring summary: 0/2 survived (duplicates=0, empty=0, rebuild_failures=0, inactive=2)
+[gen 0] Fallback optimizer for species 3 failed validation; proceeding to keep minimum graph child.
+[gen 0] Inserted fallback minimum graph for species 3 after an unsuccessful offspring attempt.
+[gen 0] Latent structure penalty mean 0.000000 (last=0.000000, samples=50)
+[gen 0] Latent decoder relax penalty mean 2.690285 (last=2.690285, samples=50)
+[gen 0] Guided offspring summary: 0/2 survived (duplicates=0, empty=0, rebuild_failures=0, inactive=2)
+[gen 0] Fallback optimizer for species 6 failed validation; proceeding to keep minimum graph child.
+[gen 0] Inserted fallback minimum graph for species 6 after an unsuccessful offspring attempt.
+[gen 0] Fallback optimizer for species 6 failed validation; proceeding to keep minimum graph child.
+[gen 0] Inserted fallback minimum graph for species 6 after an unsuccessful offspring attempt.
+[gen 0] Fallback optimizer for species 6 failed validation; proceeding to keep minimum graph child.
+[gen 0] Inserted fallback minimum graph for species 6 after an unsuccessful offspring attempt.
+[gen 0] Latent structure penalty mean 0.054293 (last=0.054293, samples=50)
+[gen 0] Latent decoder relax penalty mean 2.733255 (last=2.733255, samples=50)
+[gen 0] Guided offspring summary: 0/2 survived (duplicates=0, empty=0, rebuild_failures=0, inactive=2)
+[gen 0] Fallback optimizer for species 7 failed validation; proceeding to keep minimum graph child.
+[gen 0] Inserted fallback minimum graph for species 7 after an unsuccessful offspring attempt.
+[gen 0] Fallback optimizer for species 7 failed validation; proceeding to keep minimum graph child.
+[gen 0] Inserted fallback minimum graph for species 7 after an unsuccessful offspring attempt.
+[gen 0] Latent structure penalty mean 0.088543 (last=0.088543, samples=50)
+[gen 0] Latent decoder relax penalty mean 2.718342 (last=2.718342, samples=50)
+[gen 0] Guided offspring summary: 0/2 survived (duplicates=0, empty=0, rebuild_failures=0, inactive=2)
+[gen 0] Fallback optimizer for species 5 failed validation; proceeding to keep minimum graph child.
+[gen 0] Inserted fallback minimum graph for species 5 after an unsuccessful offspring attempt.
+[gen 0] Fallback optimizer for species 5 failed validation; proceeding to keep minimum graph child.
+[gen 0] Inserted fallback minimum graph for species 5 after an unsuccessful offspring attempt.
+[gen 0] Mean genetic distance 3.464, standard deviation 1.228
+[gen 0] Increased compatibility threshold to 2.625 to control species proliferation
+Guided offspring gen 0: requested=15, created=15, invalid_total=15, inactive_cases=15, structure_penalty_mean=0.088543 (last=0.088543, samples=50), validator_confusion={ validator_inactive_task_inactive=43 } :: inactive_optimizer=15
+[gen 0] Guided offspring invalid counts: total=15 :: inactive_optimizer=15
+Population invalid gen 1: evaluated=29 invalid_total=11 inactive=11 :: inactive_optimizer=11
+[gen 1] Invalid or skipped guided offspring penalized: 11/29
+[gen 1] Invalid guided offspring reasons (spawned gen 1): inactive_optimizer=15
+Epoch 1/1, Loss terms per batch: [adjacency_recon=1.6198, attribute_recon=1000000.0000, graph_kl=0.0627, fitness=59.0093, wl_structural=0.0582, kl_beta=0.0500] (total=1000060.7500) | active_modules=encoder,decoder,fitness | attr_type_mismatch_skips=44 | node_type_ce=2.9867 (tokens=749)
+[gen 1] Teacher-forcing refresh: epochs=1 weight=2.000 empty_ratio=0.000 replay_graphs=15
+Epoch 1/1, Loss terms per batch: [decoder_adj=1.4102, decoder_attr=500006.7356] (total=500008.1458) | attr_type_mismatch_skips=18 | node_type_ce=2.9797 (tokens=829)
+[gen 1] Trainer dataset sizes (generation 1): valid=36 invalid=26 total=62
+Dataset sizes gen 1: valid=36, invalid=26, total=62
+[gen 1] Removing species 8 because all members have invalid fitness
+[gen 1] Removing species 9 because all members have invalid fitness
+[gen 1] Removing species 10 because all members have invalid fitness
+[gen 1] Removing species 11 because all members have invalid fitness
+[gen 1] Species 2 mean fitness metrics (2/2 members contributing): Area Under Task Metrics: 16.4980, MSE: 0.5367, Memory Cost: 0.0000, Novelty Score: 0.0639, Time Cost: 0.0363
+[gen 1] Species 3 mean fitness metrics (4/4 members contributing): Area Under Task Metrics: 18.6280, MSE: 0.5860, Memory Cost: 0.0000, Novelty Score: 0.0774, Time Cost: 0.0463
+[gen 1] Species 1 mean fitness metrics (4/4 members contributing): Area Under Task Metrics: 20.4998, MSE: 0.6633, Memory Cost: 0.0000, Novelty Score: 0.5826, Time Cost: 0.0192
+[gen 1] Species 6 mean fitness metrics (1/1 members contributing): Area Under Task Metrics: 18.4610, MSE: 0.5550, Memory Cost: 0.0000, Novelty Score: 0.0707, Time Cost: 0.0417
+[gen 1] Species 7 mean fitness metrics (5/5 members contributing): Area Under Task Metrics: 140016.3998, MSE: 140000.5307, Memory Cost: 140000.0000, Novelty Score: 0.5265, Time Cost: 140000.0173
+[gen 1] Species 4 mean fitness metrics (2/2 members contributing): Area Under Task Metrics: 20.4998, MSE: 0.6633, Memory Cost: 0.0000, Novelty Score: 0.5716, Time Cost: 0.0196
+[gen 1] Species 5 mean fitness metrics (1/1 members contributing): Area Under Task Metrics: 20.2126, MSE: 0.6555, Memory Cost: 0.0000, Novelty Score: 0.0674, Time Cost: 0.0748
+[gen 1] Average adjusted fitness: 0.710
+[gen 1] Latent structure penalty mean 0.063662 (last=0.063662, samples=50)
+[gen 1] Latent decoder relax penalty mean 2.623794 (last=2.623794, samples=50)
+[gen 1] Guided offspring summary: 0/2 survived (duplicates=0, empty=0, rebuild_failures=0, inactive=2)
+[gen 1] Fallback optimizer for species 2 failed validation; proceeding to keep minimum graph child.
+[gen 1] Inserted fallback minimum graph for species 2 after an unsuccessful offspring attempt.
+[gen 1] Fallback optimizer for species 2 failed validation; proceeding to keep minimum graph child.
+[gen 1] Inserted fallback minimum graph for species 2 after an unsuccessful offspring attempt.
+[gen 1] Fallback optimizer for species 2 failed validation; proceeding to keep minimum graph child.
+[gen 1] Inserted fallback minimum graph for species 2 after an unsuccessful offspring attempt.
+[gen 1] Latent structure penalty mean 0.187106 (last=0.187106, samples=50)
+[gen 1] Latent decoder relax penalty mean 2.715621 (last=2.715621, samples=50)
+[gen 1] Guided offspring summary: 0/3 survived (duplicates=0, empty=0, rebuild_failures=0, inactive=3)
+[gen 1] Fallback optimizer for species 3 failed validation; proceeding to keep minimum graph child.
+[gen 1] Inserted fallback minimum graph for species 3 after an unsuccessful offspring attempt.
+[gen 1] Fallback optimizer for species 3 failed validation; proceeding to keep minimum graph child.
+[gen 1] Inserted fallback minimum graph for species 3 after an unsuccessful offspring attempt.
+[gen 1] Fallback optimizer for species 3 failed validation; proceeding to keep minimum graph child.
+[gen 1] Inserted fallback minimum graph for species 3 after an unsuccessful offspring attempt.
+[gen 1] Latent structure penalty mean 0.000000 (last=0.000000, samples=50)
+[gen 1] Latent decoder relax penalty mean 2.686487 (last=2.686487, samples=50)
+[gen 1] Guided offspring summary: 0/2 survived (duplicates=0, empty=0, rebuild_failures=0, inactive=2)
+[gen 1] Fallback optimizer for species 1 failed validation; proceeding to keep minimum graph child.
+[gen 1] Inserted fallback minimum graph for species 1 after an unsuccessful offspring attempt.
+[gen 1] Latent structure penalty mean 0.141612 (last=0.141612, samples=50)
+[gen 1] Latent decoder relax penalty mean 2.657006 (last=2.657006, samples=50)
+[gen 1] Guided offspring summary: 0/3 survived (duplicates=0, empty=0, rebuild_failures=0, inactive=3)
+[gen 1] Fallback optimizer for species 6 failed validation; proceeding to keep minimum graph child.
+[gen 1] Inserted fallback minimum graph for species 6 after an unsuccessful offspring attempt.
+[gen 1] Fallback optimizer for species 6 failed validation; proceeding to keep minimum graph child.
+[gen 1] Inserted fallback minimum graph for species 6 after an unsuccessful offspring attempt.
+[gen 1] Fallback optimizer for species 6 failed validation; proceeding to keep minimum graph child.
+[gen 1] Inserted fallback minimum graph for species 6 after an unsuccessful offspring attempt.
+[gen 1] Latent structure penalty mean 0.137098 (last=0.137098, samples=50)
+[gen 1] Latent decoder relax penalty mean 2.759996 (last=2.759996, samples=50)
+[gen 1] Guided offspring summary: 0/1 survived (duplicates=0, empty=0, rebuild_failures=0, inactive=1)
+[gen 1] Fallback optimizer for species 7 failed validation; proceeding to keep minimum graph child.
+[gen 1] Inserted fallback minimum graph for species 7 after an unsuccessful offspring attempt.
+[gen 1] Latent structure penalty mean 0.180744 (last=0.180744, samples=50)
+[gen 1] Latent decoder relax penalty mean 2.698890 (last=2.698890, samples=50)
+[gen 1] Guided offspring summary: 0/2 survived (duplicates=0, empty=0, rebuild_failures=0, inactive=2)
+[gen 1] Fallback optimizer for species 4 failed validation; proceeding to keep minimum graph child.
+[gen 1] Inserted fallback minimum graph for species 4 after an unsuccessful offspring attempt.
+[gen 1] Fallback optimizer for species 4 failed validation; proceeding to keep minimum graph child.
+[gen 1] Inserted fallback minimum graph for species 4 after an unsuccessful offspring attempt.
+[gen 1] Fallback optimizer for species 4 failed validation; proceeding to keep minimum graph child.
+[gen 1] Inserted fallback minimum graph for species 4 after an unsuccessful offspring attempt.
+[gen 1] Latent structure penalty mean 0.004841 (last=0.004841, samples=50)
+[gen 1] Latent decoder relax penalty mean 2.591712 (last=2.591712, samples=50)
+[gen 1] Guided offspring summary: 0/2 survived (duplicates=0, empty=0, rebuild_failures=0, inactive=2)
+[gen 1] Fallback optimizer for species 5 failed validation; proceeding to keep minimum graph child.
+[gen 1] Inserted fallback minimum graph for species 5 after an unsuccessful offspring attempt.
+[gen 1] Fallback optimizer for species 5 failed validation; proceeding to keep minimum graph child.
+[gen 1] Inserted fallback minimum graph for species 5 after an unsuccessful offspring attempt.
+[gen 1] Mean genetic distance 3.878, standard deviation 1.681
+[gen 1] Increased compatibility threshold to 2.756 to control species proliferation
+Guided offspring gen 1: requested=15, created=15, invalid_total=15, inactive_cases=15, structure_penalty_mean=0.004841 (last=0.004841, samples=50), validator_confusion={ validator_inactive_task_inactive=47 } :: inactive_optimizer=15
+[gen 1] Guided offspring invalid counts: total=15 :: inactive_optimizer=15
+Found solution in generation 2
