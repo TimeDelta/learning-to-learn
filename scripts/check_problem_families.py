@@ -8,6 +8,10 @@ training families. That comparison can decide a claim only on a family whose hel
 separate tuned standard optimizers at all. This script measures that for every family and task seed and lists the
 families that are eligible as training families and as held-out families.
 
+The default task seeds are 41 and 42 (``DEFAULT_TASK_SEEDS``). Task seed 40 was used for the cost estimate of the
+gate, whose results were seen before criterion 1 was revised, and task seeds 20 to 39 and 50 to 52 stay for the
+confirmatory runs of the search and their pilot.
+
 What the script does for each task seed
 ---------------------------------------
 
@@ -30,10 +34,17 @@ What the script does for each task seed
 Criteria
 --------
 
-1. Ranking: Spearman's rank correlation, over the reference set, between the meta-training and the held-out family
-   means of the final validation log ratio at ``--steps`` is at least ``LOWEST_RANK_CORRELATION``. The regret is
-   recorded with it: the held-out family mean of the reference rule that the meta-training means rank first minus
-   the lowest held-out family mean of the reference set, in log units.
+1. Ranking: Spearman's rank correlation between the meta-training and the held-out family means of the final
+   validation log ratio at ``--steps``, over the competitive half of the reference set, is at least
+   ``LOWEST_RANK_CORRELATION``. The competitive half is the ceil(n / 2) rules with the lowest meta-training family
+   means of the n rules of the reference set; equal means keep the order of the reference set
+   (``competitive_half_indices``). The search compares competitive rules. Over the whole reference set the
+   correlation mostly measures how the rules respond to the learning rate, because factors far below or above the
+   tuned one are bad on both problem sets. Recorded with the criterion, without deciding anything, are the
+   correlation over the whole reference set, the correlation over the tuned seed rules that are in the reference set
+   (NaN for fewer than two) and the regret: the held-out family mean of the reference rule that the meta-training
+   means rank first minus the lowest held-out family mean of the reference set, in log units. The numbers of rules in
+   the reference set, in the competitive half and among the tuned seed rules in the reference set are recorded too.
 2. Separation: of the pairs of tuned seed rules (45 for ten seed rules), at least ``SMALLEST_SEPARATED_PAIR_COUNT``
    differ in their per-problem held-out final validation log ratios at ``--steps`` at an uncorrected two-sided
    p-value below ``SEPARATION_LEVEL`` of ``update_rule_statistics.exact_signed_rank_test``. With n held-out
@@ -50,7 +61,9 @@ Criteria
 
 A family is eligible as a training family when it passes criteria 1, 2 and 3 at every task seed and as a held-out
 family when it passes criteria 2 and 3 at every task seed. The script prints one PASS or FAIL line for every task
-seed, family and criterion and then the two lists.
+seed, family and criterion and then the two lists. The line of criterion 1 gives the correlation over the competitive
+half, with more than three decimals when three would show a correlation other than the threshold as the threshold,
+and the number of rules in the competitive half and in the reference set.
 
 Output
 ------
@@ -67,7 +80,8 @@ file is refused. Its keys (``OUTPUT_KEYS``):
 ``environment``
     the library versions and the platform (``evolve_update_rules.environment_description``).
 ``thresholds``
-    the constants of the three criteria.
+    the constants of the three criteria and, under ``competitive_half``, the definition of the competitive half of
+    criterion 1 (``COMPETITIVE_HALF_DEFINITION``).
 ``problem_sets``
     by task seed, the records of the ``meta_training`` and the ``held_out`` problems (``ProblemSet.record``: seeds
     and SHA-256 digests of the problems).
@@ -91,9 +105,10 @@ file is refused. Its keys (``OUTPUT_KEYS``):
         ``best_factor_is_at_grid_edge`` tells whether the tuned factor is an end of the grid).
     ``reference_set``
         one entry per rule, in the order of the seed rules and then of the factors, with the keys of
-        ``REFERENCE_RULE_KEYS``: ``seed_rule``, ``learning_rate_factor``, ``meta_training_family_mean`` and, by
-        horizon (``steps`` and ``long_horizon_steps``), ``held_out_family_mean`` and
-        ``held_out_diverged_problem_count``. The family means are means of the final validation log ratio.
+        ``REFERENCE_RULE_KEYS``: ``seed_rule``, ``learning_rate_factor``, ``meta_training_family_mean``,
+        ``in_competitive_half`` (whether the rule is in the competitive half of criterion 1) and, by horizon
+        (``steps`` and ``long_horizon_steps``), ``held_out_family_mean`` and ``held_out_diverged_problem_count``. The
+        family means are means of the final validation log ratio.
     ``rules_not_valid_on_meta_training_problems``
         the (seed rule, factor) pairs that the tuning scored and that are not valid there.
     ``tuned_seed_rules``
@@ -106,10 +121,12 @@ file is refused. Its keys (``OUTPUT_KEYS``):
     ``pairwise_two_sided_p_values``
         for every pair of tuned seed rules, ``rules`` and ``two_sided_p_value``.
     ``criteria``
-        ``ranking`` (``reference_rule_count``, ``spearman_rank_correlation``, ``rule_ranked_first_on_meta_training``,
-        ``rule_lowest_on_held_out``, ``regret`` and ``passes``), ``separation`` (``pair_count``,
-        ``separated_pair_count`` and ``passes``) and ``rise_of_validation_loss`` (``run_count``, ``rise_count``,
-        ``rise_share`` and ``passes``).
+        ``ranking`` (``reference_rule_count``, ``competitive_rule_count``, ``tuned_seed_rule_count``,
+        ``spearman_rank_correlation_over_the_competitive_half``, which decides,
+        ``spearman_rank_correlation_over_the_reference_set``, ``spearman_rank_correlation_over_the_tuned_seed_rules``,
+        ``rule_ranked_first_on_meta_training``, ``rule_lowest_on_held_out``, ``regret`` and ``passes``),
+        ``separation`` (``pair_count``, ``separated_pair_count`` and ``passes``) and ``rise_of_validation_loss``
+        (``run_count``, ``rise_count``, ``rise_share`` and ``passes``).
     ``passes_as_training_family`` and ``passes_as_held_out_family``
         whether the family passes the criteria of a training family and of a held-out family at this task seed.
     ``seconds``
@@ -134,7 +151,7 @@ from typing import Dict, List, NamedTuple, Optional, Sequence
 
 import numpy as np
 import torch
-from scipy.stats import spearmanr
+from scipy.stats import rankdata
 
 REPOSITORY_DIRECTORY = Path(__file__).resolve().parents[1]
 if str(REPOSITORY_DIRECTORY) not in sys.path:
@@ -149,13 +166,28 @@ from update_rule_statistics import LARGEST_SAMPLE_SIZE_FOR_EXACT_DISTRIBUTION, e
 logger = logging.getLogger(__name__)
 
 # The thresholds of the three criteria were fixed before the first full run of the gate. Changing one after that
-# run would let its results choose the thresholds, so they stay as they are.
+# run would let its results choose the thresholds, so they stay as they are. Criterion 1 was revised after the cost
+# estimate at task seed 40 and before the first full run: it is decided over the competitive half of the reference
+# set (COMPETITIVE_HALF_DEFINITION) in place of the whole reference set, with the same threshold. The results of the
+# cost estimate were seen before the revision was chosen, so task seed 40 is not a default task seed
+# (DEFAULT_TASK_SEEDS).
 #
 # Criterion 1, ranking. A run tunes the seed rules and searches by scores on meta-training problems; the criterion
-# asks that the order of the meta-training means carry over to held-out problems of the same family. The correlation
-# of independent orders over n rules has a standard deviation of 1 / sqrt(n - 1): 0.15 for 45 and 0.10 for 100
-# reference rules. 0.6 is 4 to 6 times that standard deviation.
+# asks that the order of the meta-training means of competitive rules carry over to held-out problems of the same
+# family. The correlation of independent orders over m rules has a standard deviation of 1 / sqrt(m - 1). The
+# competitive half of a reference set of 45 to 105 rules holds m = 23 to 53 rules (the reference sets of the cost
+# estimate held 54 to 92 rules): a standard deviation of 0.213 for 23 and 0.139 for 53 rules. 0.6 is 2.8 to 4.3
+# times that standard deviation. A correlation of exactly 0.6 passes: spearman_rank_correlation computes a correlation
+# of exactly 3 / 5 as 0.6.
 LOWEST_RANK_CORRELATION = 0.6
+# The rules of the reference set over which criterion 1 is decided (competitive_half_indices). The search compares
+# competitive rules. Over the whole reference set the correlation mostly measures how the rules respond to the
+# learning rate: factors far below or above the tuned one are bad on both problem sets, and at the cost estimate (task
+# seed 40, 8 held-out problems) the correlation over the whole reference set was 0.947 to 0.998 for every family.
+COMPETITIVE_HALF_DEFINITION = (
+    "the ceil(n / 2) rules with the lowest meta-training family means of the n rules of the reference set; equal"
+    " means keep the order of the reference set"
+)
 # Criterion 2, separation. Every pair of tuned seed rules is tested at the conventional two-sided level 0.05, without
 # correction: the criterion counts rejections and compares the count with chance; it makes no claim about one pair.
 SEPARATION_LEVEL = 0.05
@@ -175,7 +207,12 @@ LARGEST_RISE_SHARE = 0.30
 # The tuning of a run with --selection-objective final_validation; criteria 1 and 2 compare this score field.
 TUNING_SELECTION_OBJECTIVE = "final_validation"
 SCORE_FIELD = evolve_update_rules.SCORE_FIELD_BY_SELECTION_OBJECTIVE[TUNING_SELECTION_OBJECTIVE]
-DEFAULT_TASK_SEEDS = (40, 41)
+# Task seed 40 was used for the cost estimate of the gate (8 meta-training and 8 held-out problems per family), and its
+# results were seen before criterion 1 was revised. Its meta-training problems and the first 8 held-out problems of
+# every family are those of a full run at task seed 40: make_problems draws the problems of a family one after another
+# from one seed, so a draw of more problems begins with the problems of a draw of fewer. The gate therefore leaves
+# task seed 40 out. Task seeds 20 to 39 and 50 to 52 stay for the confirmatory runs of the search and their pilot.
+DEFAULT_TASK_SEEDS = (41, 42)
 # Names of the two horizons in the output: the options that set them.
 HORIZON_NAMES = ("steps", "long_horizon_steps")
 TRAINING_FAMILY_CRITERIA = ("ranking", "separation", "rise_of_validation_loss")
@@ -216,6 +253,7 @@ REFERENCE_RULE_KEYS = (
     "seed_rule",
     "learning_rate_factor",
     "meta_training_family_mean",
+    "in_competitive_half",
     "held_out_family_mean",
     "held_out_diverged_problem_count",
 )
@@ -231,26 +269,87 @@ TUNED_SEED_RULE_KEYS = (
 # --------------------------------------------------------------------------------------------------
 # The three criteria
 # --------------------------------------------------------------------------------------------------
+# scipy.stats.spearmanr computes Pearson's correlation of ranks held as floats. For some correlations of exactly 3 / 5
+# it gives 0.5999999999999999, which would fail criterion 1, although a correlation of exactly 0.6 passes: over 26, 29,
+# 51, 61, 71 or 75 values without equal ones, of the sizes up to the 90 rules of the largest competitive half (10
+# seed rules with at most 18 factors each). spearman_rank_correlation therefore computes the sums of Pearson's
+# correlation as integers, from twice the deviations of the ranks from their mean, which are whole numbers
+# (doubled_rank_deviations). With c the sum of their products and x and y the sums of their squares, the correlation
+# is c / sqrt(x y). When it is exactly 3 / 5, x y is a square number (below 2^53 for up to 90 rules), so the square
+# root and the quotient are exact and the result is 0.6. Any other correlation lies at least 1 / (40 x y) from 3 / 5
+# (for c >= 0, 25 c^2 - 9 x y is then a whole number other than 0): at least 4e-13 for 90 rules, far more than the
+# rounding error of the quotient (about 1e-16). The comparison with LOWEST_RANK_CORRELATION is therefore exact.
+def doubled_rank_deviations(values: Sequence[float]) -> List[int]:
+    """Twice the deviation of the rank of each value from the mean rank (n + 1) / 2 of the n values, equal values
+    sharing the mean of their ranks (``scipy.stats.rankdata``). Twice a mean rank is a whole number, so these are
+    integers."""
+    return [int(2 * rank) - (len(values) + 1) for rank in rankdata(values)]
+
+
 def spearman_rank_correlation(first_values: Sequence[float], second_values: Sequence[float]) -> float:
-    """Spearman's rank correlation: Pearson's correlation of the ranks, equal values sharing the mean of their ranks
-    (``scipy.stats.spearmanr``); NaN for fewer than two values or when the values of one sequence are all equal."""
+    """Spearman's rank correlation: Pearson's correlation of the ranks, equal values sharing the mean of their ranks,
+    as ``scipy.stats.spearmanr`` defines it; NaN for fewer than two values, when the values of one sequence are all
+    equal or when a value is NaN. The sums are computed as integers (see the comment above), so a correlation of
+    exactly 3 / 5 comes out as 0.6."""
     if len(first_values) != len(second_values):
         raise ValueError(f"{len(first_values)} values cannot be paired with {len(second_values)}")
     if len(first_values) < 2 or len(set(first_values)) == 1 or len(set(second_values)) == 1:
         return float("nan")
-    return float(spearmanr(first_values, second_values).statistic)
+    if any(math.isnan(value) for value in itertools.chain(first_values, second_values)):
+        return float("nan")
+    first_deviations = doubled_rank_deviations(first_values)
+    second_deviations = doubled_rank_deviations(second_values)
+    product_sum = sum(
+        first_deviation * second_deviation
+        for first_deviation, second_deviation in zip(first_deviations, second_deviations)
+    )
+    first_square_sum = sum(deviation * deviation for deviation in first_deviations)
+    second_square_sum = sum(deviation * deviation for deviation in second_deviations)
+    return product_sum / math.sqrt(first_square_sum * second_square_sum)
 
 
-def ranking_criterion(meta_training_family_means: Sequence[float], held_out_family_means: Sequence[float]) -> Dict:
-    """Criterion 1 on the family means of the reference rules, in the same order in both sequences.
+def competitive_half_indices(meta_training_family_means: Sequence[float]) -> List[int]:
+    """Positions in the reference set, in its order, of the rules of its competitive half: the ceil(n / 2) rules with
+    the lowest meta-training family means of its n rules (``COMPETITIVE_HALF_DEFINITION``). The sort is stable, so
+    equal means keep the order of the reference set: of two rules with equal means at the cut, the earlier one is in
+    the competitive half."""
+    competitive_rule_count = math.ceil(len(meta_training_family_means) / 2)
+    indices_by_mean = sorted(
+        range(len(meta_training_family_means)), key=lambda index: meta_training_family_means[index]
+    )
+    return sorted(indices_by_mean[:competitive_rule_count])
 
-    Returns ``reference_rule_count``, ``spearman_rank_correlation``, ``passes`` (the correlation is at least
-    ``LOWEST_RANK_CORRELATION``; false when it is NaN), ``index_ranked_first_on_meta_training`` (the rule with the
-    lowest meta-training mean; the first of equal ones), ``index_lowest_on_held_out`` and ``regret``: the held-out
-    mean of the rule ranked first minus the lowest held-out mean. Indices are None and the regret is NaN without
-    rules.
+
+def ranking_criterion(
+    meta_training_family_means: Sequence[float],
+    held_out_family_means: Sequence[float],
+    tuned_seed_rule_indices: Sequence[int] = (),
+) -> Dict:
+    """Criterion 1 on the family means of the reference rules, in the same order in both sequences;
+    ``tuned_seed_rule_indices`` are the positions in the reference set of the tuned seed rules that are in it.
+
+    Returns ``reference_rule_count``, ``competitive_rule_count``, ``tuned_seed_rule_count``, Spearman's rank
+    correlation over the competitive half (``competitive_half_indices``), over the whole reference set and over the
+    tuned seed rules (``spearman_rank_correlation_over_the_competitive_half``,
+    ``spearman_rank_correlation_over_the_reference_set`` and ``spearman_rank_correlation_over_the_tuned_seed_rules``),
+    ``passes`` (the correlation over the competitive half is at least ``LOWEST_RANK_CORRELATION``; false when it is
+    NaN), ``competitive_half_indices``, ``index_ranked_first_on_meta_training`` (the rule with the lowest
+    meta-training mean; the first of equal ones), ``index_lowest_on_held_out`` and ``regret``: the held-out mean of
+    the rule ranked first minus the lowest held-out mean of the reference set. Only the correlation over the
+    competitive half decides; the other two correlations and the regret are recorded. Indices are None and the regret
+    is NaN without rules.
     """
-    correlation = spearman_rank_correlation(meta_training_family_means, held_out_family_means)
+    # spearman_rank_correlation refuses sequences of unequal length before a position is looked up in them
+    correlation_over_the_reference_set = spearman_rank_correlation(meta_training_family_means, held_out_family_means)
+
+    def correlation_over(indices: Sequence[int]) -> float:
+        return spearman_rank_correlation(
+            [meta_training_family_means[index] for index in indices],
+            [held_out_family_means[index] for index in indices],
+        )
+
+    competitive_indices = competitive_half_indices(meta_training_family_means)
+    correlation_over_the_competitive_half = correlation_over(competitive_indices)
     if len(meta_training_family_means) == 0:
         index_ranked_first, index_lowest, regret = None, None, float("nan")
     else:
@@ -259,8 +358,13 @@ def ranking_criterion(meta_training_family_means: Sequence[float], held_out_fami
         regret = float(held_out_family_means[index_ranked_first] - held_out_family_means[index_lowest])
     return {
         "reference_rule_count": len(meta_training_family_means),
-        "spearman_rank_correlation": correlation,
-        "passes": bool(correlation >= LOWEST_RANK_CORRELATION),
+        "competitive_rule_count": len(competitive_indices),
+        "tuned_seed_rule_count": len(tuned_seed_rule_indices),
+        "spearman_rank_correlation_over_the_competitive_half": correlation_over_the_competitive_half,
+        "spearman_rank_correlation_over_the_reference_set": correlation_over_the_reference_set,
+        "spearman_rank_correlation_over_the_tuned_seed_rules": correlation_over(tuned_seed_rule_indices),
+        "passes": bool(correlation_over_the_competitive_half >= LOWEST_RANK_CORRELATION),
+        "competitive_half_indices": competitive_indices,
         "index_ranked_first_on_meta_training": index_ranked_first,
         "index_lowest_on_held_out": index_lowest,
         "regret": regret,
@@ -519,10 +623,19 @@ def check_family(
         tuned_seed_scores[horizon_name] = dict(zip(seed_rules, scores[len(reference_set) :]))
     check_runs_of_the_tuned_seed_rules(family, tuned_seed_scores, len(held_out_problems))
 
+    reference_pairs = [(scored_factor.seed_rule, scored_factor.learning_rate_factor) for scored_factor in reference_set]
+    # Positions in the reference set of the tuned seed rules that are in it: those valid on the meta-training problems.
+    tuned_seed_rule_indices = [
+        reference_pairs.index((seed_rule, tuned_factors[seed_rule]))
+        for seed_rule in seed_rules
+        if (seed_rule, tuned_factors[seed_rule]) in reference_pairs
+    ]
     ranking = ranking_criterion(
         [final_validation_family_mean(scored_factor.meta_training_score, family) for scored_factor in reference_set],
         [final_validation_family_mean(score, family) for score in reference_scores["steps"]],
+        tuned_seed_rule_indices,
     )
+    competitive_indices = set(ranking.pop("competitive_half_indices"))
 
     def reference_rule(index: Optional[int]) -> Optional[Dict]:
         if index is None:
@@ -547,7 +660,6 @@ def check_family(
         [tuned_seed_scores["long_horizon_steps"][seed_rule] for seed_rule in seed_rules],
     )
     criteria = {"ranking": ranking, "separation": separation, "rise_of_validation_loss": rise}
-    reference_pairs = {(scored_factor.seed_rule, scored_factor.learning_rate_factor) for scored_factor in reference_set}
     seconds["total"] = time.perf_counter() - family_start_time
     return {
         "tuned_factors": tuned_factors,
@@ -565,6 +677,7 @@ def check_family(
                 "seed_rule": scored_factor.seed_rule,
                 "learning_rate_factor": scored_factor.learning_rate_factor,
                 "meta_training_family_mean": final_validation_family_mean(scored_factor.meta_training_score, family),
+                "in_competitive_half": index in competitive_indices,
                 "held_out_family_mean": {
                     horizon_name: final_validation_family_mean(reference_scores[horizon_name][index], family)
                     for horizon_name in HORIZON_NAMES
@@ -621,12 +734,15 @@ def check_family(
 # --------------------------------------------------------------------------------------------------
 def build_argument_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    default_task_seeds_text = " ".join(str(task_seed) for task_seed in DEFAULT_TASK_SEEDS)
     parser.add_argument(
         "--task-seeds",
         type=int,
         nargs="+",
         default=list(DEFAULT_TASK_SEEDS),
-        help="Task seeds whose problems are checked; the confirmatory runs will use other task seeds.",
+        help=f"Task seeds whose problems are checked; default: {default_task_seeds_text}. Task seed 40 is not in the"
+        " default because the cost estimate of the gate used it before criterion 1 was revised, and task seeds 20 to 39"
+        " and 50 to 52 stay for the confirmatory runs of the search and their pilot.",
     )
     parser.add_argument(
         "--families",
@@ -709,6 +825,21 @@ def _three_decimals_or_none(value: Optional[float]) -> str:
     return "none" if value is None or math.isnan(value) else f"{value:.3f}"
 
 
+def _three_or_more_decimals_or_none(value: Optional[float], threshold: float) -> str:
+    """The value with three decimals, or with as many more as it takes to tell it from ``threshold`` when it is not the
+    threshold and three decimals show it as the threshold; "none" for a missing value. 17 decimals tell any two floats
+    between 0.1 and 1 apart. A correlation just below the threshold of criterion 1 then never reads as the threshold on
+    a FAIL line, nor one just above it on a PASS line."""
+    if value is None or math.isnan(value):
+        return "none"
+    decimal_count = 3
+    while (
+        value != threshold and decimal_count < 17 and f"{value:.{decimal_count}f}" == f"{threshold:.{decimal_count}f}"
+    ):
+        decimal_count += 1
+    return f"{value:.{decimal_count}f}"
+
+
 def verdict_lines(results: Dict[int, Dict[str, Dict]]) -> List[str]:
     """One line per task seed, family and criterion."""
     lines = []
@@ -718,11 +849,13 @@ def verdict_lines(results: Dict[int, Dict[str, Dict]]) -> List[str]:
             separation = family_result["criteria"]["separation"]
             rise = family_result["criteria"]["rise_of_validation_loss"]
             prefix = f"task seed {task_seed}  {family:<32}"
+            deciding_correlation = _three_or_more_decimals_or_none(
+                ranking["spearman_rank_correlation_over_the_competitive_half"], LOWEST_RANK_CORRELATION
+            )
             lines.append(
-                f"{prefix}  ranking     {_verdict(ranking['passes'])}  Spearman"
-                f" {_three_decimals_or_none(ranking['spearman_rank_correlation'])} over"
-                f" {ranking['reference_rule_count']} reference rules (at least {LOWEST_RANK_CORRELATION}); regret"
-                f" {_three_decimals_or_none(ranking['regret'])}"
+                f"{prefix}  ranking     {_verdict(ranking['passes'])}  Spearman {deciding_correlation} over the"
+                f" competitive half, {ranking['competitive_rule_count']} of {ranking['reference_rule_count']} reference"
+                f" rules (at least {LOWEST_RANK_CORRELATION}); regret {_three_decimals_or_none(ranking['regret'])}"
             )
             lines.append(
                 f"{prefix}  separation  {_verdict(separation['passes'])}  {separation['separated_pair_count']} of"
@@ -796,6 +929,7 @@ def check_problem_families(args: argparse.Namespace, parser: argparse.ArgumentPa
         "environment": evolve_update_rules.environment_description(),
         "thresholds": {
             "lowest_rank_correlation": LOWEST_RANK_CORRELATION,
+            "competitive_half": COMPETITIVE_HALF_DEFINITION,
             "separation_level": SEPARATION_LEVEL,
             "smallest_separated_pair_count": SMALLEST_SEPARATED_PAIR_COUNT,
             "largest_rise_fraction": LARGEST_RISE_FRACTION,

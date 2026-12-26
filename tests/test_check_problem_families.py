@@ -1,8 +1,11 @@
 """Tests of scripts/check_problem_families.py, the benchmark gate of the problem families: the three criterion
-functions on constructed values with their boundaries, the thresholds and defaults of the brief, the eligibility of
-families over task seeds, the arguments that the script refuses or accepts, check_problem_families with check_family
-replaced, check_family on the tiny least-squares problems with parts replaced and one run on a tiny configuration
-(every family, 3 problems, 5 and 8 steps, one task seed; about 15 s on a busy machine)."""
+functions on constructed values with their boundaries, the rank correlation of the gate against scipy.stats.spearmanr
+and exact arithmetic, the competitive half of the reference set over which criterion 1 is decided, the thresholds and
+defaults of the briefs, the help of --task-seeds, the length of the lines of the script, the eligibility of families
+over task seeds, the arguments that the script refuses or accepts, the printed line of criterion 1,
+check_problem_families with check_family replaced, check_family on the tiny least-squares problems with parts replaced
+and one run on a tiny configuration (every family, 3 problems, 5 and 8 steps, one task seed; about 15 s on a busy
+machine)."""
 
 from __future__ import annotations
 
@@ -13,11 +16,14 @@ import itertools
 import json
 import logging
 import math
+import tomllib
+from fractions import Fraction
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pytest
 from conftest import load_script
+from scipy.stats import rankdata, spearmanr
 
 import evolve_update_rules
 from update_rule_evaluation import (
@@ -34,6 +40,8 @@ from update_rule_statistics import exact_signed_rank_test
 
 gate = load_script("check_problem_families")
 
+# Task seed 40 is not a default task seed of the gate, so the tiny run scores no rule on problems of the default task
+# seeds.
 TINY_TASK_SEED = 40
 TINY_PROBLEMS = 3
 TINY_STEPS = 5
@@ -49,18 +57,201 @@ def problem_digests_of(problems) -> List[str]:
 
 
 # --------------------------------------------------------------------------------------------------
-# Criterion 1: ranking
+# Criterion 1: ranking over the competitive half of the reference set
 # --------------------------------------------------------------------------------------------------
 def values_with_ranks(ranks, scale=1.0):
     """Values whose ranks are ``ranks``: a monotone transformation of them, so that only the ranks are equal."""
     return [scale * (rank**3) - 7.0 for rank in ranks]
 
 
+def ranks_after_swaps(rule_count, swaps):
+    """The ranks 1 to ``rule_count`` with the ranks at the given disjoint pairs of positions swapped. Swapping the ranks
+    at the positions i and j adds 2 (j - i)^2 to the sum of squared rank differences."""
+    ranks = list(range(1, rule_count + 1))
+    for first_position, second_position in swaps:
+        ranks[first_position], ranks[second_position] = ranks[second_position], ranks[first_position]
+    return ranks
+
+
+def with_a_worse_half(competitive_meta_training_means, competitive_held_out_means):
+    """Meta-training and held-out family means of a reference set whose competitive half is the given rules.
+
+    As many rules again have higher means than every given rule on both problem sets and the same order on both, so
+    that the correlation over the whole reference set differs from the one over the competitive half. They come first
+    and alternate with the given rules, so that the competitive half is not a block of positions."""
+    rule_count = len(competitive_meta_training_means)
+    worse_meta_training_means = [max(competitive_meta_training_means) + 1.0 + index for index in range(rule_count)]
+    worse_held_out_means = [max(competitive_held_out_means) + 1.0 + index for index in range(rule_count)]
+    meta_training_means = [
+        mean for pair in zip(worse_meta_training_means, competitive_meta_training_means) for mean in pair
+    ]
+    held_out_means = [mean for pair in zip(worse_held_out_means, competitive_held_out_means) for mean in pair]
+    return meta_training_means, held_out_means
+
+
+@pytest.mark.parametrize(
+    "meta_training_means, competitive_half_indices",
+    [
+        # an odd number of rules: ceil(5 / 2) = 3 of them
+        ([-0.6, -1.2, -0.1, -1.7, -0.9], [1, 3, 4]),
+        # an even number: 6 / 2 = 3 of them
+        ([-0.6, -1.2, -0.1, -1.7, -0.9, -1.1], [1, 3, 5]),
+        # equal means at the cut keep the order of the reference set: the earlier rule is in the competitive half
+        ([-0.5, -0.7, -0.9, -0.7], [1, 2]),
+        ([-0.7, -0.7, -0.7], [0, 1]),
+        ([-0.8, -0.3, -0.3, -0.3, -1.1], [0, 1, 4]),
+        # a reference set of one rule, of two rules and of none
+        ([-0.3], [0]),
+        ([-0.2, -0.3], [1]),
+        ([-0.3, -0.3], [0]),
+        ([], []),
+    ],
+)
+def test_the_competitive_half_is_the_ceil_of_half_the_rules_with_the_lowest_meta_training_means(
+    meta_training_means, competitive_half_indices
+):
+    assert gate.competitive_half_indices(meta_training_means) == competitive_half_indices
+    # held-out means that fall and that rise with the position: where rules with equal meta-training means lie on both
+    # sides of the cut, ordering them by their held-out means, either way, changes the competitive half in one call
+    for held_out_step in (-0.1, 0.1):
+        held_out_means = [held_out_step * index for index in range(len(meta_training_means))]
+        result = gate.ranking_criterion(meta_training_means, held_out_means)
+        assert result["competitive_half_indices"] == competitive_half_indices
+        assert result["reference_rule_count"] == len(meta_training_means)
+        assert result["competitive_rule_count"] == len(competitive_half_indices)
+
+
+def test_no_rule_of_the_competitive_half_has_a_higher_meta_training_mean_than_a_rule_outside_it():
+    random_generator = np.random.default_rng(0)
+    pair_count_with_equal_means_across_the_cut = 0
+    for rule_count in range(1, 60):
+        # means rounded to one decimal, so that equal means occur
+        meta_training_means = list(np.round(random_generator.normal(-1.0, 0.5, size=rule_count), 1))
+        competitive_indices = gate.competitive_half_indices(meta_training_means)
+        assert len(competitive_indices) == math.ceil(rule_count / 2)
+        assert competitive_indices == sorted(set(competitive_indices))
+        indices_outside_the_half = [index for index in range(rule_count) if index not in competitive_indices]
+        for competitive_index, index_outside_the_half in itertools.product(
+            competitive_indices, indices_outside_the_half
+        ):
+            assert meta_training_means[competitive_index] <= meta_training_means[index_outside_the_half]
+            if meta_training_means[competitive_index] == meta_training_means[index_outside_the_half]:
+                # of equal means, the rule earlier in the reference set is in the competitive half
+                assert competitive_index < index_outside_the_half
+                pair_count_with_equal_means_across_the_cut += 1
+    assert pair_count_with_equal_means_across_the_cut > 0
+
+
+# Ten rules in the order of a reference set: those with the meta-training ranks 1 to 5, the competitive half, alternate
+# with those with the ranks 6 to 10.
+TEN_META_TRAINING_RANKS = [6, 1, 7, 2, 8, 3, 9, 4, 10, 5]
+
+
+@pytest.mark.parametrize(
+    "held_out_ranks, correlation_over_the_reference_set, correlation_over_the_competitive_half, passes",
+    [
+        # the competitive half reversed, the other rules in order: squared rank differences 16 + 4 + 0 + 4 + 16 = 40
+        # over the whole reference set, 1 - 6 * 40 / 990 = 0.758
+        ([6, 5, 7, 4, 8, 3, 9, 2, 10, 1], 1.0 - 6.0 * 40.0 / 990.0, -1.0, False),
+        # the competitive half in order at the held-out ranks 2, 4, 6, 8 and 10, the other rules between them: squared
+        # rank differences 25 + 1 + 16 + 4 + 9 + 9 + 4 + 16 + 1 + 25 = 110, 1 - 6 * 110 / 990 = 0.333
+        ([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 1.0 - 6.0 * 110.0 / 990.0, 1.0, True),
+        # the competitive half at the held-out ranks 1, 2, 10, 4 and 3 of the whole reference set, which are 1, 2, 5, 4
+        # and 3 among its own rules: 1 - 6 * (0 + 0 + 4 + 0 + 4) / (5 * 24) = 0.6, while Pearson's correlation of their
+        # ranks in the whole reference set would be 0.268. Over the whole reference set the squared rank differences
+        # add up to 58.
+        ([5, 1, 6, 2, 7, 10, 8, 4, 9, 3], 1.0 - 6.0 * 58.0 / 990.0, 0.6, True),
+    ],
+)
+def test_the_ranking_is_decided_over_the_competitive_half_and_not_over_the_whole_reference_set(
+    held_out_ranks, correlation_over_the_reference_set, correlation_over_the_competitive_half, passes
+):
+    result = gate.ranking_criterion(values_with_ranks(TEN_META_TRAINING_RANKS), values_with_ranks(held_out_ranks, 0.01))
+    assert result["competitive_half_indices"] == [1, 3, 5, 7, 9]
+    assert result["spearman_rank_correlation_over_the_reference_set"] == pytest.approx(
+        correlation_over_the_reference_set
+    )
+    assert result["spearman_rank_correlation_over_the_competitive_half"] == pytest.approx(
+        correlation_over_the_competitive_half
+    )
+    assert result["passes"] is passes
+
+
+def test_the_ranking_of_an_odd_number_of_rules_is_decided_over_the_ceil_of_half_of_them():
+    # Seven rules: the competitive half is the rules with the meta-training ranks 1 to 4, at the positions 1, 3, 5 and
+    # 6, whose held-out ranks among themselves are 2, 1, 3 and 4: 1 - 6 * 2 / (4 * 15) = 0.8. Over the rules with the
+    # meta-training ranks 1 to 3 alone the correlation would be 1 - 6 * 2 / (3 * 8) = 0.5 and the ranking would fail.
+    result = gate.ranking_criterion(
+        values_with_ranks([5, 1, 6, 2, 7, 3, 4]), values_with_ranks([5, 2, 6, 1, 7, 3, 4], 0.01)
+    )
+    assert result["competitive_half_indices"] == [1, 3, 5, 6]
+    assert result["competitive_rule_count"] == 4
+    assert result["spearman_rank_correlation_over_the_competitive_half"] == pytest.approx(0.8)
+    assert result["passes"] is True
+
+
+def test_the_ranking_records_the_correlations_over_the_reference_set_and_over_the_tuned_seed_rules():
+    meta_training_means = values_with_ranks(TEN_META_TRAINING_RANKS)
+    held_out_means = values_with_ranks([6, 5, 7, 4, 8, 3, 9, 2, 10, 1], 0.01)
+    # the tuned seed rules at the positions 0, 3, 5 and 8 have the meta-training ranks 6, 2, 3 and 10 and the held-out
+    # ranks 6, 4, 3 and 10, among themselves 3, 1, 2, 4 and 3, 2, 1, 4: 1 - 6 * 2 / (4 * 15) = 0.8
+    result = gate.ranking_criterion(meta_training_means, held_out_means, [0, 3, 5, 8])
+    assert result["reference_rule_count"] == 10
+    assert result["competitive_rule_count"] == 5
+    assert result["tuned_seed_rule_count"] == 4
+    assert result["spearman_rank_correlation_over_the_tuned_seed_rules"] == pytest.approx(0.8)
+    assert result["spearman_rank_correlation_over_the_reference_set"] == pytest.approx(1.0 - 6.0 * 40.0 / 990.0)
+    # over the tuned seed rules and over the whole reference set the ranking would pass; the competitive half decides
+    assert result["spearman_rank_correlation_over_the_competitive_half"] == pytest.approx(-1.0)
+    assert result["passes"] is False
+    # NaN for fewer than two tuned seed rules in the reference set
+    for tuned_seed_rule_indices in ([], [4]):
+        result = gate.ranking_criterion(meta_training_means, held_out_means, tuned_seed_rule_indices)
+        assert result["tuned_seed_rule_count"] == len(tuned_seed_rule_indices)
+        assert math.isnan(result["spearman_rank_correlation_over_the_tuned_seed_rules"])
+
+
 def test_a_rank_correlation_of_exactly_the_threshold_passes():
-    # 1 - 6 * (0 + 4 + 0 + 4 + 0) / (5 * 24) = 0.6
-    result = gate.ranking_criterion(values_with_ranks([1, 2, 3, 4, 5]), values_with_ranks([1, 4, 3, 2, 5], 0.01))
-    assert result["reference_rule_count"] == 5
-    assert result["spearman_rank_correlation"] == pytest.approx(0.6, abs=1e-12)
+    # over the competitive half: 1 - 6 * (0 + 4 + 0 + 4 + 0) / (5 * 24) = 0.6
+    result = gate.ranking_criterion(
+        *with_a_worse_half(values_with_ranks([1, 2, 3, 4, 5]), values_with_ranks([1, 4, 3, 2, 5], 0.01))
+    )
+    assert result["reference_rule_count"] == 10
+    assert result["competitive_rule_count"] == 5
+    assert result["competitive_half_indices"] == [1, 3, 5, 7, 9]
+    assert result["spearman_rank_correlation_over_the_competitive_half"] == pytest.approx(0.6, abs=1e-12)
+    assert result["passes"] is True
+
+
+# Disjoint swaps whose squared rank differences add up to m (m^2 - 1) / 15 for m rules, so that Spearman's correlation
+# is exactly 3 / 5, at the sizes up to 90 rules at which scipy.stats.spearmanr computes it as 0.5999999999999999.
+EXACT_THRESHOLD_SWAPS_BY_RULE_COUNT = {
+    26: [(0, 24), (1, 4)],
+    29: [(0, 28), (1, 6), (2, 3), (4, 5), (7, 8)],
+    51: [(0, 50), (1, 44), (2, 10), (3, 5), (6, 7), (8, 9), (11, 12)],
+    61: [(0, 60), (1, 59), (2, 26), (3, 7), (4, 6), (8, 10)],
+    71: [(0, 70), (1, 69), (2, 51), (3, 4), (5, 6), (7, 8)],
+    75: [(0, 74), (1, 73), (2, 60), (3, 9)],
+}
+
+
+def exact_threshold_ranking(rule_count):
+    """Criterion 1 on a reference set whose competitive half of ``rule_count`` rules has a correlation of exactly
+    3 / 5."""
+    held_out_ranks = ranks_after_swaps(rule_count, EXACT_THRESHOLD_SWAPS_BY_RULE_COUNT[rule_count])
+    squared_rank_differences = sum((rank - position - 1) ** 2 for position, rank in enumerate(held_out_ranks))
+    assert 15 * squared_rank_differences == rule_count * (rule_count**2 - 1)
+    return gate.ranking_criterion(
+        *with_a_worse_half(values_with_ranks(range(1, rule_count + 1)), values_with_ranks(held_out_ranks, 0.0001))
+    )
+
+
+@pytest.mark.parametrize("rule_count", list(EXACT_THRESHOLD_SWAPS_BY_RULE_COUNT))
+def test_a_rank_correlation_of_exactly_the_threshold_passes_where_scipy_computes_it_below_the_threshold(rule_count):
+    result = exact_threshold_ranking(rule_count)
+    assert result["competitive_rule_count"] == rule_count
+    # the float nearest to 3 / 5, which is the threshold
+    assert result["spearman_rank_correlation_over_the_competitive_half"] == 0.6
     assert result["passes"] is True
 
 
@@ -74,47 +265,142 @@ def test_a_rank_correlation_of_exactly_the_threshold_passes():
     ],
 )
 def test_the_ranking_boundary_with_ten_rules(held_out_ranks, correlation, passes):
-    result = gate.ranking_criterion(values_with_ranks(range(1, 11)), values_with_ranks(held_out_ranks, 0.001))
-    assert result["spearman_rank_correlation"] == pytest.approx(correlation, abs=1e-12)
+    # ten rules in the competitive half of a reference set of twenty
+    result = gate.ranking_criterion(
+        *with_a_worse_half(values_with_ranks(range(1, 11)), values_with_ranks(held_out_ranks, 0.001))
+    )
+    assert result["competitive_rule_count"] == 10
+    assert result["spearman_rank_correlation_over_the_competitive_half"] == pytest.approx(correlation, abs=1e-12)
     assert result["passes"] is passes
 
 
+# 100 rules in the competitive half. These disjoint swaps add 66662 to the sum of squared rank differences, so the
+# correlation is 1 - 6 * 66662 / (100 * 9999) = 0.599988.
+JUST_BELOW_THE_THRESHOLD_SWAPS = [(0, 99), (1, 98), (2, 97), (3, 74), (75, 82), (83, 85), (86, 87), (88, 89)]
+
+
+def just_below_the_threshold_ranking():
+    """Criterion 1 on a reference set of 200 rules whose competitive half has a correlation of 0.599988."""
+    held_out_ranks = ranks_after_swaps(100, JUST_BELOW_THE_THRESHOLD_SWAPS)
+    return gate.ranking_criterion(
+        *with_a_worse_half(values_with_ranks(range(1, 101)), values_with_ranks(held_out_ranks, 0.001))
+    )
+
+
 def test_a_rank_correlation_just_below_the_threshold_fails():
-    # 100 rules. Swapping the ranks at positions i and j adds 2 * (j - i)^2 to the sum of squared rank differences;
-    # these disjoint swaps add 66662, so the correlation is 1 - 6 * 66662 / (100 * 9999) = 0.599988
-    held_out_ranks = list(range(1, 101))
-    for first_position, second_position in [(0, 99), (1, 98), (2, 97), (3, 74), (75, 82), (83, 85), (86, 87), (88, 89)]:
-        held_out_ranks[first_position], held_out_ranks[second_position] = (
-            held_out_ranks[second_position],
-            held_out_ranks[first_position],
-        )
-    result = gate.ranking_criterion(values_with_ranks(range(1, 101)), values_with_ranks(held_out_ranks, 0.001))
-    assert result["spearman_rank_correlation"] == pytest.approx(1.0 - 6.0 * 66662.0 / 999900.0, abs=1e-12)
-    assert result["spearman_rank_correlation"] < 0.6
+    result = just_below_the_threshold_ranking()
+    assert result["competitive_rule_count"] == 100
+    correlation = result["spearman_rank_correlation_over_the_competitive_half"]
+    assert correlation == pytest.approx(1.0 - 6.0 * 66662.0 / 999900.0, abs=1e-12)
+    assert correlation < 0.6
+    # the other 100 rules keep their order on both problem sets: over the whole reference set the ranking would pass
+    assert result["spearman_rank_correlation_over_the_reference_set"] > 0.6
     assert result["passes"] is False
 
 
 def test_tied_values_share_their_mean_rank():
-    # The mean ranks are (4, 6, 1.5, 1.5, 4, 4) and (5, 3, 1.5, 1.5, 5, 5): their deviations from the mean rank 3.5
-    # give a covariance sum of 9 and variance sums of 15 and 15, so Pearson's correlation of the ranks is 9 / 15.
-    result = gate.ranking_criterion([2.0, 3.0, 0.0, 0.0, 2.0, 2.0], [3.0, 2.0, 0.0, 0.0, 3.0, 3.0])
-    assert result["spearman_rank_correlation"] == pytest.approx(0.6, abs=1e-12)
+    # In the competitive half the mean ranks are (4, 6, 1.5, 1.5, 4, 4) and (5, 3, 1.5, 1.5, 5, 5): their deviations
+    # from the mean rank 3.5 give a covariance sum of 9 and variance sums of 15 and 15, so Pearson's correlation of the
+    # ranks is 9 / 15.
+    result = gate.ranking_criterion(*with_a_worse_half([2.0, 3.0, 0.0, 0.0, 2.0, 2.0], [3.0, 2.0, 0.0, 0.0, 3.0, 3.0]))
+    assert result["competitive_half_indices"] == [1, 3, 5, 7, 9, 11]
+    assert result["spearman_rank_correlation_over_the_competitive_half"] == pytest.approx(0.6, abs=1e-12)
     assert result["passes"] is True
 
 
+def correlation_is_at_least_three_fifths_in_exact_arithmetic(first_values, second_values) -> bool:
+    """Whether Spearman's rank correlation of the paired values is at least 3 / 5 (the threshold 0.6) in exact
+    arithmetic: the mean ranks of scipy.stats.rankdata as fractions and Pearson's correlation compared through its
+    square."""
+    mean_rank = Fraction(len(first_values) + 1, 2)
+    first_deviations = [Fraction(rank) - mean_rank for rank in rankdata(first_values)]
+    second_deviations = [Fraction(rank) - mean_rank for rank in rankdata(second_values)]
+    product_sum = sum(
+        first_deviation * second_deviation
+        for first_deviation, second_deviation in zip(first_deviations, second_deviations)
+    )
+    first_square_sum = sum(deviation * deviation for deviation in first_deviations)
+    second_square_sum = sum(deviation * deviation for deviation in second_deviations)
+    return product_sum >= 0 and product_sum * product_sum >= Fraction(9, 25) * first_square_sum * second_square_sum
+
+
+def test_the_rank_correlation_is_that_of_scipy_and_meets_the_threshold_as_in_exact_arithmetic():
+    # random values with many, some or almost no equal ones (3, 10 or a million possible values), at the sizes of a
+    # competitive half (2 to 90 rules)
+    random_generator = np.random.default_rng(0)
+    compared_count = 0
+    for _ in range(600):
+        rule_count = int(random_generator.integers(2, 91))
+        possible_value_count = int(random_generator.choice([3, 10, 1_000_000]))
+        first_values = [float(value) for value in random_generator.integers(0, possible_value_count, size=rule_count)]
+        second_values = [float(value) for value in random_generator.integers(0, possible_value_count, size=rule_count)]
+        correlation = gate.spearman_rank_correlation(first_values, second_values)
+        if len(set(first_values)) == 1 or len(set(second_values)) == 1:
+            assert math.isnan(correlation)
+            continue
+        assert correlation == pytest.approx(spearmanr(first_values, second_values).statistic, abs=1e-12)
+        assert (correlation >= gate.LOWEST_RANK_CORRELATION) is (
+            correlation_is_at_least_three_fifths_in_exact_arithmetic(first_values, second_values)
+        )
+        compared_count += 1
+    assert compared_count > 500
+    # values at and next to the threshold: exactly 3 / 5 without and with equal values, and 0.599988
+    value_pairs_at_the_threshold = [
+        (list(range(1, rule_count + 1)), ranks_after_swaps(rule_count, swaps))
+        for rule_count, swaps in EXACT_THRESHOLD_SWAPS_BY_RULE_COUNT.items()
+    ]
+    value_pairs_at_the_threshold.append(([2.0, 3.0, 0.0, 0.0, 2.0, 2.0], [3.0, 2.0, 0.0, 0.0, 3.0, 3.0]))
+    value_pairs_at_the_threshold.append((list(range(1, 101)), ranks_after_swaps(100, JUST_BELOW_THE_THRESHOLD_SWAPS)))
+    for first_values, second_values in value_pairs_at_the_threshold:
+        correlation = gate.spearman_rank_correlation(first_values, second_values)
+        assert (correlation >= gate.LOWEST_RANK_CORRELATION) is (
+            correlation_is_at_least_three_fifths_in_exact_arithmetic(first_values, second_values)
+        )
+    # a NaN value gives NaN, as scipy.stats.spearmanr gives
+    assert math.isnan(gate.spearman_rank_correlation([-1.0, float("nan"), -3.0], [-1.0, -2.0, -3.0]))
+
+
 @pytest.mark.parametrize(
-    "meta_training_means, held_out_means",
-    [([], []), ([-1.0], [-2.0]), ([-1.0, -2.0, -3.0], [-0.5, -0.5, -0.5]), ([-1.0, -1.0], [-0.2, -0.5])],
+    "meta_training_means, held_out_means, correlation_over_the_reference_set",
+    [
+        ([], [], float("nan")),
+        ([-1.0], [-2.0], float("nan")),
+        ([-1.0, -2.0, -3.0], [-0.5, -0.5, -0.5], float("nan")),
+        ([-1.0, -1.0], [-0.2, -0.5], float("nan")),
+        # a competitive half of one rule
+        ([-1.0, -2.0], [-0.2, -0.5], 1.0),
+        # equal held-out means in the competitive half, the rules at -4 and -3
+        ([-1.0, -2.0, -3.0, -4.0], [-0.1, -0.2, -0.5, -0.5], math.sqrt(0.9)),
+        # equal meta-training means in the competitive half, the rules at -1
+        ([-1.0, -1.0, -0.5], [-0.2, -0.5, -0.1], math.sqrt(0.75)),
+    ],
 )
-def test_without_a_rank_correlation_the_ranking_fails(meta_training_means, held_out_means):
+def test_without_a_rank_correlation_over_the_competitive_half_the_ranking_fails(
+    meta_training_means, held_out_means, correlation_over_the_reference_set
+):
     result = gate.ranking_criterion(meta_training_means, held_out_means)
-    assert math.isnan(result["spearman_rank_correlation"])
+    assert math.isnan(result["spearman_rank_correlation_over_the_competitive_half"])
     assert result["passes"] is False
+    assert result["spearman_rank_correlation_over_the_reference_set"] == pytest.approx(
+        correlation_over_the_reference_set, nan_ok=True
+    )
+
+
+@pytest.mark.parametrize(
+    "meta_training_means, held_out_means", [([-1.0, -2.0, -3.0], [-1.0, -2.0]), ([-1.0, -2.0], [-1.0, -2.0, -3.0])]
+)
+def test_the_ranking_refuses_family_means_of_unequal_length(meta_training_means, held_out_means):
+    # refused before a position of the competitive half is looked up in the shorter sequence
+    message = f"{len(meta_training_means)} values cannot be paired with {len(held_out_means)}"
+    with pytest.raises(ValueError, match=message):
+        gate.ranking_criterion(meta_training_means, held_out_means)
 
 
 def test_the_regret_is_the_held_out_mean_of_the_rule_ranked_first_minus_the_lowest():
-    # rules 1 and 3 tie on meta-training: the first of them is ranked first
+    # Rules 1 and 3 tie on meta-training: the first of them is ranked first. The rule lowest on held-out problems,
+    # rule 2, is not in the competitive half (rules 1 and 3): the regret is taken over the whole reference set.
     result = gate.ranking_criterion([0.1, -0.5, 0.3, -0.5], [-0.2, -0.1, -0.4, -0.3])
+    assert result["competitive_half_indices"] == [1, 3]
     assert result["index_ranked_first_on_meta_training"] == 1
     assert result["index_lowest_on_held_out"] == 2
     assert result["regret"] == pytest.approx(-0.1 - -0.4)
@@ -365,8 +651,11 @@ def test_the_thresholds_are_those_of_the_brief():
 
 
 def test_the_defaults_are_those_of_the_brief():
+    # the revision of criterion 1 left out task seed 40, which the cost estimate used, and task seeds 20 to 39 and 50
+    # to 52, which stay for the confirmatory runs of the search and their pilot
+    assert gate.DEFAULT_TASK_SEEDS == (41, 42)
     assert vars(gate.build_argument_parser().parse_args(["--output", "gate.json"])) == {
-        "task_seeds": [40, 41],
+        "task_seeds": [41, 42],
         "families": list(PROBLEM_FAMILIES),
         "meta_training_problems": 8,
         "held_out_problems": 40,
@@ -375,6 +664,23 @@ def test_the_defaults_are_those_of_the_brief():
         "workers": 1,
         "output": "gate.json",
     }
+
+
+def test_the_help_of_the_task_seeds_names_the_default_task_seeds_and_why_task_seed_40_is_left_out():
+    help_text = " ".join(gate.build_argument_parser().format_help().split())
+    assert (
+        "Task seeds whose problems are checked; default: 41 42. Task seed 40 is not in the default because the cost"
+        " estimate of the gate used it before criterion 1 was revised, and task seeds 20 to 39 and 50 to 52 stay for"
+        " the confirmatory runs of the search and their pilot."
+    ) in help_text
+
+
+def test_no_line_of_the_script_is_longer_than_the_line_length_of_black():
+    # black does not split strings or comments: `black --check` passes a line of a long string or comment
+    pyproject = tomllib.loads((gate.REPOSITORY_DIRECTORY / "pyproject.toml").read_text())
+    line_length = pyproject["tool"]["black"]["line-length"]
+    script_lines = (gate.REPOSITORY_DIRECTORY / "scripts" / "check_problem_families.py").read_text().splitlines()
+    assert [line_number for line_number, line in enumerate(script_lines, start=1) if len(line) > line_length] == []
 
 
 # --------------------------------------------------------------------------------------------------
@@ -522,10 +828,15 @@ REPLACED_RUN_FAMILIES = list(REPLACED_RUN_VERDICTS[40])
 
 def replaced_family_result(ranking_passes: bool, separation_passes: bool, rise_passes: bool) -> Dict:
     """The part of a family result that check_problem_families reads, with the given verdicts. A family that fails
-    ranking has no rank correlation and one that fails rise has no runs, so that the output holds missing numbers."""
+    ranking has a rank correlation over the whole reference set but none over the competitive half, and one that fails
+    rise has no runs, so that the output holds missing numbers."""
     ranking = {
         "reference_rule_count": 3,
-        "spearman_rank_correlation": 1.0 if ranking_passes else float("nan"),
+        "competitive_rule_count": 2,
+        "tuned_seed_rule_count": 3,
+        "spearman_rank_correlation_over_the_competitive_half": 1.0 if ranking_passes else float("nan"),
+        "spearman_rank_correlation_over_the_reference_set": 0.5,
+        "spearman_rank_correlation_over_the_tuned_seed_rules": 0.5,
         "rule_ranked_first_on_meta_training": None,
         "rule_lowest_on_held_out": None,
         "regret": 0.0,
@@ -628,8 +939,11 @@ def test_eligibility_is_decided_over_every_task_seed_of_the_run(replaced_gate_ru
 
 
 def test_the_output_records_the_thresholds_of_the_brief(replaced_gate_run):
+    # with the definition of the competitive half from the revision of criterion 1
     assert json.loads(replaced_gate_run.written_text)["thresholds"] == {
         "lowest_rank_correlation": 0.6,
+        "competitive_half": "the ceil(n / 2) rules with the lowest meta-training family means of the n rules of the"
+        " reference set; equal means keep the order of the reference set",
         "separation_level": 0.05,
         "smallest_separated_pair_count": 10,
         "largest_rise_fraction": 0.01,
@@ -638,18 +952,22 @@ def test_the_output_records_the_thresholds_of_the_brief(replaced_gate_run):
 
 
 def test_missing_numbers_are_written_as_null_and_printed_as_none(replaced_gate_run):
-    # at task seed 41 teacher_student_streaming has no rank correlation and mixture_classification_streaming no runs
+    # at task seed 41 teacher_student_streaming has no rank correlation over the competitive half and
+    # mixture_classification_streaming no runs
+    deciding_key = "spearman_rank_correlation_over_the_competitive_half"
     returned_results = replaced_gate_run.returned["results"][41]
-    assert math.isnan(returned_results["teacher_student_streaming"]["criteria"]["ranking"]["spearman_rank_correlation"])
+    assert math.isnan(returned_results["teacher_student_streaming"]["criteria"]["ranking"][deciding_key])
     assert "NaN" not in replaced_gate_run.written_text
     written_results = json.loads(replaced_gate_run.written_text)["results"]["41"]
-    assert written_results["teacher_student_streaming"]["criteria"]["ranking"]["spearman_rank_correlation"] is None
+    assert written_results["teacher_student_streaming"]["criteria"]["ranking"][deciding_key] is None
     assert (
         written_results["mixture_classification_streaming"]["criteria"]["rise_of_validation_loss"]["rise_share"] is None
     )
     lines = replaced_gate_run.printed.splitlines()
     (ranking_line,) = [line for line in lines if line.split()[2:5] == ["41", "teacher_student_streaming", "ranking"]]
-    assert "Spearman none over 3 reference rules" in ranking_line
+    # the line gives the correlation that decides, not the one over the whole reference set (0.5), and the regret (0.0)
+    assert "Spearman none over the competitive half, 2 of 3 reference rules (at least 0.6)" in ranking_line
+    assert ranking_line.endswith("; regret 0.000")
     (rise_line,) = [line for line in lines if line.split()[2:5] == ["41", "mixture_classification_streaming", "rise"]]
     assert "0 of 0 runs rise, a share of none" in rise_line
 
@@ -659,6 +977,49 @@ def test_the_printed_numbers_have_three_decimals_and_missing_ones_read_none():
     assert gate._three_decimals_or_none(-0.0921) == "-0.092"
     assert gate._three_decimals_or_none(None) == "none"
     assert gate._three_decimals_or_none(float("nan")) == "none"
+
+
+@pytest.mark.parametrize(
+    "value, printed",
+    [
+        (0.6, "0.600"),
+        (0.75, "0.750"),
+        (-0.0921, "-0.092"),
+        # three decimals would show these values as the threshold
+        (1.0 - 6.0 * 66662.0 / 999900.0, "0.59999"),
+        (0.6000004, "0.6000004"),
+        (0.5999999999999999, "0.5999999999999999"),
+        (0.6000000000000001, "0.6000000000000001"),
+        (None, "none"),
+        (float("nan"), "none"),
+    ],
+)
+def test_the_deciding_correlation_is_printed_with_the_decimals_that_tell_it_from_the_threshold(value, printed):
+    assert gate._three_or_more_decimals_or_none(value, 0.6) == printed
+
+
+@pytest.mark.parametrize(
+    "build_the_ranking, printed_verdict_and_correlation",
+    [
+        # 0.599988: three decimals would print 0.600 on a FAIL line
+        (just_below_the_threshold_ranking, "FAIL  Spearman 0.59999 over the competitive half, 100 of 200"),
+        # exactly 3 / 5 over 26 rules, which scipy.stats.spearmanr computes as 0.5999999999999999
+        (lambda: exact_threshold_ranking(26), "PASS  Spearman 0.600 over the competitive half, 26 of 52"),
+    ],
+    ids=["just_below_the_threshold", "exactly_the_threshold_over_26_rules"],
+)
+def test_the_ranking_line_does_not_print_a_correlation_on_the_other_side_of_the_threshold(
+    build_the_ranking, printed_verdict_and_correlation
+):
+    family_result = {
+        "criteria": {
+            "ranking": build_the_ranking(),
+            "separation": gate.separation_criterion([0.5] * 45),
+            "rise_of_validation_loss": gate.rise_criterion([-1.0], [-2.0], [False], [False]),
+        }
+    }
+    ranking_line = gate.verdict_lines({0: {"least_squares": family_result}})[0]
+    assert f"ranking     {printed_verdict_and_correlation} reference rules (at least 0.6)" in ranking_line
 
 
 def test_a_change_of_the_code_during_the_run_is_recorded(tmp_path, monkeypatch):
@@ -752,6 +1113,7 @@ def test_the_tiny_run_writes_a_json_file_with_every_key(tiny_gate_run):
     assert written["code_changed_during_run"] is False and written["code_differences"] == []
     assert set(written["thresholds"]) == {
         "lowest_rank_correlation",
+        "competitive_half",
         "separation_level",
         "smallest_separated_pair_count",
         "largest_rise_fraction",
@@ -789,7 +1151,11 @@ def test_the_tiny_run_writes_a_json_file_with_every_key(tiny_gate_run):
         criteria = family_result["criteria"]
         assert set(criteria["ranking"]) == {
             "reference_rule_count",
-            "spearman_rank_correlation",
+            "competitive_rule_count",
+            "tuned_seed_rule_count",
+            "spearman_rank_correlation_over_the_competitive_half",
+            "spearman_rank_correlation_over_the_reference_set",
+            "spearman_rank_correlation_over_the_tuned_seed_rules",
             "passes",
             "regret",
             "rule_ranked_first_on_meta_training",
@@ -893,12 +1259,48 @@ def test_the_criteria_of_the_tiny_run_follow_from_its_recorded_values(tiny_gate_
         reference_set = family_result["reference_set"]
         tuned_seed_rules = family_result["tuned_seed_rules"]
         criteria = family_result["criteria"]
+        reference_rules = [(entry["seed_rule"], entry["learning_rate_factor"]) for entry in reference_set]
+        tuned_seed_rule_indices = [
+            reference_rules.index((seed_rule, record["learning_rate_factor"]))
+            for seed_rule, record in tuned_seed_rules.items()
+            if (seed_rule, record["learning_rate_factor"]) in reference_rules
+        ]
         ranking = gate.ranking_criterion(
             [entry["meta_training_family_mean"] for entry in reference_set],
             [entry["held_out_family_mean"]["steps"] for entry in reference_set],
+            tuned_seed_rule_indices,
         )
-        for key in ("reference_rule_count", "spearman_rank_correlation", "passes", "regret"):
-            assert criteria["ranking"][key] == ranking[key], (family, key)
+        for key in (
+            "reference_rule_count",
+            "competitive_rule_count",
+            "tuned_seed_rule_count",
+            "spearman_rank_correlation_over_the_competitive_half",
+            "spearman_rank_correlation_over_the_reference_set",
+            "spearman_rank_correlation_over_the_tuned_seed_rules",
+            "passes",
+            "regret",
+        ):
+            assert criteria["ranking"][key] == evolve_update_rules.json_ready(ranking[key]), (family, key)
+        assert criteria["ranking"]["tuned_seed_rule_count"] == sum(
+            record["in_reference_set"] for record in tuned_seed_rules.values()
+        )
+        assert [entry["in_competitive_half"] for entry in reference_set] == [
+            index in ranking["competitive_half_indices"] for index in range(len(reference_set))
+        ]
+        # the flags and the deciding correlation without the functions of the gate: a stable sort of the meta-training
+        # means and scipy.stats.spearmanr over the flagged rules
+        meta_training_means = [entry["meta_training_family_mean"] for entry in reference_set]
+        held_out_means = [entry["held_out_family_mean"]["steps"] for entry in reference_set]
+        indices_by_mean = sorted(range(len(reference_set)), key=lambda index: meta_training_means[index])
+        flagged_indices = [index for index, entry in enumerate(reference_set) if entry["in_competitive_half"]]
+        assert flagged_indices == sorted(indices_by_mean[: math.ceil(len(reference_set) / 2)]), family
+        assert criteria["ranking"]["spearman_rank_correlation_over_the_competitive_half"] == pytest.approx(
+            spearmanr(
+                [meta_training_means[index] for index in flagged_indices],
+                [held_out_means[index] for index in flagged_indices],
+            ).statistic,
+            nan_ok=True,
+        ), family
         for key, index_key in (
             ("rule_ranked_first_on_meta_training", "index_ranked_first_on_meta_training"),
             ("rule_lowest_on_held_out", "index_lowest_on_held_out"),
@@ -980,6 +1382,16 @@ def test_the_tiny_run_prints_one_line_per_task_seed_family_and_criterion_and_the
             words = lines[3 * family_index + criterion_index].split()
             verdict = "PASS" if family_result["criteria"][criterion_name]["passes"] else "FAIL"
             assert words[:6] == ["task", "seed", str(TINY_TASK_SEED), family, label, verdict]
+        # the line of criterion 1 gives the correlation that decides, the size of the competitive half and the regret
+        ranking = tiny_gate_run.returned["results"][TINY_TASK_SEED][family]["criteria"]["ranking"]
+        deciding_correlation = gate._three_or_more_decimals_or_none(
+            ranking["spearman_rank_correlation_over_the_competitive_half"], 0.6
+        )
+        assert (
+            f"Spearman {deciding_correlation} over the competitive half, {ranking['competitive_rule_count']} of"
+            f" {ranking['reference_rule_count']} reference rules (at least 0.6)"
+        ) in lines[3 * family_index]
+        assert lines[3 * family_index].endswith(f"; regret {gate._three_decimals_or_none(ranking['regret'])}")
     written = tiny_gate_run.written
     assert lines[-2] == "eligible training families: " + (", ".join(written["eligible_training_families"]) or "none")
     assert lines[-1] == "eligible held-out families: " + (", ".join(written["eligible_held_out_families"]) or "none")
@@ -1025,7 +1437,9 @@ def test_check_family_counts_the_p_values_it_stores_and_judges_each_role_by_its_
     real_ranking_criterion, real_rise_criterion_of_scores = gate.ranking_criterion, gate.rise_criterion_of_scores
     monkeypatch.setattr(gate, "pairwise_two_sided_p_values", constructed_p_values)
     monkeypatch.setattr(
-        gate, "ranking_criterion", lambda *means: {**real_ranking_criterion(*means), "passes": ranking_passes}
+        gate,
+        "ranking_criterion",
+        lambda *arguments: {**real_ranking_criterion(*arguments), "passes": ranking_passes},
     )
     monkeypatch.setattr(
         gate,
@@ -1068,6 +1482,24 @@ def test_a_tuned_seed_rule_that_is_not_valid_on_meta_training_is_left_out_of_the
     for seed_rule, tuned_seed_rule_record in record["tuned_seed_rules"].items():
         tuned_rule = {"seed_rule": seed_rule, "learning_rate_factor": tuned_seed_rule_record["learning_rate_factor"]}
         assert tuned_seed_rule_record["in_reference_set"] is (tuned_rule in reference_rules)
+    # the correlation over the tuned seed rules is taken over those that are in the reference set, sgd left out
+    tuned_seed_rule_count_in_the_reference_set = sum(
+        tuned_seed_rule_record["in_reference_set"] for tuned_seed_rule_record in record["tuned_seed_rules"].values()
+    )
+    assert tuned_seed_rule_count_in_the_reference_set < len(SEED_RULES)
+    assert record["criteria"]["ranking"]["tuned_seed_rule_count"] == tuned_seed_rule_count_in_the_reference_set
+    reference_entries_of_the_tuned_seed_rules = [
+        entry
+        for entry in record["reference_set"]
+        if entry["learning_rate_factor"] == record["tuned_factors"][entry["seed_rule"]]
+    ]
+    assert len(reference_entries_of_the_tuned_seed_rules) == tuned_seed_rule_count_in_the_reference_set
+    assert record["criteria"]["ranking"]["spearman_rank_correlation_over_the_tuned_seed_rules"] == pytest.approx(
+        spearmanr(
+            [entry["meta_training_family_mean"] for entry in reference_entries_of_the_tuned_seed_rules],
+            [entry["held_out_family_mean"]["steps"] for entry in reference_entries_of_the_tuned_seed_rules],
+        ).statistic
+    )
 
 
 def test_check_family_records_the_grid_end_of_the_tuned_factor_apart_from_that_of_the_family_optimum(
