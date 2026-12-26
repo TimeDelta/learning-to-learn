@@ -254,22 +254,42 @@ Connection genes hold only (source, target), so the argument order of a TorchScr
 `update_rule_graph.py` defines a search space in which every acyclic graph executes.
 A genome is a per-parameter update rule: a node computes `activation(bias + response * aggregation(weight_i * input_i))` on tensors, aggregations are commutative (sum, product, max, min) and the outer loop (autograd, the loop over parameters, three state slots) is fixed.
 This is the kind of space searched by Bello et al. (2017, "Neural Optimizer Search with Reinforcement Learning", arXiv:1709.07417) and Chen et al. (2023, "Symbolic Discovery of Optimization Algorithms", arXiv:2302.06675); it gives up the evolution of control flow that the sections above describe.
-Ten seed rules (SGD, sign-SGD, momentum, Nesterov, Adagrad, RMSProp, Adam, AdamW, AdaBelief, Lion) are built in the same format; `tests/test_update_rule_graph.py` checks seven of them against `torch.optim` step for step.
+Ten seed rules (SGD, sign-SGD, momentum, Nesterov, Adagrad, RMSProp, Adam, AdamW, AdaBelief, Lion) are built in the same format.
+`tests/test_update_rule_graph.py` compares seven of them (SGD, momentum, Nesterov, Adagrad, RMSProp, Adam and AdamW) with `torch.optim` after each of 12 steps; `torch.optim` has no sign-SGD, AdaBelief or Lion.
+`tests/test_update_rule_seeds.py` compares all ten with a reference after each of 60 steps in double precision: `torch.optim` for those seven and the update equations, written out in the test, for sign-SGD, AdaBelief and Lion.
+The AdaBelief seed follows Algorithm 2 of Zhuang et al. (2020, "AdaBelief Optimizer: Adapting Stepsizes by the Belief in Observed Gradients", arXiv:2010.07468): it adds epsilon to the second moment at every step and to the root of the bias-corrected second moment.
+Its default epsilon is 1e-16, the default of the reference implementation `adabelief_pytorch` 0.2.0, because epsilon is added to a squared quantity: with beta2 = 0.999 an epsilon of 1e-8 would keep that root at or above sqrt(1e-8 / 0.001) = 3.16e-3.
+At commit `57d8c65`, which produced the results below, the AdaBelief seed added epsilon (1e-8) only to the root.
+The tests of that commit compared seven seeds with `torch.optim` only after the last of 12 steps and had no reference for sign-SGD, AdaBelief or Lion.
 
-`evolve_update_rules.py` tunes each seed's learning rate on the meta-training tasks, evolves with NEAT under Pareto ranking of final validation loss, training-loss area and rule complexity, then compares the evolved rule with every tuned seed on tasks it never saw (paired Wilcoxon signed-rank test):
+A run of `evolve_update_rules.py` draws four disjoint sets of problems from `--task-seed` (meta-training, selection, held-out and retuning problems) and tunes the learning rate of every seed rule on the meta-training problems.
+It then searches in three ways, each with a budget of `--rules-per-search` rules (by default 60 genomes times 40 generations, 2400 rules): a random search over the learning rate and the other hyperparameters of every seed rule, a NEAT evolution that changes only constants (`constants_only`) and a NEAT evolution that may also change the structure (`structure_and_constants`).
+The first two are controls: a gain that they also reach comes from tuning constants, not from a new structure.
+Evolution ranks rules by Pareto fronts of final validation loss, a loss area (of the validation loss under `validation_area`, of the training loss otherwise) and rule complexity.
+`--selection-objective` (`final_validation` by default, `training_area` or `validation_area`) sets what the learning-rate tuning, the random search, the tie-break within a Pareto front, the selection and the retuning of update scales minimize; the primary analysis tests the same score.
+Every method hands up to `--selection-candidates` rules to selection, which keeps for each method the valid rule with the lowest selection value on the selection problems (the first candidate when none is valid there).
+The selected rules are scored on the held-out problems at `--steps` and at `--long-horizon-steps` steps (30 and 150 by default), both in the training families and in the held-out families; on a held-out family they are also compared after their update scale is retuned on its retuning problems.
+By default the training families are `teacher_student_streaming` and `least_squares` and the held-out families are `mixture_classification_streaming` and `noisy_regression_full_batch`, the benchmark of the results below; `update_rule_problems.py` describes all five families.
+Each comparison is an exact Wilcoxon signed-rank test over the problems of one family, reported with the Hodges-Lehmann estimate, its two-sided interval, a one-sided upper bound and the share of problems on which the candidate is lower.
+The primary analysis is fixed in `protocol.json` before any rule is scored: at `--steps` on the held-out problems of the training families, the evolved rule against the best tuned seed rule (chosen on the selection problems) and against the `constants_only` rule, one-sided at level 0.05 in every training family and with Holm's adjustment over the two claims.
+One run gives one evolved rule, so a claim about the method needs runs with several task seeds.
+`scripts/summarize_update_rule_runs.py` combines them with a sign test over task seeds; at level 0.05 a claim can hold only with 6 task seeds or more.
+A run with the default protocol, task seed 0 and search seed 0:
 
 ```
-python evolve_update_rules.py --generations 40 --random-seed 0 --output-dir artifacts/update_rules/area_seed0
+python evolve_update_rules.py --task-seed 0 --search-seed 0 --workers 2
 ```
 
-`--selection-objective` (`final_validation`, the default, `training_area` or `validation_area`) sets what the learning-rate tuning, the Pareto tie-break and the choice of the returned rule minimize.
-Since commit `8f18dad` a run also searches with the same budget in two control arms (random search over each seed's own hyperparameters and an evolution that changes constants only), chooses the rule of every method on separate selection problems and scores on four problem families; `python evolve_update_rules.py --help` describes the protocol.
+It writes its files to `artifacts/update_rules/task_seed_0_search_seed_0` under the current directory.
+It prints the rules selected from the two evolutions, the name of the best tuned seed rule and the result of the primary analysis.
+For each horizon it prints the median log ratio of the `--selection-objective` score of every rule in every family and the three least favorable tests of the rules of the two evolutions in every family, also after the update scale is retuned on each held-out family.
+`python evolve_update_rules.py --help` prints the module docstring of `evolve_update_rules.py`, which describes every step and every key of the five files a run writes (`protocol.json`, `selection.json`, `rules.pkl`, `summary.json` and `per_problem_log_ratios.json.gz`).
 
 ### Results on the first benchmark (commit 57d8c65)
 These runs used the code of commit `57d8c65` (25 December 2026): 3 random seeds, 40 generations, 60 genomes, 8 meta-training and 40 held-out `RegressionTask` problems, seeds tuned in their learning rate only and no control arms.
-The current code uses other problems and baselines (see [What it is](#what-it-is)); its results are not in this README yet.
+The current code uses other training problems and more baselines (see [What it is](#what-it-is)); its results are not in this README yet.
 
-Geometric mean over the 40 held-out problems of (mean training loss / initial training loss), lower is faster, and of (final validation loss / initial validation loss):
+Geometric mean over the 40 held-out problems of the training area (mean training loss / initial training loss; lower is faster) and of the validation ratio (final validation loss / initial validation loss), with each ratio clipped to [1/1000, 1000] and a diverged run counted as 1000:
 
 | run | horizon | evolved: training area | best tuned seed: training area | evolved: validation | best tuned seed: validation |
 |---|---|---|---|---|---|
@@ -280,10 +300,69 @@ Geometric mean over the 40 held-out problems of (mean training loss / initial tr
 | 2 | 30 steps | 0.579 | 0.604 (AdaBelief) | 0.743 | 0.627 (Nesterov) |
 | 2 | 150 steps | 0.253 | 0.332 (AdaBelief) | 1.117 | 0.641 (SGD) |
 
-- In runs 0 and 2 the evolved rule lowers training loss faster than every tuned seed on held-out problems (faster than AdaBelief, the fastest seed, on 32 of 40 and 30 of 40 problems at 30 steps and on 40 of 40 and 39 of 40 at 150 steps, two-sided p <= 0.0011; against every other seed p <= 0.039). In run 1 it does not (faster than AdaBelief on 16 of 40, p = 0.044 against it).
-- The same rules generalize worse. In runs 0 and 2 the evolved rule has higher validation loss than SGD on 38 of 40 and 35 of 40 problems at 30 steps, and at 150 steps its validation loss is above the initial value (ratios 1.302 and 1.117). Tuned Adam, AdamW and AdaBelief show the same pattern at 150 steps.
-- So the search optimizes what it is asked to, and on this benchmark that is fitting noise faster. With `--selection-objective final_validation` a 3-generation run (6 held-out problems) returned plain SGD with a retuned step size and no significant difference from the tuned seeds. `RegressionTask` with the current models does not separate optimizers by generalization, so a claim that evolution finds a better optimizer needs other tasks.
-- Limits: three runs; seeds are tuned over one learning-rate factor at 30 steps and are not retuned for 150; 10 seeds, 2 objectives and 2 horizons are compared without multiplicity correction.
+- In run 0 the evolved rule lowers the training loss faster than every tuned seed: faster than AdaBelief, the fastest tuned seed, on 32 of 40 held-out problems at 30 steps and on 40 of 40 at 150 steps, with two-sided p <= 1.1e-4 against each of the ten tuned seeds at both horizons.
+  In run 2 the table shows the same order at both horizons; in run 1 the evolved rule is slower than tuned AdaBelief at both horizons (0.715 against 0.695 and 0.602 against 0.356).
+  The evolutions of runs 1 and 2 were not rerun and their summary files are not in the repository, so for their evolved rules this section gives only the table.
+- In every row of the table the evolved rule ends with a higher validation ratio than the best tuned seed.
+  In run 0 its final validation loss at 30 steps is lower than that of SGD on 2 of 40 held-out problems and lower than that of each other tuned seed on at most 6 of 40 (two-sided p <= 1.9e-6 in each of the ten tests).
+  At 150 steps its geometric-mean validation ratio is above 1 (1.302 in run 0 and 1.117 in run 2), as are those of tuned momentum, Adam, AdamW, AdaBelief and Lion in run 0 (2.509, 1.324, 1.306, 1.363 and 1.075).
+  In run 0 at 150 steps its two-sided validation tests against the first four give p >= 0.29 and its final validation loss is lower than that of Lion on only 10 of 40 problems (p = 3.8e-4).
+- So the search optimizes what it is asked to optimize, the training-loss area.
+  Among the fastest rules on this benchmark (the tuned seeds on the held-out problems and the 10 pairs of seed and learning-rate factor with the lowest training area on the meta-training problems of run 0) a faster fall of the training loss goes with a higher validation loss.
+  Over the 10 tuned seeds the Spearman correlation of held-out training area and validation loss at 30 steps is -0.20, -0.61 and -0.25 in runs 0, 1 and 2.
+  Tuned AdaBelief has its lowest validation loss at step 9 (median over the 40 held-out problems of run 0); by step 150 its training loss is below the variance of the label noise, (pi/10)^2 = 0.0987, on 30 of 40 problems (on 2 of 40 at step 30).
+  In run 0 the mean validation log ratio on the meta-training problems of the best genome (the valid genome with the lowest training area) rises from -0.178 in generation 0 to -0.032 in generation 39, close to 0, the value at which a rule stops counting as valid.
+- Limits: seeds are tuned in their learning rate only (10 factors at 30 steps) and are not retuned for 150 steps.
+  The best tuned seed of each cell of the table is the seed that is lowest on the held-out problems themselves.
+  The AdaBelief of the table adds epsilon only to the root.
+  With epsilon 1e-16 in the second moment and at the root, as in the current seed, it has the same held-out training area on run 0 to 3 digits (0.6511 at 30 steps, 0.3257 against 0.3256 at 150 steps).
+  With 1e-8 in both places its held-out training area is 0.6605 and 0.3797, which would make Adam (0.6572 and 0.3425) the best tuned seed.
+  10 seeds, 2 objectives and 2 horizons are compared without a multiplicity correction; in run 0, 36 of the 40 tests have p < 0.05 and all 36 stay below 0.05 after Holm's adjustment over the 40.
+
+The measurements in the list below were made on 25 December 2026 with the code of commit `57d8c65`; the scripts that made them are not in the repository.
+What these results do not show:
+
+- That the gain needs a new structure.
+  On the problems of run 0, an evolution in which every mutation except that of connection weights is switched off (8 rates of the NEAT config set to 0) reaches a held-out training area of 0.6079, 0.6226 and 0.6326 at 30 steps with evolution seeds 0, 1 and 2 after 5 generations, that is 300 rule evaluations against the 2400 of the table.
+  These rules keep the structure of AdaBelief and are faster than tuned AdaBelief on 30, 39 and 40 of 40 held-out problems (p <= 8.9e-6).
+  In log units they close 53% of the gap between tuned AdaBelief and the evolved rule of run 0 on average over the three seeds (77%, 50% and 32%).
+  The rules of the longest weights-only run of each seed (10, 8 and 5 generations) take growing steps: fed the gradients of tuned AdaBelief's own runs on the first 10 held-out problems, the L1 norm of their update is on average 1.56, 0.61 and 0.63 times that of tuned AdaBelief at step 1 and 14.6, 8.7 and 3.0 times at step 30.
+  The 10-generation rule of seed 0 stores 0.6356 times its second moment for the next step, where the AdaBelief seed stores the second moment itself.
+  With that weight set to 1 its update at step 30 is 0.98 times that of tuned AdaBelief instead of 14.6 times and its held-out training area at 30 steps is 0.6444 instead of 0.6079.
+  With the NEAT config of commit `57d8c65` and the same 300 evaluations the search reaches 0.6419, 0.6405 and 0.6553; at 30 steps the weights-only rules are faster than its rules on 33, 34 and 29 of 40 problems (p <= 2.92e-6).
+  At 150 steps the weights-only rules of seeds 0 and 2 are faster than its rules on 32 and 40 of 40 problems and that of seed 1 is slower on all 40 (p <= 3.81e-6).
+  No weights-only evolution was run for 40 generations.
+- That the gap in the table is what evolution adds to ordinary tuning.
+  Each seed was tuned with 10 evaluations of one learning-rate multiplier, against 2400 evaluations for evolution.
+  On run 0, random searches over the learning rate, beta1 and beta2 of AdaBelief (in some searches also epsilon) close 10% to 65% of the gap between tuned AdaBelief and the evolved rule with 60 evaluations.
+  A random search with 240 evaluations closes 50% of it at 30 steps (34% at 150 steps); two searches of 60 random and 180 local-refinement evaluations close 74% and 70% (70% and 61% at 150 steps).
+  The evolved rule of run 0 stays faster than each of these controls with which it was compared pairwise (p <= 0.032 at 30 steps and p <= 1.2e-7 at 150 steps).
+  In runs 1 and 2, random searches with 60 evaluations reach 0.668 to 0.676 and 0.582 to 0.587 at 30 steps and are faster than tuned AdaBelief on 39 or 40 of 40 problems.
+  The evolved rule of run 1 is slower than tuned AdaBelief; that of run 2 (0.579) is 0.4% below the faster search and could not be compared pairwise, because the rule is not available.
+- That every tuned seed is a working baseline.
+  Tuned momentum (learning rate 0.3) is at the cap of 1000 on none of its 8 meta-training problems but on 2 of the 40 held-out problems of run 0 at 30 steps and on 5 of 40 at 150 steps.
+  Its geometric-mean training area at 30 steps is 1.059 with these 2 problems and 0.738 without them; its median log ratio is -0.162.
+  One problem at the cap moves a mean log ratio over 40 problems by about 0.18 (from a typical -0.38 to log 1000 = 6.91), twice the gap of 0.09 between the evolved rule and tuned AdaBelief in run 0.
+  For the same reason the mean validation difference between the evolved rule and momentum at 30 steps is -0.203, although the evolved rule is lower on only 3 of 40 problems (median difference +0.174).
+- That a selection by final validation loss finds no better rule.
+  With `--selection-objective final_validation --generations 3 --held-out-tasks 6 --random-seed 0`, the code of commit `57d8c65` returns SGD with step size 0.3907 (`-0.3907*gradient`).
+  None of its 20 validation tests reaches p < 0.05 (the smallest p is 0.156), but with 6 problems a two-sided signed-rank test goes below 0.05 only when all 6 differences have the same sign (p = 2/2^6 = 0.031).
+  Two of its 20 training-area tests reach that floor, one in each direction: the rule is faster than AdaBelief on 6 of 6 problems at 30 steps and slower than momentum on 6 of 6 at 150 steps.
+  The run shows what 3 generations returned, not that the evolved rule and the tuned seeds generalize equally well.
+- That `RegressionTask` ranks optimizers by how well they generalize.
+  On the 40 held-out problems of run 0 the ten seeds tuned for final validation loss span 2.6% (SGD 0.6975, Lion 0.7160); 20 of their 45 pairs differ at p < 0.05 and 6 after Bonferroni's correction.
+  On the first 12 of these problems 1 of the 45 pairs differs at p < 0.05, where about 2 are expected by chance.
+  On the first 20, SGD with the one learning rate that is best on them has a final validation loss 1.5% above that of an RBF kernel ridge regression fitted on the same training split.
+  On the 8 meta-training problems of run 0, training area and final validation loss are correlated over the 78 valid pairs of seed and learning-rate factor (Spearman 0.81) but anti-correlated among the 10 pairs with the lowest area (-0.72).
+  On the first 20 held-out problems the learning rate that minimizes the final validation loss of SGD is 0.3, 0.1 and 0.01 at 30, 150 and 1000 steps, so learning rate times steps stays between 9 and 15, which acts as an early stop.
+- That the method, rather than one run, gives faster rules.
+  One run gives one evolved rule, so the run is the unit of a claim about the method; each run drew its problems and its search from one `--random-seed`, so the variation that comes from the problems cannot be told apart from the variation that comes from the search.
+  With the run as unit, a two-sided sign test reaches p < 0.05 only with 6 runs or more (6 of 6 in one direction give p = 0.031, 5 of 5 give 0.0625).
+  Three runs give at best p = 0.25; here 2 of 3 runs are faster than tuned AdaBelief (p = 1).
+  The runs stored means, win counts and p-values but no per-problem values or intervals; for run 0, recomputed from its rule, the mean training-area log ratio of the evolved rule minus that of tuned AdaBelief is -0.0895 at 30 steps (95% bootstrap interval -0.125 to -0.055).
+  The table was transcribed by hand.
+  Run 0 was rerun in full and the evolved columns of its two rows reproduce (0.5954 and 0.8945 at 30 steps, 0.2331 and 1.3016 at 150 steps), as do the baseline columns of all three runs to the 3 digits shown.
+  The evolved columns of runs 1 and 2 were not rerun.
 
 ### Graph VAE on update-rule graphs
 `update_rule_vae_bridge.py` converts a genome to the VAE's graph format and back. The VAE has no edge attributes, so each connection becomes a node that carries the weight's sign and log10 magnitude; the round trip is exact for all ten seeds and preserves the updates of mutated rules (tested).
