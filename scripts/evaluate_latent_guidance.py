@@ -501,16 +501,20 @@ def rule_set_record(
     unscored_rules: Sequence,
     unscored_attempts: int,
     by_graph: bool,
+    unscored_copies_per_training_rule: int = 0,
 ) -> Dict:
     """What the summary records about the split and the unscored training rules, besides the counts of rules.
 
     A held-out rule has a training graph twin when a training rule has its VAE graph. The edit distances are
     token_edit_distance between the node tokens (node_tokens) of each held-out rule and those of the nearest
-    training rule, and of the nearest unscored training rule (None without unscored rules).
+    training rule, and of the nearest unscored training graph: a copy of a training rule's graph (with
+    ``unscored_copies_per_training_rule`` above 0) or the graph of an unscored training rule; None without
+    unscored training graphs.
     """
     train_graphs = [vae_graph(genome) for genome in train_rules]
     test_graphs = [vae_graph(genome) for genome in test_rules]
     unscored_graphs = [vae_graph(genome) for genome in unscored_rules]
+    copied_graphs = train_graphs if unscored_copies_per_training_rule > 0 else []
     train_graph_set = set(train_graphs)
     twin_by_rule = [graph in train_graph_set for graph in test_graphs]
 
@@ -529,7 +533,7 @@ def rule_set_record(
         "test_rules_with_a_training_graph_twin": sum(twin_by_rule),
         "test_rule_has_a_training_graph_twin": twin_by_rule,
         "test_rule_distance_to_the_nearest_scored_training_graph": nearest_distances(train_graphs),
-        "test_rule_distance_to_the_nearest_unscored_training_graph": nearest_distances(unscored_graphs),
+        "test_rule_distance_to_the_nearest_unscored_training_graph": nearest_distances(copied_graphs + unscored_graphs),
         "train_rule_keys": [genome.key for genome in train_rules],
         "train_rule_graph_sha256": [vae_graph_sha256(graph) for graph in train_graphs],
         "tuned_seed_keys": [genome.key for genome in tuned_seeds.values()],
@@ -1234,6 +1238,7 @@ def run_evaluation(args, config, run_start: Dict) -> Dict:
                     unscored_rules,
                     unscored_attempts,
                     args.split_by_graph,
+                    args.unscored_copies_per_training_rule,
                 ),
             },
             "seconds": {"scoring_all_rules": scoring_seconds},

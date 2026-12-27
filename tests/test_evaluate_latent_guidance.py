@@ -567,6 +567,12 @@ def test_the_rule_record_names_the_twins_and_the_distances_of_the_held_out_rules
     assert with_unscored_rules["unscored_training_rules"] == 2
     assert with_unscored_rules["unscored_training_rule_attempts"] == 7
     assert with_unscored_rules["unscored_training_rule_keys"] == [lion.key, adam.key]
+    # copies of the training graphs are unscored training graphs at the distance of the training graphs
+    with_copies = latent_guidance.rule_set_record(
+        [*train_rules, *test_rules], seed_genomes, train_rules, test_rules, [], 0, False, 2
+    )
+    assert with_copies["test_rule_distance_to_the_nearest_unscored_training_graph"] == distances
+    assert with_copies["unscored_training_rules"] == 0 and with_copies["unscored_training_rule_keys"] == []
 
 
 def _contents_of(genome):
@@ -1267,9 +1273,10 @@ def test_a_run_with_unscored_training_items_trains_on_them_without_their_fitness
     assert not held_out_graphs & set(rules["train_rule_graph_sha256"])
     assert not held_out_graphs & set(rules["unscored_training_rule_graph_sha256"])
     distances = rules["test_rule_distance_to_the_nearest_scored_training_graph"]
-    assert all(
-        distance >= 1 for distance in distances + rules["test_rule_distance_to_the_nearest_unscored_training_graph"]
-    )
+    unscored_distances = rules["test_rule_distance_to_the_nearest_unscored_training_graph"]
+    assert all(distance >= 1 for distance in distances + unscored_distances)
+    # the copies are unscored training graphs: none is farther than the nearest scored training graph
+    assert all(unscored <= scored for unscored, scored in zip(unscored_distances, distances))
     # the measures stay on the scored rules
     for split_name, rule_count in (("train", train_count), ("test", test_count)):
         assert summary["teacher_forced_decisions"][split_name]["rules"] == rule_count
