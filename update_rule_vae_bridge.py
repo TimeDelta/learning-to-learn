@@ -14,7 +14,8 @@ The conversion loses nothing a rule computes, and it does not depend on the keys
 the order in which connections were added: the computing nodes are placed depth first from the live outputs, and
 the sources of a node are visited in an order that their structure decides (``canonical_node_order``). Two
 genomes with the same structure therefore give the same node types and edges, and a decoder that emits one
-node after the other sees one sequence per structure.
+node after the other sees one sequence per structure. The one exception is a state output without input whose
+bias is 0 in one genome and not in the other (see the constant zero below and ``structure_form``).
 
 Only the live part of a rule is written (``update_rule_graph.live_node_keys``): the nodes that can influence
 the parameter update, directly or through a state slot. A state output whose slot nothing live reads gives
@@ -498,8 +499,13 @@ def structure_form(genome) -> Tuple:
     """Aggregations, activations and wiring of every live output, without node keys and without constants.
 
     Two genomes with equal structure forms differ at most in weights, biases and responses of their live
-    parts, and they give the same node types and edges in the graph format. An output that is not live
-    (``update_rule_graph.live_node_keys``) is None.
+    parts. They need not give the same node types and edges in the graph format: genome_to_graph_data leaves
+    out a live state output that is the constant zero (no input, sum and identity, bias 0, default response)
+    unless another node reads it directly, and whether a state output without input is that constant depends
+    on its bias, which this form ignores.
+    For example, the momentum seed without the connection into next_state_0 gives a graph of 14 nodes and 7
+    edges with the bias of next_state_0 at 0 and one of 16 nodes and 8 edges with the bias at 0.5, and both
+    genomes have one structure form. An output that is not live (``update_rule_graph.live_node_keys``) is None.
     """
     return _output_descriptions(genome, weight_decimals=None)
 

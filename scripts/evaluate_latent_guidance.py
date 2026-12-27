@@ -38,6 +38,15 @@ one-mutation children of the mutation baseline, which thus changes with the trai
 from the same weights whatever the encoder. Runs that share the random seed train on the same rules and can be
 compared rule by rule (the ``..._by_rule`` lists of the summary).
 
+By default a random fifth of the rules is held out. ``--split-by-graph`` draws the held-out fifth from the
+rules whose VAE graph (node types and edges) and structure form no other rule has, so that no held-out rule has
+a twin among the training rules. Two options add training items without a fitness target, which train the
+encoder and the decoder but not the fitness head: ``--unscored-training-rules N`` adds N mutants of the tuned
+seeds whose graphs no scored rule has (see make_unscored_training_rules), ``--unscored-copies-per-training-rule
+K`` adds K copies of the graph of each training rule. The summaries of training, reconstruction and prediction
+stay on the scored rules in either case. ``--stop-before-training`` ends the run once the rules, the split and
+the unscored training rules are recorded.
+
 Before any work the script writes run_start.json to the output directory: the arguments, the start time, the
 git commit and a SHA-256 of ``git diff HEAD`` (tracked files only; see git_state). After each stage it writes
 partial_summary.json or partial_memorization.json. Every summary repeats the start time and the git state,
@@ -49,6 +58,7 @@ from __future__ import annotations
 import argparse
 import copy
 import hashlib
+import itertools
 import json
 import logging
 import math
@@ -58,8 +68,9 @@ import subprocess
 import sys
 import time
 import warnings
+from collections import Counter
 from datetime import datetime, timezone
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Collection, Dict, List, Optional, Sequence, Tuple
 
 import neat
 import numpy as np
@@ -136,6 +147,19 @@ BOOTSTRAP_RESAMPLES = 2000
 DECODER_SEED_PURPOSE = 1
 TRAINING_SEED_PURPOSE = 2
 LARGEST_SEED = 2**32 - 1  # numpy's generator takes seeds from 0 to this
+# make_unscored_training_rules seeds the random module with this plus --random-seed, so that the unscored
+# training rules depend on the rule set alone.
+EXTRA_RULE_SEED_BASE = 4_000_000
+# The genome key of the unscored training rule made at attempt a (counted from 0) is UNSCORED_RULE_FIRST_KEY + a,
+# apart from the keys of the scored rules (0 to 9 for the tuned seeds, 10 000 and up for their mutants).
+UNSCORED_RULE_FIRST_KEY = 700_000
+# (right decisions, decisions) of the teacher-forced counts of GraphDecoder.forward that decide the nodes and
+# edges of a decoded graph: the stop, node-type and edge decisions.
+STRUCTURE_DECISION_COUNTS = (
+    ("stop_correct", "node_tokens"),
+    ("node_type_correct", "node_type_tokens"),
+    ("edge_correct", "edge_tokens"),
+)
 
 
 def seed_every_generator(seed: int) -> None:
@@ -315,6 +339,208 @@ def build_rules(config, tuned_seeds: Dict, rule_count: int, max_mutations: int) 
     return rules
 
 
+VaeGraph = Tuple[Tuple[int, ...], Tuple[Tuple[int, int], ...]]
+
+
+def vae_graph_of_data(graph) -> VaeGraph:
+    """The node types and the (sorted) edges of a graph in the VAE's format: what the decoder's structure
+    decisions decide. Attributes (constants) are not part of it."""
+    edges = sorted((int(source), int(target)) for source, target in graph.edge_index.t().tolist())
+    return tuple(int(node_type) for node_type in graph.node_types.tolist()), tuple(edges)
+
+
+def vae_graph(genome) -> VaeGraph:
+    """The VAE graph of a genome (vae_graph_of_data of genome_to_graph_data)."""
+    return vae_graph_of_data(genome_to_graph_data(genome))
+
+
+def vae_graph_sha256(graph: VaeGraph) -> str:
+    """SHA-256 of the node types and edges of a VAE graph, written as JSON."""
+    node_types, edges = graph
+    text = json.dumps({"node_types": list(node_types), "edges": [list(edge) for edge in edges]}, separators=(",", ":"))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def node_tokens(graph: VaeGraph) -> List[Tuple[int, Tuple[int, ...]]]:
+    """One token per node of a VAE graph, in its node order: the node type and the sorted indices of the nodes
+    with an edge into it."""
+    node_types, edges = graph
+    sources: Dict[int, List[int]] = {}
+    for source, target in edges:
+        sources.setdefault(target, []).append(source)
+    return [(node_type, tuple(sorted(sources.get(index, ())))) for index, node_type in enumerate(node_types)]
+
+
+def token_edit_distance(first: Sequence, second: Sequence) -> int:
+    """Levenshtein distance between two sequences of node tokens: the fewest insertions, deletions and
+    replacements of whole tokens that turn one into the other."""
+    previous_row = list(range(len(second) + 1))
+    for first_index, first_token in enumerate(first, start=1):
+        row = [first_index]
+        for second_index, second_token in enumerate(second, start=1):
+            row.append(
+                min(
+                    previous_row[second_index] + 1,
+                    row[second_index - 1] + 1,
+                    previous_row[second_index - 1] + (first_token != second_token),
+                )
+            )
+        previous_row = row
+    return previous_row[-1]
+
+
+def rules_eligible_for_a_held_out_graph(rules: Sequence) -> List[int]:
+    """Indices of the rules whose VAE graph and structure form no other rule of ``rules`` has."""
+    graphs = [vae_graph(genome) for genome in rules]
+    forms = [structure_form(genome) for genome in rules]
+    graph_counts, form_counts = Counter(graphs), Counter(forms)
+    return [index for index in range(len(rules)) if graph_counts[graphs[index]] == 1 and form_counts[forms[index]] == 1]
+
+
+def split_rule_indices(rules: Sequence, by_graph: bool) -> Tuple[List[int], List[int]]:
+    """The indices of the held-out rules and of the training rules, drawn with the random module.
+
+    A fifth of the rules is held out. By default the rules are shuffled and the first fifth is held out; the
+    others train, in the shuffled order. With ``by_graph`` the rules of rules_eligible_for_a_held_out_graph
+    are shuffled and the first fifth of all rules is taken from them, so that no held-out rule shares its VAE
+    graph or its structure form with a training rule; the others train, in the order of ``rules``. ValueError
+    when fewer rules than that are eligible.
+    """
+    test_size = max(1, len(rules) // 5)
+    if not by_graph:
+        order = list(range(len(rules)))
+        random.shuffle(order)
+        return order[:test_size], order[test_size:]
+    eligible = rules_eligible_for_a_held_out_graph(rules)
+    if len(eligible) < test_size:
+        raise ValueError(
+            f"--split-by-graph holds out {test_size} rules, but only {len(eligible)} of the {len(rules)} rules have"
+            " a VAE graph and a structure form that no other rule has"
+        )
+    random.shuffle(eligible)
+    held_out = eligible[:test_size]
+    held_out_set = set(held_out)
+    return held_out, [index for index in range(len(rules)) if index not in held_out_set]
+
+
+def copy_of_the_genome_config(genome_config):
+    """A deep copy of ``genome_config`` whose node counter goes on from where the config's counter stands.
+
+    Mutating genomes with the copy leaves the config's counter (``node_indexer``, which build_seed_genomes sets
+    and every new node advances) where it was. The counter is copied by hand, as copying an itertools.count is
+    deprecated."""
+    node_indexer = genome_config.node_indexer
+    genome_config.node_indexer = None
+    try:
+        copied_config = copy.deepcopy(genome_config)
+    finally:
+        genome_config.node_indexer = node_indexer
+    if node_indexer is not None:
+        next_node_key = next(node_indexer)
+        genome_config.node_indexer = itertools.count(next_node_key)
+        copied_config.node_indexer = itertools.count(next_node_key)
+    return copied_config
+
+
+def make_unscored_training_rules(
+    config, tuned_seeds: Dict, rules: Sequence, count: int, max_mutations: int, random_seed: int
+) -> Tuple[List, int]:
+    """``count`` mutants of the tuned seeds whose graphs are new to the VAE, to train it without a fitness target.
+
+    They are made as build_rules makes rules: each attempt copies a random tuned seed, gives it the key
+    UNSCORED_RULE_FIRST_KEY plus the number of earlier attempts and mutates it 1 to ``max_mutations`` times. A
+    mutant is kept when its VAE graph differs from the graphs of all ``rules`` and of the mutants kept before it
+    and its structure form from those of all ``rules``. The random module is seeded with EXTRA_RULE_SEED_BASE +
+    ``random_seed`` and the mutations use copy_of_the_genome_config; the module's state and the config's node
+    counter are restored afterwards, so the mutants depend only on the arguments, and the draws after them are
+    those of a run without them. Returns the mutants and the attempts made; ValueError when 20 * ``count``
+    attempts keep fewer than ``count``.
+    """
+    if count <= 0:
+        return [], 0
+    largest_attempts = 20 * count
+    rule_keys = {genome.key for genome in rules}
+    if any(UNSCORED_RULE_FIRST_KEY <= key < UNSCORED_RULE_FIRST_KEY + largest_attempts for key in rule_keys):
+        raise ValueError("a scored rule has a key of the range of the unscored training rules")
+    rule_graphs = {vae_graph(genome) for genome in rules}
+    rule_forms = {structure_form(genome) for genome in rules}
+    genome_config = copy_of_the_genome_config(config.genome_config)
+    seed_list = list(tuned_seeds.values())
+    mutants: List = []
+    mutant_graphs = set()
+    attempts = 0
+    random_state = random.getstate()
+    random.seed(EXTRA_RULE_SEED_BASE + random_seed)
+    try:
+        while len(mutants) < count and attempts < largest_attempts:
+            child = copy.deepcopy(random.choice(seed_list))
+            child.key = UNSCORED_RULE_FIRST_KEY + attempts
+            attempts += 1
+            for _ in range(random.randint(1, max_mutations)):
+                child.mutate(genome_config)
+            graph = vae_graph(child)
+            if graph in rule_graphs or graph in mutant_graphs or structure_form(child) in rule_forms:
+                continue
+            mutants.append(child)
+            mutant_graphs.add(graph)
+    finally:
+        random.setstate(random_state)
+    if len(mutants) < count:
+        raise ValueError(
+            f"{attempts} attempts gave {len(mutants)} of the {count} unscored training rules: too few mutants of"
+            " the tuned seeds have a graph and a structure form that no scored rule has"
+        )
+    return mutants, attempts
+
+
+def rule_set_record(
+    rules: Sequence,
+    tuned_seeds: Dict,
+    train_rules: Sequence,
+    test_rules: Sequence,
+    unscored_rules: Sequence,
+    unscored_attempts: int,
+    by_graph: bool,
+) -> Dict:
+    """What the summary records about the split and the unscored training rules, besides the counts of rules.
+
+    A held-out rule has a training graph twin when a training rule has its VAE graph. The edit distances are
+    token_edit_distance between the node tokens (node_tokens) of each held-out rule and those of the nearest
+    training rule, and of the nearest unscored training rule (None without unscored rules).
+    """
+    train_graphs = [vae_graph(genome) for genome in train_rules]
+    test_graphs = [vae_graph(genome) for genome in test_rules]
+    unscored_graphs = [vae_graph(genome) for genome in unscored_rules]
+    train_graph_set = set(train_graphs)
+    twin_by_rule = [graph in train_graph_set for graph in test_graphs]
+
+    def nearest_distances(graphs: Sequence[VaeGraph]) -> List[Optional[int]]:
+        token_lists = [node_tokens(graph) for graph in dict.fromkeys(graphs)]
+        return [
+            min((token_edit_distance(node_tokens(graph), tokens) for tokens in token_lists), default=None)
+            for graph in test_graphs
+        ]
+
+    return {
+        "split": "by_graph" if by_graph else "random",
+        "rules_eligible_for_the_split_by_graph": len(rules_eligible_for_a_held_out_graph(rules)),
+        "test_rule_keys": [genome.key for genome in test_rules],
+        "test_rule_graph_sha256": [vae_graph_sha256(graph) for graph in test_graphs],
+        "test_rules_with_a_training_graph_twin": sum(twin_by_rule),
+        "test_rule_has_a_training_graph_twin": twin_by_rule,
+        "test_rule_distance_to_the_nearest_scored_training_graph": nearest_distances(train_graphs),
+        "test_rule_distance_to_the_nearest_unscored_training_graph": nearest_distances(unscored_graphs),
+        "train_rule_keys": [genome.key for genome in train_rules],
+        "train_rule_graph_sha256": [vae_graph_sha256(graph) for graph in train_graphs],
+        "tuned_seed_keys": [genome.key for genome in tuned_seeds.values()],
+        "tuned_seed_graph_sha256": [vae_graph_sha256(vae_graph(genome)) for genome in tuned_seeds.values()],
+        "unscored_training_rules": len(unscored_rules),
+        "unscored_training_rule_attempts": unscored_attempts,
+        "unscored_training_rule_keys": [genome.key for genome in unscored_rules],
+        "unscored_training_rule_graph_sha256": [vae_graph_sha256(graph) for graph in unscored_graphs],
+    }
+
+
 def fitness_dictionary(genome, score: RuleScore, standardization: FamilyStandardization) -> Dict:
     """Targets for the VAE's fitness head: the standardized objectives and the complexity of the rule."""
     return {
@@ -398,13 +624,29 @@ def geometric_learning_rate_decay(first_learning_rate: float, last_fraction: flo
     return learning_rate_of_epoch
 
 
-def train_vae(trainer, rule_count: int, epochs: int, batch_size: int, kl_weight: float, prune: bool) -> int:
-    """Train for ``epochs`` passes over the rules and return the number of optimizer steps taken.
+def training_items_record(trainer) -> Dict:
+    """The trainer's items with a fitness target (``scored``) and without one (``unscored``), and the graphs of
+    the last epoch of training: all of them and those whose fitness entered the fitness loss."""
+    items = list(trainer.dataset) + list(trainer.invalid_dataset)
+    unscored = sum(float(item.fitness_mask) == 0.0 for item in items)
+    last_epoch = trainer.graph_count_history[-1] if trainer.graph_count_history else {}
+    return {
+        "scored": len(items) - unscored,
+        "unscored": unscored,
+        "graphs_of_the_last_epoch": last_epoch.get("graphs"),
+        "graphs_in_the_fitness_loss_of_the_last_epoch": last_epoch.get("graphs_in_the_fitness_loss"),
+    }
+
+
+def train_vae(trainer, epochs: int, batch_size: int, kl_weight: float, prune: bool) -> int:
+    """Train for ``epochs`` passes over the trainer's items and return the number of optimizer steps taken:
+    ``epochs`` times the number of batches of ``batch_size`` that the items fill (the last may be smaller).
 
     Unless ``prune`` is set, no latent dimension is removed: the trainer prunes when the total loss has
     fallen by a tenth, which the fitness term brings about long before any graph is reconstructed.
     """
     active_dimensions = int(trainer.model.graph_latent_mask.sum().item())
+    steps_before = trainer.optimizer_steps
     trainer.train(
         epochs=epochs,
         batch_size=batch_size,
@@ -412,7 +654,7 @@ def train_vae(trainer, rule_count: int, epochs: int, batch_size: int, kl_weight:
         min_active_dims=5 if prune else active_dimensions,
         verbose=False,
     )
-    return epochs * math.ceil(rule_count / batch_size)
+    return trainer.optimizer_steps - steps_before
 
 
 @torch.no_grad()
@@ -436,13 +678,19 @@ def teacher_forced_summary(model, rules: Sequence) -> Dict:
     are all right; thresholded decoding returns the nodes and edges of exactly those rules.
     ``every_structure_decision_right_by_rule`` holds that outcome for each rule, in the order of ``rules``,
     whose genome keys ``rule_keys`` lists, so that two models can be compared rule by rule.
-    ``attribute_values_by_name`` splits the attribute values by attribute name (see attribute_value_summary).
+    ``structure_decisions_wrong_by_rule`` counts the wrong stop, node-type and edge decisions of each rule
+    (decisions minus right decisions of STRUCTURE_DECISION_COUNTS) and ``structure_decisions_wrong`` adds them
+    up. ``attribute_values_by_name`` splits the attribute values by attribute name (see attribute_value_summary).
     """
     latents = encode_rules(model, rules)
     total_counts: Dict[str, float] = {}
     value_counts_by_name: Dict[str, Dict[str, float]] = {}
     every_structure_decision_right_by_rule: List[bool] = []
-    model.decoder.train()  # the decoder reads its targets in training mode only
+    structure_decisions_wrong_by_rule: List[int] = []
+    # The decoder reads its targets in training mode only, and no module of the model acts otherwise in training
+    # mode (no dropout or normalization layer): test_the_model_holds_no_module_that_acts_otherwise_in_training_mode
+    # in tests/test_evaluate_latent_guidance.py fails if one is added.
+    model.decoder.train()
     try:
         for genome, latent in zip(rules, latents):
             graph = genome_to_graph_data(genome)
@@ -473,16 +721,24 @@ def teacher_forced_summary(model, rules: Sequence) -> Dict:
                 and counts.get("node_type_correct", 0) == counts.get("node_type_tokens", -1)
                 and counts.get("edge_correct", 0) == counts.get("edge_tokens", -1)
             )
+            structure_decisions_wrong_by_rule.append(
+                sum(
+                    int(counts.get(decision_key, 0)) - int(counts.get(right_key, 0))
+                    for right_key, decision_key in STRUCTURE_DECISION_COUNTS
+                )
+            )
     finally:
         model.decoder.eval()
     summary: Dict = {
         "rules": len(rules),
         "rules_with_every_structure_decision_right": sum(every_structure_decision_right_by_rule),
+        "structure_decisions_wrong": sum(structure_decisions_wrong_by_rule),
     }
     for name, rate in teacher_forced_decision_rates(total_counts).items():
         summary[name] = None if math.isnan(rate) else rate
     summary["rule_keys"] = [genome.key for genome in rules]
     summary["every_structure_decision_right_by_rule"] = every_structure_decision_right_by_rule
+    summary["structure_decisions_wrong_by_rule"] = structure_decisions_wrong_by_rule
     summary["attribute_values_by_name"] = attribute_value_summary(
         value_counts_by_name, model.decoder.attr_value_tolerance
     )
@@ -559,30 +815,49 @@ def reconstruction_summary(
     evaluator: RuleEvaluator,
     selection_objective: str,
     standardization: FamilyStandardization,
+    training_graphs: Optional[Collection[VaeGraph]] = None,
 ) -> Dict:
     """Compare rules with what was decoded from their own latent means.
 
     ``same_structure_by_rule`` tells for each rule, in the order of ``originals`` (genome keys in
-    ``rule_keys``), whether it was decoded with the same structure; an unreadable graph counts as not.
+    ``rule_keys``), whether it was decoded with the same structure form; an unreadable graph counts as not.
+    Structure forms leave out constants, and with them a state output that has no input: such an output is a
+    node of the VAE graph unless its bias is 0. So a decoded rule can have the structure form of its original
+    and a VAE graph with a node more or less. ``same_graph_by_rule`` tells whether the decoded rule has the VAE
+    graph of its original (vae_graph: node types and edges), ``same_graph`` and
+    ``same_graph_without_repairs`` count those rules, the second only those that needed no repair. With
+    ``training_graphs``, ``decoded_as_a_training_graph`` counts the rules decoded as one of these VAE graphs
+    (``..._by_rule`` for each rule).
     """
     original_scores = evaluator.score_many(list(originals))
     decoded_scores = _score_readable(decoded, evaluator)
     readable = same_structure = same_structure_without_repairs = same_constants = 0
+    same_graph = same_graph_without_repairs = 0
     decoded_valid = original_valid = 0
     value_differences = []
     same_structure_by_rule = []
+    same_graph_by_rule = []
+    decoded_as_a_training_graph_by_rule = []
     for original, genome, repairs, original_score, decoded_score in zip(
         originals, decoded, repair_counts, original_scores, decoded_scores
     ):
         original_valid += int(original_score.valid)
         if genome is None:
             same_structure_by_rule.append(False)
+            same_graph_by_rule.append(False)
+            decoded_as_a_training_graph_by_rule.append(False)
             continue
         readable += 1
         has_same_structure = structure_form(genome) == structure_form(original)
         same_structure_by_rule.append(has_same_structure)
         same_structure += int(has_same_structure)
         same_structure_without_repairs += int(has_same_structure and repairs == 0)
+        decoded_graph = vae_graph(genome)
+        has_same_graph = decoded_graph == vae_graph(original)
+        same_graph_by_rule.append(has_same_graph)
+        same_graph += int(has_same_graph)
+        same_graph_without_repairs += int(has_same_graph and repairs == 0)
+        decoded_as_a_training_graph_by_rule.append(training_graphs is not None and decoded_graph in training_graphs)
         same_constants += int(canonical_form(genome, 1) == canonical_form(original, 1))
         decoded_valid += int(decoded_score.valid)
         if original_score.valid and decoded_score.valid:
@@ -593,7 +868,7 @@ def reconstruction_summary(
                 )
             )
     readable_repairs = [count for count in repair_counts if count is not None]
-    return {
+    summary = {
         "rules": len(originals),
         "readable_as_update_rule": readable,
         "same_structure_ignoring_constants": same_structure,
@@ -607,7 +882,14 @@ def reconstruction_summary(
         ),
         "rule_keys": [genome.key for genome in originals],
         "same_structure_by_rule": same_structure_by_rule,
+        "same_graph": same_graph,
+        "same_graph_without_repairs": same_graph_without_repairs,
+        "same_graph_by_rule": same_graph_by_rule,
     }
+    if training_graphs is not None:
+        summary["decoded_as_a_training_graph"] = sum(decoded_as_a_training_graph_by_rule)
+        summary["decoded_as_a_training_graph_by_rule"] = decoded_as_a_training_graph_by_rule
+    return summary
 
 
 def summarize_proposals(
@@ -846,7 +1128,7 @@ def run_memorization_check(args, config, run_start: Dict) -> Dict:
         while epochs_done < args.epochs:
             epochs_now = min(args.check_every, args.epochs - epochs_done)
             optimizer_steps += train_vae(
-                trainer, len(rules), epochs_now, args.batch_size, args.kl_weight, args.prune_latent_dimensions
+                trainer, epochs_now, args.batch_size, args.kl_weight, args.prune_latent_dimensions
             )
             epochs_done += epochs_now
             entry = {
@@ -918,25 +1200,47 @@ def run_evaluation(args, config, run_start: Dict) -> Dict:
         valid_count = sum(score.valid for score in scores)
         logger.info("scored %d distinct rules in %.0f s (%d valid)", len(rules), scoring_seconds, valid_count)
 
-        order = list(range(len(rules)))
-        random.shuffle(order)
-        test_size = max(1, len(order) // 5)
-        test_indices, train_indices = order[:test_size], order[test_size:]
+        test_indices, train_indices = split_rule_indices(rules, args.split_by_graph)
+        test_size = len(test_indices)
         train_rules = [rules[index] for index in train_indices]
         test_rules = [rules[index] for index in test_indices]
         train_scores = [scores[index] for index in train_indices]
         test_scores = [scores[index] for index in test_indices]
         train_values = [values[index] for index in train_indices]
         test_values = [values[index] for index in test_indices]
+        unscored_rules, unscored_attempts = make_unscored_training_rules(
+            config,
+            seed_tuning.tuned_seeds,
+            rules,
+            args.unscored_training_rules,
+            args.max_mutations,
+            args.random_seed,
+        )
         seeds = run_seeds(args)
         summary: Dict = {
             "arguments": vars(args),
             "run_start": run_start,
             "seeds": seeds,
-            "rules": {"total": len(rules), "valid": valid_count, "train": len(train_rules), "test": len(test_rules)},
+            "rules": {
+                "total": len(rules),
+                "valid": valid_count,
+                "train": len(train_rules),
+                "test": len(test_rules),
+                **rule_set_record(
+                    rules,
+                    seed_tuning.tuned_seeds,
+                    train_rules,
+                    test_rules,
+                    unscored_rules,
+                    unscored_attempts,
+                    args.split_by_graph,
+                ),
+            },
             "seconds": {"scoring_all_rules": scoring_seconds},
         }
         write_partial_summary(args, SUMMARY_FILE_NAME, summary)
+        if args.stop_before_training:
+            return summary
 
         seed_every_generator(args.training_seed)
         model, trainer = build_vae(
@@ -958,12 +1262,15 @@ def run_evaluation(args, config, run_start: Dict) -> Dict:
             [fitness_dictionary(genome, score, standardization) for genome, score in zip(train_rules, train_scores)],
             invalid_flags=[not score.valid for score in train_scores],
         )
-        register_the_value_literals_of_training(model, training_graphs)
+        # graphs without a fitness target: copies of the training graphs, then the unscored training rules
+        unscored_graphs = [
+            graph for graph in training_graphs for _ in range(args.unscored_copies_per_training_rule)
+        ] + [genome_to_graph_data(genome) for genome in unscored_rules]
+        trainer.add_unscored_graphs(unscored_graphs)
+        register_the_value_literals_of_training(model, training_graphs + unscored_graphs)
         seed_every_generator(seeds["seed_of_the_training_run"])
         training_start = time.perf_counter()
-        optimizer_steps = train_vae(
-            trainer, len(train_rules), args.epochs, args.batch_size, args.kl_weight, args.prune_latent_dimensions
-        )
+        optimizer_steps = train_vae(trainer, args.epochs, args.batch_size, args.kl_weight, args.prune_latent_dimensions)
         training_seconds = time.perf_counter() - training_start
         final_loss_terms = [float(value) for value in trainer.loss_history[-1]] if trainer.loss_history else []
         logger.info(
@@ -978,6 +1285,8 @@ def run_evaluation(args, config, run_start: Dict) -> Dict:
         summary["seconds"]["training_the_vae"] = training_seconds
         summary["active_latent_dimensions"] = int(model.graph_latent_mask.sum().item())
         summary["final_loss_terms"] = final_loss_terms
+        summary["final_loss_parts"] = trainer.loss_part_history[-1] if trainer.loss_part_history else {}
+        summary["training_items"] = training_items_record(trainer)
         write_partial_summary(args, SUMMARY_FILE_NAME, summary)
 
         # 1. Training
@@ -994,6 +1303,8 @@ def run_evaluation(args, config, run_start: Dict) -> Dict:
         train_latents = encode_rules(model, train_rules)
         test_latents = encode_rules(model, test_rules)
         largest_decoded_graph = args.max_decoded_nodes or node_budget(train_rules)
+        # the VAE graphs that the VAE trained on, with a fitness target or without
+        all_training_graphs = {vae_graph_of_data(graph) for graph in training_graphs + unscored_graphs}
         reconstruction = {}
         for split_name, split_rules, split_latents in (
             ("train", reconstruction_train_rules, train_latents[:LARGEST_RECONSTRUCTION_SAMPLE]),
@@ -1003,7 +1314,13 @@ def run_evaluation(args, config, run_start: Dict) -> Dict:
                 model, split_latents, config.genome_config, first_genome_key=500_000, max_nodes=largest_decoded_graph
             )
             reconstruction[split_name] = reconstruction_summary(
-                split_rules, decoded, repair_counts, evaluator, objective, standardization
+                split_rules,
+                decoded,
+                repair_counts,
+                evaluator,
+                objective,
+                standardization,
+                training_graphs=all_training_graphs if split_name == "test" else None,
             )
         logger.info("reconstruction: %s", reconstruction)
         summary["reconstruction"] = reconstruction
@@ -1137,6 +1454,31 @@ def main(argv: Optional[Sequence[str]] = None) -> Dict:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--config-file", default="neat-config-update-rules")
     parser.add_argument("--rules", type=int, default=120, help="Scored rules; a fifth of them is held out.")
+    parser.add_argument(
+        "--split-by-graph",
+        action="store_true",
+        help="Hold out only rules whose VAE graph and structure form no other rule has (see split_rule_indices).",
+    )
+    parser.add_argument(
+        "--unscored-training-rules",
+        type=int,
+        default=0,
+        metavar="N",
+        help="Train the VAE also on N mutants of the tuned seeds whose graphs no scored rule has, without a fitness"
+        " target (see make_unscored_training_rules).",
+    )
+    parser.add_argument(
+        "--unscored-copies-per-training-rule",
+        type=int,
+        default=0,
+        metavar="K",
+        help="Train the VAE also on K copies of the graph of each training rule, without a fitness target.",
+    )
+    parser.add_argument(
+        "--stop-before-training",
+        action="store_true",
+        help="Stop once the rules, the split and the unscored training rules are recorded, before the VAE is built.",
+    )
     parser.add_argument("--max-mutations", type=int, default=4)
     parser.add_argument("--steps", type=int, default=30, help="Training steps per problem when a rule is scored.")
     parser.add_argument(
@@ -1224,6 +1566,18 @@ def main(argv: Optional[Sequence[str]] = None) -> Dict:
         parser.error("--last-learning-rate-fraction must be larger than 0 and at most 1")
     if args.encoder_hidden_dimension < 1:
         parser.error("--encoder-hidden-dimension must be at least 1")
+    if args.unscored_training_rules < 0 or args.unscored_copies_per_training_rule < 0:
+        parser.error("--unscored-training-rules and --unscored-copies-per-training-rule must be at least 0")
+    if args.memorize and (
+        args.split_by_graph
+        or args.unscored_training_rules
+        or args.unscored_copies_per_training_rule
+        or args.stop_before_training
+    ):
+        parser.error(
+            "--memorize trains on seed rules alone and takes none of --split-by-graph, --unscored-training-rules,"
+            " --unscored-copies-per-training-rule and --stop-before-training"
+        )
     if args.training_seed is None:
         args.training_seed = args.random_seed
     random_seed_limit = largest_random_seed(args.task_families)
