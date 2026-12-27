@@ -4,8 +4,8 @@ results/update_rules_exploration/ and docs/exploration_failed_selections.md).
 The committed genomes are JSON copies of the genomes of the runs' rules.pkl, which is not committed. When
 export-rules wrote them it checked, outside this suite, that each copy gives the formula, the content key, the
 probe values and the outcomes on the selection problems of its pickled genome bit for bit; these tests check that
-the committed copies still give the formula that the run recorded and the probe values and content key that the
-pickled genome gave.
+the committed copies still give the formula that the run recorded, the content key that the pickled genome gave and,
+up to rounding, its probe values.
 """
 
 from __future__ import annotations
@@ -42,6 +42,17 @@ def exported_rules():
     ]
 
 
+# The probe runs in float32, and the machine that wrote the record gives its values bit for bit. A machine whose math
+# library rounds exp or another function otherwise in the last bit gives other last bits, and a rule can enlarge
+# them: the bias corrections 1 / (1 - exp(-c step)) of the Adam-like rules divide by about 0.001 at step 1. On the
+# CI runner (ubuntu-26.04, 27 December 2026) a value of the constants_only rule of task seed 80 was
+# 0.022173985838890076, where the record has 0.022173963487148285. A float64 recomputation of the probe moves no
+# recorded value by more than 4.3e-6, and two committed rules whose probe values differ at all differ by at least
+# 6.6e-5 in one of them (lion_random_search of task seeds 80 and 81), so this tolerance admits rounding and still
+# tells every two of these rules apart.
+PROBE_ABSOLUTE_TOLERANCE = 2e-5
+
+
 def test_the_export_holds_the_22_rules_of_each_of_the_23_runs():
     runs = exploration.read_json_file(str(RECORD_DIRECTORY / "rules.json.gz"))["runs"]
     assert sorted(run["task_seed"] for run in runs) == [70, 71, 72] + list(range(80, 100))
@@ -53,6 +64,7 @@ def test_the_export_holds_the_22_rules_of_each_of_the_23_runs():
 
 def test_a_committed_genome_has_the_recorded_formula_and_the_updates_and_content_key_of_its_pickle():
     selection_by_run = {}
+    differing_probe_values = []
     for run, rule_name, entry in exported_rules():
         if run["run"] not in selection_by_run:
             selection_by_run[run["run"]] = exploration.read_run_file(
@@ -64,12 +76,12 @@ def test_a_committed_genome_has_the_recorded_formula_and_the_updates_and_content
         assert exploration.content_key_sha256(genome) == entry["content_key_sha256"]
         probe_values = exploration.probe_parameter_values(genome)
         assert len(probe_values) == len(entry["probe_parameter_values"])
-        for value, pickled_value in zip(probe_values, entry["probe_parameter_values"]):
-            # bit for bit on the machine that wrote the record; a CPU whose kernels round otherwise may differ in the
-            # last bits
-            assert (value is None and pickled_value is None) or math.isclose(
-                value, pickled_value, rel_tol=1e-6, abs_tol=1e-12
-            )
+        for index, (value, pickled_value) in enumerate(zip(probe_values, entry["probe_parameter_values"])):
+            if (value is None) != (pickled_value is None) or (
+                value is not None and abs(value - pickled_value) > PROBE_ABSOLUTE_TOLERANCE
+            ):
+                differing_probe_values.append((run["run"], rule_name, index, value, pickled_value))
+    assert differing_probe_values == []
 
 
 def test_a_genome_survives_its_json_copy():
