@@ -1,0 +1,50 @@
+{
+ "run": "task_seed_91_search_seed_91",
+ "git_commit": "35d7cab7a61b20a7ee2e1fd5c49f2d0677cf15e2",
+ "gzip": "gzip 1.12",
+ "files": [
+  {
+   "original": "protocol.json",
+   "original_sha256": "6f35e6c536b97b33546c5c5efba9a035f620d30f2189a4215184aa97a26d2c9a",
+   "original_bytes": 29140,
+   "committed": "protocol.json.gz",
+   "committed_sha256": "f9744834d429885b817bef1d51a5570c2a456feb6a56d2409a8aaacbb670cdde",
+   "committed_bytes": 13520,
+   "how": "compressed with gzip --no-name --best",
+   "replaced_strings": []
+  },
+  {
+   "original": "selection.json",
+   "original_sha256": "c98e74bfa46d37f81b9ca00369ee3dcc0509c173dcd42fb7979cbd97026a7514",
+   "original_bytes": 49146,
+   "committed": "selection.json.gz",
+   "committed_sha256": "906466dc785ddb3145aabd9f4a3e215fd57db6fc9c3d59da7cf94a25f2885bfb",
+   "committed_bytes": 6125,
+   "how": "compressed with gzip --no-name --best",
+   "replaced_strings": []
+  },
+  {
+   "original": "summary.json",
+   "original_sha256": "cd327eaedfb76a4e713da5dda01a569210613fecf9dbecc79025519042a2c450",
+   "original_bytes": 2028977,
+   "committed": "summary.json.gz",
+   "committed_sha256": "7331e27fbd7035c6f805c747dd48937435c97a33e63b76183446809345f8aaf3",
+   "committed_bytes": 199482,
+   "how": "compressed with gzip --no-name --best",
+   "replaced_strings": []
+  },
+  {
+   "original": "per_problem_log_ratios.json.gz",
+   "original_sha256": "1734595df0a867782b0a66bb5405559fbf9f0bc2c13dd0115b028e702185f991",
+   "original_bytes": 212388,
+   "committed": "per_problem_log_ratios.json.gz",
+   "committed_sha256": "1734595df0a867782b0a66bb5405559fbf9f0bc2c13dd0115b028e702185f991",
+   "committed_bytes": 212388,
+   "how": "the file of the run",
+   "replaced_strings": []
+  }
+ ],
+ "files_of_the_run_not_committed": [
+  "rules.pkl"
+ ]
+}
