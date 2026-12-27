@@ -132,7 +132,7 @@ def synthetic_summary(arm, training_seed, wrong_by_rule, held_out_right, trainin
     }
 
 
-# Held-out structure decisions wrong of every run, by arm and training seed: more_graphs has 1 to 8 fewer than
+# Held-out structure decisions wrong of every run, by arm and training seed: more_graphs has 1 to 9 fewer than
 # copies (H1 rejects in favour of more_graphs) and differs from baseline by +2, -1, -3, +1, -2, -1, -4, +2.
 HELD_OUT_WRONG_TOTALS = {
     BASELINE: [40, 42, 44, 40, 43, 41, 45, 38],
@@ -359,6 +359,8 @@ def _changed(path, value):
         ),
         ((COPIES, 3), _changed("arguments.unscored_training_rules", 3), "are not those of the arm copies"),
         ((COPIES, 3), _changed("arguments.unscored_copies_per_training_rule", 3), "within the arm copies"),
+        ((MORE_GRAPHS, 0), _changed("seeds.random_seed", 4), "seeds.random_seed differs from arguments.random_seed"),
+        ((COPIES, 2), _changed("arguments.epochs", None), "arguments.epochs is not a whole number"),
         ((BASELINE, 4), _changed("run_start.git_diff_sha256", "abc"), "uncommitted changes"),
         ((BASELINE, 4), _changed("run_start.git_commit", "fedcba"), "their commit"),
         ((BASELINE, 4), _changed("run_start.git_commit", None), "the commit of the run is unknown"),
@@ -368,6 +370,12 @@ def _changed(path, value):
         ((BASELINE, 7), _changed("arguments.split_by_graph", False), "--split-by-graph"),
         ((BASELINE, 7), _changed("optimizer_steps", 8), "optimizer_steps is 8"),
         ((COPIES, 7), _changed("training_items.unscored", 10), "training_items.unscored is 10"),
+        ((MORE_GRAPHS, 4), _changed("training_items.scored", 9), "training_items.scored is 9"),
+        (
+            (BASELINE, 3),
+            _changed("seeds.seed_of_the_training_run", 5),
+            "seeds.seed_of_the_training_run at training seed 3",
+        ),
         (
             (BASELINE, 1),
             _changed("training_items.graphs_in_the_fitness_loss_of_the_last_epoch", 12),
@@ -385,6 +393,34 @@ def test_runs_that_cannot_be_compared_are_refused(tmp_path, run, change, message
     summaries = summaries_of()
     change([summaries[run]])
     with pytest.raises(compare.RunsRefused, match=message.replace("(", r"\(").replace(")", r"\)")):
+        compare.compare_runs(write_runs(tmp_path / "runs", summaries))
+
+
+@pytest.mark.parametrize(
+    "arms, change, message",
+    [
+        (
+            ARMS,
+            _changed("teacher_forced_decisions.test.rule_keys", lambda keys: keys[::-1]),
+            "teacher forcing did not measure the held-out rules in the order of rules",
+        ),
+        (
+            ARMS,
+            _changed("teacher_forced_decisions.train.rule_keys", lambda keys: keys[::-1]),
+            "teacher forcing did not measure the training rules in the order of rules",
+        ),
+        (
+            (MORE_GRAPHS,),
+            _changed("rules.unscored_training_rule_keys", lambda keys: keys[:-1]),
+            "lists another number of unscored training rules than it asked for",
+        ),
+    ],
+)
+def test_runs_that_share_a_fault_are_refused(tmp_path, arms, change, message):
+    """Faults that the checks of one value across the runs cannot see, as every run (of an arm) has them."""
+    summaries = summaries_of()
+    change([summaries[(arm, seed)] for arm in arms for seed in TRAINING_SEEDS])
+    with pytest.raises(compare.RunsRefused, match=message):
         compare.compare_runs(write_runs(tmp_path / "runs", summaries))
 
 

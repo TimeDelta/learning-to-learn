@@ -42,10 +42,10 @@ By default a random fifth of the rules is held out. ``--split-by-graph`` draws t
 rules whose VAE graph (node types and edges) and structure form no other rule has, so that no held-out rule has
 a twin among the training rules. Two options add training items without a fitness target, which train the
 encoder and the decoder but not the fitness head: ``--unscored-training-rules N`` adds N mutants of the tuned
-seeds whose graphs no scored rule has (see make_unscored_training_rules), ``--unscored-copies-per-training-rule
-K`` adds K copies of the graph of each training rule. The summaries of training, reconstruction and prediction
-stay on the scored rules in either case. ``--stop-before-training`` ends the run once the rules, the split and
-the unscored training rules are recorded.
+seeds whose graphs and structure forms no scored rule has and whose graphs differ from each other (see
+make_unscored_training_rules), ``--unscored-copies-per-training-rule K`` adds K copies of the graph of each
+training rule. The summaries of training, reconstruction and prediction stay on the scored rules in either case.
+``--stop-before-training`` ends the run once the rules, the split and the unscored training rules are recorded.
 
 Before any work the script writes run_start.json to the output directory: the arguments, the start time, the
 git commit and a SHA-256 of ``git diff HEAD`` (tracked files only; see git_state). After each stage it writes
@@ -1469,8 +1469,9 @@ def main(argv: Optional[Sequence[str]] = None) -> Dict:
         type=int,
         default=0,
         metavar="N",
-        help="Train the VAE also on N mutants of the tuned seeds whose graphs no scored rule has, without a fitness"
-        " target (see make_unscored_training_rules).",
+        help="Train the VAE also on N mutants of the tuned seeds, without a fitness target, whose graphs and"
+        " structure forms no scored rule has and whose graphs differ from each other (see"
+        " make_unscored_training_rules).",
     )
     parser.add_argument(
         "--unscored-copies-per-training-rule",

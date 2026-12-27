@@ -3161,6 +3161,12 @@ class OnlineTrainer:
 
         A teacher-forced part without decisions in the batch is 0. ``last_reconstruction_loss_parts`` holds the
         value of each part (RECONSTRUCTION_LOSS_PARTS) for the batch; they are records only and change no loss.
+
+        ``attribute_value_comparison_term`` adds the cells of a node in the iteration order of a set of attribute
+        names, which depends on Python's hash seed (PYTHONHASHSEED). Two processes can therefore give it, and with
+        it ``attribute_recon``, values that differ in their last bits unless PYTHONHASHSEED is fixed. The term has
+        no gradient, so the order changes no optimizer step; only the recorded loss values differ, and with
+        ``epochs=None`` the stopping criterion of ``train`` reads them.
         """
         dense_adj = to_dense_adj(batch.edge_index, batch.batch, max_num_nodes=None)
         num_target_graphs = dense_adj.size(0)
