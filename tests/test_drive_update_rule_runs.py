@@ -642,10 +642,10 @@ RUN_FILES_OF_A_FAKE_RUN = [
     "summary.json",
 ]
 # what the driver says of the cause of an exclusion or of a change, as section 7 says it
-CAUSE_BEFORE_THE_RERUN = (
-    "the cause is removed and listed in section 8.2 before the rerun (section 7); during the confirmatory runs, which"
-    " are made at one commit, a cause that only a change of a file of the commit of the runs can remove is listed"
-    " there and not removed, and the driver is started again"
+CAUSE_BEFORE_THE_NEXT_START = (
+    "the cause is removed and listed in section 8.2 before the driver is started again (section 7); during the"
+    " confirmatory runs, which are made at one commit, a cause that only a change of a file of the commit of the runs"
+    " can remove is listed there and not removed, and the driver is started again"
 )
 
 
@@ -663,7 +663,7 @@ def test_a_run_that_finishes_during_an_attempt_in_which_a_file_changed_is_exclud
     assert setup.commits()[-1] == ("End attempt 1 of the pilot run at task seed 101: excluded", [LEDGER])
     error = capsys.readouterr().err
     message = "task seed 101: 1 file changed during the attempt, so its finished run is excluded"
-    assert f"{message}; {CAUSE_BEFORE_THE_RERUN}; the files: ['watched_0/site.py']\n" in error
+    assert f"{message}; {CAUSE_BEFORE_THE_NEXT_START}; the files: ['watched_0/site.py']\n" in error
     # started again after the cause was removed, the driver makes the run again, which counts the exclusion
     assert drive.main([str(config)]) == 0
     assert [entry["outcome"] for entry in setup.ended()] == ["excluded", "finished"]
@@ -676,7 +676,7 @@ def test_a_traceback_of_an_attempt_in_which_a_file_changed_is_a_stop_of_kind_b(s
     ended = setup.ended()[0]
     assert (ended["outcome"], ended["last_log_lines"][-1]) == ("stopped_kind_b", "RuntimeError: a fake failure")
     message = "task seed 101: 1 file changed during the attempt, so it is a stop of kind (b)"
-    assert f"{message}; {CAUSE_BEFORE_THE_RERUN}; the files: ['watched_0/site.py']\n" in capsys.readouterr().err
+    assert f"{message}; {CAUSE_BEFORE_THE_NEXT_START}; the files: ['watched_0/site.py']\n" in capsys.readouterr().err
 
 
 # the logs of a raise of update_rule_evaluation.CodeChangedDuringRun in the main process and in a worker process of a
@@ -750,9 +750,10 @@ def test_a_stop_for_a_code_change_is_of_kind_b_and_stops_the_driver(setup, capsy
     assert "/srv/" not in (setup.results_checkout / LEDGER).read_text()
     message = (
         "task seed 101: the log of the run holds update_rule_evaluation.CodeChangedDuringRun, so its code changed while"
-        " it ran (a stop of kind (b)); the cause is removed and listed in section 8.2 before the rerun (section 7);"
-        " during the confirmatory runs, which are made at one commit, a cause that only a change of a file of the"
-        " commit of the runs can remove is listed there and not removed, and the driver is started again\n"
+        " it ran (a stop of kind (b)); the cause is removed and listed in section 8.2 before the driver is started"
+        " again (section 7); during the confirmatory runs, which are made at one commit, a cause that only a change of"
+        " a file of the commit of the runs can remove is listed there and not removed, and the driver is started"
+        " again\n"
     )
     assert message in capsys.readouterr().err
     assert len(setup.calls()) == 1
@@ -770,7 +771,7 @@ def test_a_code_change_followed_by_a_warning_is_a_stop_of_kind_b_that_stops_the_
     config = setup.configuration("pilot", [101])
     assert drive.main([str(config)]) == drive.EXIT_STATUS_FILE_CHANGED
     assert [entry["outcome"] for entry in setup.ended()] == ["stopped_kind_b"]
-    assert f"while it ran (a stop of kind (b)); {CAUSE_BEFORE_THE_RERUN}\n" in capsys.readouterr().err
+    assert f"while it ran (a stop of kind (b)); {CAUSE_BEFORE_THE_NEXT_START}\n" in capsys.readouterr().err
     assert drive.main([str(config)]) == 0
     assert [entry["outcome"] for entry in setup.ended()] == ["stopped_kind_b", "finished"]
 
@@ -785,10 +786,52 @@ def test_a_code_change_followed_by_another_exception_is_a_stop_of_kind_a_that_st
     config = setup.configuration("pilot", [101])
     assert drive.main([str(config)]) == drive.EXIT_STATUS_FILE_CHANGED
     assert [entry["outcome"] for entry in setup.ended()] == ["stopped_kind_a"]
-    message = f"(a stop of kind (a), by the exception at the end of its log); {CAUSE_BEFORE_THE_RERUN}\n"
+    message = f"(a stop of kind (a), by the exception at the end of its log); {CAUSE_BEFORE_THE_NEXT_START}\n"
     assert message in capsys.readouterr().err
     assert drive.main([str(config)]) == 0
     assert [entry["outcome"] for entry in setup.ended()] == ["stopped_kind_a", "finished"]
+
+
+@pytest.mark.parametrize(
+    "behaviours, outcome, message",
+    [
+        (
+            ["killed", "killed", "killed", "adds_a_watched_file"],
+            "stopped_kind_b",
+            "task seed 101: 1 file changed during the attempt, so it is a stop of kind (b);"
+            f" {CAUSE_BEFORE_THE_NEXT_START}; the files: ['watched_0/added.py']\n",
+        ),
+        (
+            ["traceback", "prints_log chained"],
+            "stopped_kind_a",
+            "task seed 101: the log of the run holds update_rule_evaluation.CodeChangedDuringRun, so its code changed"
+            " while it ran (a stop of kind (a), by the exception at the end of its log);"
+            f" {CAUSE_BEFORE_THE_NEXT_START}\n",
+        ),
+    ],
+    ids=["file_change_at_the_last_stop_of_kind_b", "code_change_at_the_last_stop_of_kind_a"],
+)
+def test_a_change_at_the_last_stop_of_a_task_seed_stops_the_driver_before_the_next_task_seed(
+    setup, capsys, behaviours, outcome, message
+):
+    # no rerun follows the stop that leaves the task seed without a rule: started again, the driver goes on with the
+    # next task seed, so the cause is removed before that start (section 7)
+    (setup.fakes / "logs").mkdir()
+    log = [*CODE_CHANGE_IN_THE_MAIN_PROCESS, *ANOTHER_EXCEPTION_DURING_ITS_HANDLING]
+    (setup.fakes / "logs" / "chained").write_text("\n".join(log) + "\n")
+    setup.behave(*behaviours, "finished")
+    config = setup.configuration("pilot", [101, 102])
+    assert drive.main([str(config)]) == drive.EXIT_STATUS_FILE_CHANGED
+    assert [entry["outcome"] for entry in setup.ended()] == [outcome] * len(behaviours)
+    assert message in capsys.readouterr().err
+    assert drive.has_no_more_attempts(drive.attempts_of(setup.ledger(), "pilot", 101))
+    (setup.fakes / "watched" / "added.py").unlink(missing_ok=True)
+    assert drive.main([str(config)]) == 0
+    ended = [(entry["task_seed"], entry["outcome"]) for entry in setup.ended()]
+    assert ended == [(101, outcome)] * len(behaviours) + [(102, "finished")]
+    assert len(setup.calls()) == len(behaviours) + 1
+    assert setup.calls()[-1][:3] == ["evolve_update_rules.py", "--task-seed", "102"]
+    assert "--overwrite-output-dir" not in setup.calls()[-1]
 
 
 @pytest.mark.parametrize(
@@ -1187,7 +1230,7 @@ def test_a_run_directory_that_exists_before_an_attempt_that_is_not_a_rerun_is_re
     assert drive.main([str(setup.configuration("confirmatory", [101]))]) == drive.EXIT_STATUS_REFUSED
     message = (
         "refused: the run directory of task seed 101 exists before an attempt at git_commit that is not a rerun; it is"
-        " moved away by hand\n"
+        " moved away by hand and listed in section 8.2 (section 7)\n"
     )
     assert message in capsys.readouterr().err
     assert (setup.ledger(), setup.calls()) == (entries, [])
@@ -1398,6 +1441,8 @@ def test_the_ledger_holds_no_address_without_a_domain_and_no_home_directory_afte
         ("/home/alice/notes", "notes"),
         ("/home/alice)/notes", "notes"),
         ("/srv/alice", "alice"),
+        ("/srv/alice/", "alice"),
+        ("/home/alice/notes/", "notes"),
         ("/", ""),
     ],
 )

@@ -86,18 +86,18 @@ The driver stops, so that a person examines the attempt before another run start
 refuses (exit status 3), after an attempt during which a file changed or whose log holds the line of the exception
 update_rule_evaluation.CodeChangedDuringRun anywhere, also before a warning or another exception (names_a_code_change;
 exit status 4) and after a stop before the run wrote protocol.json, the stop that a fault of the setup of the runs gives
-every run (exit status 6). The cause of an exclusion or of a change is removed before the rerun (section 7). During the
-confirmatory runs, which are made at one commit (below), a cause that only a change of a file of the commit of the runs
-can remove is not removed: the driver is started again, and the stops of the task seed count as above. For the changed
-files, the driver records before each attempt the state (size, modification time and change time, st_ctime_ns, which
-os.utime cannot set, unlike the modification time; a program that may set the system clock can set it back) of every
-tracked file of runs_checkout and of every file under watched_directories outside __pycache__ directories, with the
-state of protocol.json and summary.json of the run directory (with the inode number), and compares it after the attempt.
-The end entry names every file that changed, appeared or disappeared, as checkout/<path> or watched_<i>/<path>. Once the
-process of an attempt has started, the state from before it is written beside its log, as
-task_seed_<t>_search_seed_<t>_<k>.state.json in log_root, so that an attempt judged at the next start is checked as
-well. Started again, the driver goes on: it makes the rerun after an exclusion or a stop and the next task seed after a
-refused copy.
+every run (exit status 6). Before the driver is started again, the cause of an exclusion or of a change is removed and
+listed in section 8.2 (section 7). During the confirmatory runs, which are made at one commit (below), a cause that only
+a change of a file of the commit of the runs can remove is listed there and not removed: the driver is started again,
+and the stops of the task seed count as above. For the changed files, the driver records before each attempt the state
+(size, modification time and change time, st_ctime_ns, which os.utime cannot set, unlike the modification time; a
+program that may set the system clock can set it back) of every tracked file of runs_checkout and of every file under
+watched_directories outside __pycache__ directories, with the state of protocol.json and summary.json of the run
+directory (with the inode number), and compares it after the attempt. The end entry names every file that changed,
+appeared or disappeared, as checkout/<path> or watched_<i>/<path>. Once the process of an attempt has started, the state
+from before it is written beside its log, as task_seed_<t>_search_seed_<t>_<k>.state.json in log_root, so that an
+attempt judged at the next start is checked as well. Started again, the driver goes on: it makes the rerun after an
+exclusion or a stop and the next task seed after a refused copy.
 
 An attempt that the ledger shows as started and not ended (the driver or the machine stopped during it) is judged by
 these rules when the driver starts again; when it started at another commit than git_commit (an attempt of the pilot:
@@ -150,10 +150,10 @@ when the path is the home directory, alone or followed by a rest that holds no "
 than a letter, a digit, ".", "_" or "-" (a parenthesis or a colon, for example); a path below the home directory, such
 as <home directory>/x, is replaced by its last component, x, as in section 6. A home directory that is still left, after
 a letter, a digit, ".", "_" or "-" (-I<home directory>/include, for example), is then replaced by "~" as well. So the
-ledger holds no home directory and no e-mail address that the strings held, and no absolute path as section 6 defines
-it except the rest of a path after a "~" that replaced a home directory, such as /include in -I~/include. A path
-outside the home directory that follows a letter, digit, ".", "_" or "-", such as /usr/include in -I/usr/include, is
-kept, and so is the rest of a path after a whitespace character, where an absolute path ends.
+ledger holds no home directory, no e-mail address that the strings held and no absolute path as section 6 defines it
+except the rest of a path after a "~" that replaced a home directory, such as /include in -I~/include. A path outside
+the home directory that follows a letter, digit, ".", "_" or "-", such as /usr/include in -I/usr/include, is kept, and
+so is the rest of a path after a whitespace character, where an absolute path ends.
 
 Exit status 0: every task seed of the stage has a finished run or is without a rule.
 """
@@ -251,11 +251,12 @@ JUDGED_AT_THE_NEXT_START = "the ledger showed no end of this attempt when the dr
 NOT_STARTED_AT_THE_NEXT_START = (
     "the ledger showed no end of this attempt when the driver was started again, and its process had not started"
 )
-# what becomes of the cause of an exclusion or of a change before the rerun (section 7)
-CAUSE_BEFORE_THE_RERUN = (
-    "the cause is removed and listed in section 8.2 before the rerun (section 7); during the confirmatory runs, which"
-    " are made at one commit, a cause that only a change of a file of the commit of the runs can remove is listed"
-    " there and not removed, and the driver is started again"
+# what becomes of the cause of an exclusion or of a change before the driver is started again (section 7), also after
+# the stop that leaves the task seed without a rule, which no rerun follows
+CAUSE_BEFORE_THE_NEXT_START = (
+    "the cause is removed and listed in section 8.2 before the driver is started again (section 7); during the"
+    " confirmatory runs, which are made at one commit, a cause that only a change of a file of the commit of the runs"
+    " can remove is listed there and not removed, and the driver is started again"
 )
 EXIT_STATUS_REFUSED = 2
 EXIT_STATUS_NOT_COPIED = 3
@@ -500,13 +501,14 @@ def push(results_checkout: Path, push_target: str, after_the_last_try: str) -> b
 
 
 def last_component(path: str, home_directory: str) -> str:
-    """The replacement of an absolute path (section 6). With every "/" at its end taken off, the path becomes "~" and
-    the rest of the path after the home directory when it begins with the home directory, that rest is empty or begins
-    with a character other than a letter, a digit, ".", "_" or "-" (a parenthesis or a colon, for example) and that
-    rest holds no "/", unless the home directory is "/". So the home directory, alone or followed by such a rest, is
-    not replaced by its last component, the user name. Every other path becomes its last component, the part after
-    its last "/" (os.path.basename), which is "" for a path that holds nothing but "/": a path below the home
-    directory, such as <home directory>/x, becomes x, and so does <home directory>)/x."""
+    """The replacement of an absolute path (section 6). Every "/" at the end of the path is taken off first. The path
+    then becomes "~" and the rest of the path after the home directory when it begins with the home directory, that
+    rest is empty or begins with a character other than a letter, a digit, ".", "_" or "-" (a parenthesis or a colon,
+    for example) and that rest holds no "/", unless the home directory is "/". So the home directory, alone or followed
+    by such a rest, is not replaced by its last component, the user name. Otherwise the path becomes its last
+    component, os.path.basename of the path without the "/" at its end: the part after its last "/", which is "" for
+    a path that holds nothing but "/". So a path below the home directory, such as <home directory>/x, becomes x, and
+    so does <home directory>)/x; /srv/alice/ becomes alice."""
     path = path.rstrip("/")
     rest = path[len(home_directory) :]
     in_the_home_directory = path.startswith(home_directory) and re.match(r"[\w.-]", rest) is None
@@ -758,9 +760,10 @@ def kind_of_stop(log_text: str, ended_by_the_driver: bool) -> str:
 def running_runs(runs_checkout: Path) -> List[int]:
     """The process ids of the runs in ``runs_checkout``: of each process whose working directory is ``runs_checkout``
     and whose command line names evolve_update_rules.py, unless its parent is such a process as well. A process that
-    a run forked keeps the command line and the working directory of the run until it calls exec, as a worker process
-    of the start method spawn does between its fork and its exec, so it is part of that run and not another run; once
-    its parent has ended, it is listed as a run of its own."""
+    a run forked has the command line and the working directory of the run; an exec replaces its command line and
+    keeps its working directory. So a worker process of the start method spawn is such a process between its fork and
+    its exec, and it is part of that run and not another run; after its exec its command line no longer names
+    evolve_update_rules.py. Once the parent of such a process has ended, the process is listed as a run of its own."""
     parents = {}
     for entry in Path("/proc").iterdir():
         if not entry.name.isdigit() or int(entry.name) == os.getpid():
@@ -1005,8 +1008,8 @@ def end_attempt(config: Dict, task_seed: int, attempt_number: int, result: Dict,
         consequence = "its finished run is excluded" if result["outcome"] == "excluded" else "it is a stop of kind (b)"
         files = "1 file" if len(changed) == 1 else f"{len(changed)} files"
         print(
-            f"task seed {task_seed}: {files} changed during the attempt, so {consequence}; {CAUSE_BEFORE_THE_RERUN};"
-            f" the files: {changed}",
+            f"task seed {task_seed}: {files} changed during the attempt, so {consequence};"
+            f" {CAUSE_BEFORE_THE_NEXT_START}; the files: {changed}",
             file=sys.stderr,
         )
         return EXIT_STATUS_FILE_CHANGED
@@ -1014,7 +1017,7 @@ def end_attempt(config: Dict, task_seed: int, attempt_number: int, result: Dict,
         kind = "(b)" if result["outcome"] == "stopped_kind_b" else "(a), by the exception at the end of its log"
         print(
             f"task seed {task_seed}: the log of the run holds {CODE_CHANGED_DURING_RUN}, so its code changed while it"
-            f" ran (a stop of kind {kind}); {CAUSE_BEFORE_THE_RERUN}",
+            f" ran (a stop of kind {kind}); {CAUSE_BEFORE_THE_NEXT_START}",
             file=sys.stderr,
         )
         return EXIT_STATUS_FILE_CHANGED
@@ -1088,7 +1091,7 @@ def make_the_runs(config: Dict) -> int:
                 if not is_rerun and (Path(config["runs_checkout"]) / run_directory_of(config, task_seed)).exists():
                     print(
                         f"refused: the run directory of task seed {task_seed} exists before an attempt at git_commit"
-                        " that is not a rerun; it is moved away by hand",
+                        " that is not a rerun; it is moved away by hand and listed in section 8.2 (section 7)",
                         file=sys.stderr,
                     )
                     return EXIT_STATUS_REFUSED
