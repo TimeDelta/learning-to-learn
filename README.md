@@ -99,7 +99,7 @@ The teacher-forced attribute pass is there because the attr-name GRU kept collap
 Attribute values are only reconstructed after the GRU first names a field, so without positive supervision the sampler never leaves `<EOS>` and the reconstruction loss silently goes to zero.
 Teacher forcing injects real attribute-name sequences so the decoder keeps emitting optimizer knobs while also keeping the node stop head synchronized with the enforced `min_pin_nodes`/required-IO quotas:
 
-- The shared attribute vocabulary assigns explicit `<SOS>`/`<EOS>` tokens and exposes helpers that serialize each node’s dynamic attributes into deterministic name sequences.
+- The shared attribute vocabulary assigns explicit `<SOS>`/`<EOS>` tokens and exposes helpers that serialize the attributes of each node into deterministic name sequences.
   These targets supervise the attr-name GRU whenever ground-truth graphs exist.
 - The graph decoder optionally consumes those targets, drives the GRU with embedded ground-truth tokens, and accumulates a per-step cross-entropy loss.
 - The trainer groups batched node attributes, builds the token targets, passes them through the VAE and blends the decoder’s cross-entropy into the feature reconstruction term.
@@ -116,7 +116,7 @@ Example: `configure_module_freeze_cycle("decoder,encoder+fitness,all")` spends o
 - `module_freeze_verbose = True` logs the active phase at the start of every epoch so you can correlate empty-graph spikes with a specific training slice.
 The active phase also reaches the progress callback (`active_modules`) and the epoch log line (`active=...`) that `OnlineTrainer.train` writes with `verbose=True`, its default.
 - `attr_type_mismatch_skips` (in the progress callback, which gets `None` for 0, and in the epoch log line when it is above 0) tracks how many nodes in that epoch skipped teacher-forced attribute/name/value supervision because the decoder predicted the wrong node type compared to the teacher graph’s `node_types`.
-When this value spikes, the attr-name RNN is being asked to learn for nodes whose op kind is already incorrect, so the trainer withholds the loss to avoid corrupting the schema-specific vocab; lowering it indicates the decoder is matching operator kinds before emitting attributes.
+When this value spikes, the attr-name RNN is being asked to learn for nodes whose type is already incorrect, so the trainer withholds the loss instead of teaching the RNN the attribute names of one node type for a node of another type; a falling value indicates that the decoder predicts node types correctly before it emits attributes.
 
 Leaving the cycle unset (the default) trains every module in every epoch.
 `OnlineTrainer.teacher_force_pass` unfreezes all modules, so that its rehearsal updates the entire stack regardless of the cycle; the next epoch of `OnlineTrainer.train` returns to the cycle (no script of the repository calls `teacher_force_pass`).

@@ -6,10 +6,10 @@ numpy>=1.23
 # 25 December 2026, calls when it is imported (torch_geometric/nn/pool/select/base.py:65), so under torch
 # 2.16.0 search_space_compression.py (the graph VAE) and update_rule_vae_bridge.py cannot be imported. The pin
 # had a second reason, the TorchScript pipeline (torch.jit.script, torch.jit.load and torch.jit.save), which
-# was deleted after commit 2066118. Since the TorchScript parts of genes.py and tests/test_genes.py were deleted
-# on 27 December 2026, no module, script or test outside docs/audit-2026-12 calls torch.jit or torch._C.
-# Checked 27 December 2026: 2.15.0 runs the test suite. Neither job of .github/workflows/ci.yml installs torch
-# 2.16 or newer, so the code is not tested with it.
+# was deleted after commit 2066118. Since tests/test_genes.py and the code of genes.py that read TorchScript
+# nodes and operator schemas were deleted on 27 December 2026, no module, script or test outside
+# docs/audit-2026-12 calls torch.jit or torch._C. Checked 27 December 2026: 2.15.0 runs the test suite.
+# Neither job of .github/workflows/ci.yml installs torch 2.16 or newer, so the code is not tested with it.
 torch<2.16
 torch_geometric
 fbm

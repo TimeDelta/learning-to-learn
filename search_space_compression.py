@@ -468,8 +468,6 @@ class SharedAttributeVocab(nn.Module):
 
 
 def attribute_key_to_name(attr_key: Any) -> str:
-    if hasattr(attr_key, "name"):
-        return attr_key.name  # neat attribute objects
     if isinstance(attr_key, str):
         return attr_key
     return str(attr_key)

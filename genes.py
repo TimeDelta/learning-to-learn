@@ -1,8 +1,9 @@
 """The node types and attribute names of the graph VAE in search_space_compression.py.
 
 update_rule_vae_bridge.register_update_rule_vocabulary appends the node types of the update rules to
-NODE_TYPE_OPTIONS and registers the attribute names of each of them. The decoder reads the names of a node type
-with canonical_attribute_names_for_kind and rebuilds its cache when ATTRIBUTE_NAMES_VERSION changes.
+NODE_TYPE_OPTIONS and registers the attribute names of the weight node type and of the computing node types; the
+node types of the input and output pins have no attribute names. The decoder reads the names of a node type with
+canonical_attribute_names_for_kind and rebuilds its cache when ATTRIBUTE_NAMES_VERSION changes.
 """
 
 from typing import Dict, Set
@@ -40,7 +41,7 @@ ATTRIBUTE_NAMES_VERSION = 0
 
 
 def register_attribute_name(node_type: str | None, attribute_name: str | None) -> None:
-    """Record that a node kind exposes a particular attribute name."""
+    """Record that nodes of the type node_type have the attribute attribute_name."""
     if not attribute_name:
         return
     ATTRIBUTE_NAMES.add(attribute_name)
