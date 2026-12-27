@@ -564,7 +564,7 @@ def build_vae(
     encoder_hidden_dimension: int = 32,
     decoder_seed: Optional[int] = None,
 ):
-    """Build the VAE; apart from the options, with the layer sizes of the pipeline at tag legacy-torchscript-pipeline.
+    """Build the VAE; apart from the options, with the layer sizes of the pipeline at commit 2066118.
 
     With ``decoder_seed``, torch's generator is seeded with it right before the decoder is built, so that
     VAEs with different encoders start from the same decoder.

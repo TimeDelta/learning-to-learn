@@ -5,8 +5,7 @@ Why this module exists (measured on commit 15d6546, 24 December 2026, with
 carry a stored copy of a seed module. A child compiled from its genes goes through
 ``graph_builder.DynamicOptimizerModule``, which ignores node operations, so 0 of 26 seeds still update
 parameters after an unmutated round trip through their genes and 0 of 520 mutated children do. That
-script and those modules were removed with the TorchScript pipeline after commit 2066118 (tag
-``legacy-torchscript-pipeline``).
+script and those modules were removed with the TorchScript pipeline after commit 2066118.
 
 Here the outer loop of an optimizer (take the gradient of the loss, visit every parameter tensor, keep
 state between steps) is fixed, and only the per-parameter update rule is a graph. A node computes

@@ -525,7 +525,7 @@ Until 26 December 2026 the repository also held the TorchScript pipeline, an ear
 `main.py` evolved optimizers as TorchScript graphs with NEAT (`population.GuidedPopulation`), starting from the 26 seed optimizers in `computation_graphs/optimizers/`.
 In each species the graph VAE was to decode about half of the children that were not elites; NEAT crossover and mutation bred the rest, and a bred child whose optimizer did not update parameters in a short trial run was replaced by a random minimal graph, which was kept even when it failed that trial too.
 No child of the pipeline, bred by NEAT or decoded by the VAE, could compute a gradient step (see [Why it exists](#why-it-exists)).
-The tag `legacy-torchscript-pipeline` marks commit `2066118`, which holds the pipeline with its tests and documentation.
+Commit `2066118` holds the pipeline with its tests and documentation.
 
 ## Other Papers that Might be Useful
 Bracketed numbers inside the quotations below are the quoted papers' own reference numbers, not entries of [References](#references).
