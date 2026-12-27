@@ -1,0 +1,17 @@
+arm                                        source           n  identical     better      worse  not valid non-finite
+N(0, 0.1) [config]                         all            250       0.45       0.06       0.30       0.09       0.10
+N(0, 0.1) [config], functional only        all            138       0.00       0.10       0.55       0.17       0.18
+magnitude 1e-4..1e-2                       all            250       0.45       0.16       0.33       0.05       0.01
+magnitude 1e-4..1e-2, functional only      all            138       0.00       0.28       0.60       0.09       0.02
+N(0, 0.1) [config]                         node            73       0.19       0.10       0.47       0.18       0.07
+N(0, 0.1) [config], functional only        node            59       0.00       0.12       0.58       0.22       0.08
+magnitude 1e-4..1e-2                       node            73       0.19       0.23       0.44       0.11       0.03
+magnitude 1e-4..1e-2, functional only      node            59       0.00       0.29       0.54       0.14       0.03
+N(0, 0.1) [config]                         scalar input    72       0.35       0.01       0.25       0.14       0.25
+N(0, 0.1) [config], functional only        scalar input    47       0.00       0.02       0.38       0.21       0.38
+magnitude 1e-4..1e-2                       scalar input    72       0.35       0.19       0.39       0.07       0.00
+magnitude 1e-4..1e-2, functional only      scalar input    47       0.00       0.30       0.60       0.11       0.00
+N(0, 0.1) [config]                         tensor input   105       0.70       0.06       0.23       0.00       0.02
+N(0, 0.1) [config], functional only        tensor input    32       0.00       0.19       0.75       0.00       0.06
+magnitude 1e-4..1e-2                       tensor input   105       0.70       0.08       0.22       0.00       0.01
+magnitude 1e-4..1e-2, functional only      tensor input    32       0.00       0.25       0.72       0.00       0.03

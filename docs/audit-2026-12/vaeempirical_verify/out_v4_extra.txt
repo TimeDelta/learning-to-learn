@@ -1,0 +1,16 @@
+/home/user/.venvs/ltl/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+=== A. GDN output size with spurious edges (17-node momentum seed, random raw embeddings, fresh GDN weights)
+  repo GDN: no edges: mean |x| 0.0972, max 0.828; true 8 edges: mean |x| 0.0463, max 1.05; 6 true + 33 spurious: mean |x| 1.07, max 41; all 136 pairs: mean |x| 68.9, max 1.46e+03
+  proposed GDN (p2): no edges: mean |x| 0.0972, max 0.828; true 8 edges: mean |x| 0.156, max 1.69; 6 true + 33 spurious: mean |x| 0.213, max 1.8; all 136 pairs: mean |x| 0.261, max 1.6
+
+=== B. finding 3, auditor's line range 1736-2144
+  repo: graphs returned 1 (node counts [20]) for targets [13, 15, 17, 20]; attribute-name tokens supervised 56 of 171; values 36 of 106; node-type tokens 65; edge tokens 509
+  lines 1736-2144 in the loop: graphs returned 4 (node counts [13, 15, 17, 20]) for targets [13, 15, 17, 20]; attribute-name tokens supervised 171 of 171; values 106 of 106; node-type tokens 65; edge tokens 509
+
+=== C. CPU seconds per optimizer step, ten seeds, batch 16 (script defaults)
+  per-epoch (= per-step) CPU seconds [1.45, 1.8, 1.82, 1.84], wall [3.32, 4.02, 4.76, 4.21]; nodes in the batch 271, edge decisions 4275
+
+=== D. README step counts
+  10 rules, 200 epochs: if all 10 are trained on: 200 steps; with a 20% hold-out (8 training rules): 200 steps
+  300 rules, 30 epochs: if all 300 are trained on: 570 steps; with a 20% hold-out (240 training rules): 450 steps

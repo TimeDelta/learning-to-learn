@@ -1,0 +1,364 @@
+{
+ "seed": 3,
+ "steps": 25,
+ "fronts": [
+  12,
+  10,
+  3,
+  1
+ ],
+ "rows": [
+  {
+   "key": 1,
+   "name": "scaled_signsgd",
+   "fitness": 3.551724565059783,
+   "metrics": {
+    "Area Under Task Metrics": 24.994100630283356,
+    "MSE": 0.8969343900680542,
+    "Memory Cost": 0.0,
+    "Novelty Score": 0.10063409573498129,
+    "Time Cost": 0.10525753000001714
+   },
+   "front": 2
+  },
+  {
+   "key": 2,
+   "name": "adagrad",
+   "fitness": 3.617624260323506,
+   "metrics": {
+    "Area Under Task Metrics": 21.652556657791138,
+    "MSE": 0.7666545510292053,
+    "Memory Cost": 0.0,
+    "Novelty Score": 0.06823201513428717,
+    "Time Cost": 0.0455637109998861
+   },
+   "front": 2
+  },
+  {
+   "key": 3,
+   "name": "qhadam",
+   "fitness": 3.6101218704814704,
+   "metrics": {
+    "Area Under Task Metrics": 21.433639109134674,
+    "MSE": 0.7682420611381531,
+    "Memory Cost": 0.0,
+    "Novelty Score": 0.07964228413669122,
+    "Time Cost": 0.05811866700059909
+   },
+   "front": 2
+  },
+  {
+   "key": 4,
+   "name": "adahessian",
+   "fitness": 3.538260654955806,
+   "metrics": {
+    "Area Under Task Metrics": 23.000299632549286,
+    "MSE": 0.7615194916725159,
+    "Memory Cost": 0.0,
+    "Novelty Score": 0.06770247942260708,
+    "Time Cost": 0.08834757299973717
+   },
+   "front": 2
+  },
+  {
+   "key": 5,
+   "name": "rmsprop",
+   "fitness": 4.625264689340886,
+   "metrics": {
+    "Area Under Task Metrics": 20.97986388206482,
+    "MSE": 0.7630254626274109,
+    "Memory Cost": 0.0,
+    "Novelty Score": 0.0693362655308988,
+    "Time Cost": 0.04225067500010482
+   },
+   "front": 1
+  },
+  {
+   "key": 6,
+   "name": "ada_belief",
+   "fitness": 3.6145509909689024,
+   "metrics": {
+    "Area Under Task Metrics": 22.196596682071686,
+    "MSE": 0.7628037929534912,
+    "Memory Cost": 0.0,
+    "Novelty Score": 0.0794989668137978,
+    "Time Cost": 0.055573048000042036
+   },
+   "front": 2
+  },
+  {
+   "key": 7,
+   "name": "momentum_sgd",
+   "fitness": 2.573540973708111,
+   "metrics": {
+    "Area Under Task Metrics": 21.48822385072708,
+    "MSE": 0.7750535011291504,
+    "Memory Cost": 0.0,
+    "Novelty Score": 0.05084084057839657,
+    "Time Cost": 0.05667956199977198
+   },
+   "front": 3
+  },
+  {
+   "key": 8,
+   "name": "lion",
+   "fitness": 2.586342795232253,
+   "metrics": {
+    "Area Under Task Metrics": 25.168723225593567,
+    "MSE": 0.9020530581474304,
+    "Memory Cost": 0.0,
+    "Novelty Score": 0.048140096472163434,
+    "Time Cost": 0.04746610499933013
+   },
+   "front": 3
+  },
+  {
+   "key": 9,
+   "name": "adam",
+   "fitness": 3.600330362715872,
+   "metrics": {
+    "Area Under Task Metrics": 21.917310535907745,
+    "MSE": 0.8146949410438538,
+    "Memory Cost": 0.0,
+    "Novelty Score": 0.06867819716674374,
+    "Time Cost": 0.0552695140004289
+   },
+   "front": 2
+  },
+  {
+   "key": 10,
+   "name": "ftrl_proximal",
+   "fitness": 4.536784393517778,
+   "metrics": {
+    "Area Under Task Metrics": 21.332256376743317,
+    "MSE": 0.7520855665206909,
+    "Memory Cost": 0.0,
+    "Novelty Score": 0.05084084057839657,
+    "Time Cost": 0.07672238400027709
+   },
+   "front": 1
+  },
+  {
+   "key": 11,
+   "name": "adamw",
+   "fitness": 4.667120807899276,
+   "metrics": {
+    "Area Under Task Metrics": 22.62724643945694,
+    "MSE": 0.7598438262939453,
+    "Memory Cost": 0.0,
+    "Novelty Score": 0.1200672800770299,
+    "Time Cost": 0.05700645800061466
+   },
+   "front": 1
+  },
+  {
+   "key": 12,
+   "name": "lookahead_adam",
+   "fitness": 4.73407293091455,
+   "metrics": {
+    "Area Under Task Metrics": 23.493105173110962,
+    "MSE": 0.8056285977363586,
+    "Memory Cost": 0.0,
+    "Novelty Score": 0.19504810180676918,
+    "Time Cost": 0.0760716990007495
+   },
+   "front": 1
+  },
+  {
+   "key": 13,
+   "name": "adafactor",
+   "fitness": 4.450124503594399,
+   "metrics": {
+    "Area Under Task Metrics": 22.300173580646515,
+    "MSE": 0.7556782960891724,
+    "Memory Cost": 0.0,
+    "Novelty Score": 0.08505733012024703,
+    "Time Cost": 0.14925423099975887
+   },
+   "front": 1
+  },
+  {
+   "key": 14,
+   "name": "rprop",
+   "fitness": 4.599236740831025,
+   "metrics": {
+    "Area Under Task Metrics": 20.546311676502228,
+    "MSE": 0.7916668057441711,
+    "Memory Cost": 0.0,
+    "Novelty Score": 0.06856863252063447,
+    "Time Cost": 0.05585546099973726
+   },
+   "front": 1
+  },
+  {
+   "key": 15,
+   "name": "lamb",
+   "fitness": 3.6099154972469614,
+   "metrics": {
+    "Area Under Task Metrics": 22.101175606250763,
+    "MSE": 0.7719947695732117,
+    "Memory Cost": 0.0,
+    "Novelty Score": 0.0886533158244366,
+    "Time Cost": 0.06488333699962823
+   },
+   "front": 2
+  },
+  {
+   "key": 16,
+   "name": "adan",
+   "fitness": 2.582820842148177,
+   "metrics": {
+    "Area Under Task Metrics": 23.23950082063675,
+    "MSE": 0.7743675112724304,
+    "Memory Cost": 0.0,
+    "Novelty Score": 0.07138755806919565,
+    "Time Cost": 0.06679066500055342
+   },
+   "front": 3
+  },
+  {
+   "key": 17,
+   "name": "rmsprop_norm",
+   "fitness": 1.1765125638580338,
+   "metrics": {
+    "Area Under Task Metrics": 2722.46079069376,
+    "MSE": 155.13491821289062,
+    "Memory Cost": 0.0,
+    "Novelty Score": 0.048140096472163434,
+    "Time Cost": 0.05311255299966433
+   },
+   "front": 4
+  },
+  {
+   "key": 18,
+   "name": "gradient_descent",
+   "fitness": 4.603622063915481,
+   "metrics": {
+    "Area Under Task Metrics": 21.097501158714294,
+    "MSE": 0.7628297805786133,
+    "Memory Cost": 0.0,
+    "Novelty Score": 0.05084084057839657,
+    "Time Cost": 0.04031957400002284
+   },
+   "front": 1
+  },
+  {
+   "key": 19,
+   "name": "nesterov_sgd",
+   "fitness": 4.615785764644004,
+   "metrics": {
+    "Area Under Task Metrics": 20.863957047462463,
+    "MSE": 0.765972375869751,
+    "Memory Cost": 0.0,
+    "Novelty Score": 0.090191117394227,
+    "Time Cost": 0.06288039500032028
+   },
+   "front": 1
+  },
+  {
+   "key": 20,
+   "name": "yogi",
+   "fitness": 3.6132702307384634,
+   "metrics": {
+    "Area Under Task Metrics": 21.33673757314682,
+    "MSE": 0.7658789753913879,
+    "Memory Cost": 0.0,
+    "Novelty Score": 0.08517930247211176,
+    "Time Cost": 0.06051520199980587
+   },
+   "front": 2
+  },
+  {
+   "key": 21,
+   "name": "radam",
+   "fitness": 4.69021247081491,
+   "metrics": {
+    "Area Under Task Metrics": 25.261671781539917,
+    "MSE": 0.909522294998169,
+    "Memory Cost": 0.0,
+    "Novelty Score": 0.1367855159787798,
+    "Time Cost": 0.056614059000821726
+   },
+   "front": 1
+  },
+  {
+   "key": 22,
+   "name": "sgdw",
+   "fitness": 4.650074799972598,
+   "metrics": {
+    "Area Under Task Metrics": 21.896738290786743,
+    "MSE": 0.7754009962081909,
+    "Memory Cost": 0.0,
+    "Novelty Score": 0.08527272777705851,
+    "Time Cost": 0.040508715999749256
+   },
+   "front": 1
+  },
+  {
+   "key": 23,
+   "name": "adagrad_norm",
+   "fitness": 3.6022450888190782,
+   "metrics": {
+    "Area Under Task Metrics": 20.984665155410767,
+    "MSE": 0.7637877464294434,
+    "Memory Cost": 0.0,
+    "Novelty Score": 0.060657854315991806,
+    "Time Cost": 0.048352922999583825
+   },
+   "front": 2
+  },
+  {
+   "key": 24,
+   "name": "lookahead_rmsprop",
+   "fitness": 4.669601853199078,
+   "metrics": {
+    "Area Under Task Metrics": 21.233425080776215,
+    "MSE": 0.7613752484321594,
+    "Memory Cost": 0.0,
+    "Novelty Score": 0.11466650374025032,
+    "Time Cost": 0.05170545100008894
+   },
+   "front": 1
+  },
+  {
+   "key": 25,
+   "name": "irprop_plus",
+   "fitness": 4.630018823026261,
+   "metrics": {
+    "Area Under Task Metrics": 20.564570546150208,
+    "MSE": 0.780500590801239,
+    "Memory Cost": 0.0,
+    "Novelty Score": 0.09369112945617113,
+    "Time Cost": 0.0577251629993043
+   },
+   "front": 1
+  },
+  {
+   "key": 26,
+   "name": "adanorm",
+   "fitness": 3.594125922251041,
+   "metrics": {
+    "Area Under Task Metrics": 23.650864601135254,
+    "MSE": 0.7891981601715088,
+    "Memory Cost": 0.0,
+    "Novelty Score": 0.048140096472163434,
+    "Time Cost": 0.04336767200038594
+   },
+   "front": 2
+  }
+ ],
+ "metric_keys": [
+  "Area Under Task Metrics",
+  "MSE",
+  "Memory Cost",
+  "Novelty Score",
+  "Time Cost"
+ ],
+ "objectives": {
+  "Area Under Task Metrics": "min",
+  "MSE": "min",
+  "Memory Cost": "min",
+  "Novelty Score": "max",
+  "Time Cost": "min"
+ }
+}

@@ -1,0 +1,12 @@
+  sgd        connections= 1  two add_node mutations: 200 children; second split the disabled edge in 56; update changed in 56 (of which without a disabled split: 0)
+  sign_sgd   connections= 2  two add_node mutations: 200 children; second split the disabled edge in 54; update changed in 32 (of which without a disabled split: 0)
+  momentum   connections= 4  two add_node mutations: 200 children; second split the disabled edge in 37; update changed in 37 (of which without a disabled split: 0)
+  nesterov   connections= 6  two add_node mutations: 200 children; second split the disabled edge in 18; update changed in 18 (of which without a disabled split: 0)
+  adagrad    connections= 9  two add_node mutations: 200 children; second split the disabled edge in 14; update changed in 14 (of which without a disabled split: 0)
+  rmsprop    connections= 9  two add_node mutations: 200 children; second split the disabled edge in 17; update changed in 17 (of which without a disabled split: 0)
+  adam       connections=20  two add_node mutations: 200 children; second split the disabled edge in 5; update changed in 5 (of which without a disabled split: 0)
+  adamw      connections=21  two add_node mutations: 200 children; second split the disabled edge in 10; update changed in 10 (of which without a disabled split: 0)
+  adabelief  connections=21  two add_node mutations: 200 children; second split the disabled edge in 6; update changed in 6 (of which without a disabled split: 0)
+  lion       connections= 6  two add_node mutations: 200 children; second split the disabled edge in 31; update changed in 3 (of which without a disabled split: 0)
+  total: 2000 children, disabled edge split in 248, update changed in 198, changed without a disabled split 0
+  sgd after add_node, then the disabled original edge re-enabled: parameter_update = (-0.1*gradient + -0.1*gradient)

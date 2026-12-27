@@ -1,0 +1,357 @@
+{
+ "result": {
+  "verdicts": [
+   {
+    "key": "bello2017",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "bello2017_long_runs",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "chen2023_fitness",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": "No change to the quote. Author note: the 12 names are those of arXiv v4, the version cited and quoted. The NeurIPS 2023 proceedings record (Advances in Neural Information Processing Systems 36, pp. 49205-49233) lists 11 authors, without Yao Liu. Use the 11-name list if the entry is formatted as the NeurIPS paper."
+   },
+   {
+    "key": "chen2023_funnel",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": "No change to the quote. Author note as for chen2023_fitness: the 12-name list matches arXiv v4 (cited); the NeurIPS 2023 proceedings record lists 11 authors, without Yao Liu."
+   },
+   {
+    "key": "chen2023_baselines",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": "No change to the quote. Author note as for chen2023_fitness: the 12-name list matches arXiv v4 (cited); the NeurIPS 2023 proceedings record lists 11 authors, without Yao Liu."
+   },
+   {
+    "key": "chen2023_invalid",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": "No change to the quote. Author note as for chen2023_fitness: the 12-name list matches arXiv v4 (cited); the NeurIPS 2023 proceedings record lists 11 authors, without Yao Liu."
+   },
+   {
+    "key": "real2020",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "real2020_proxy",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "andrychowicz2016",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": "No change to the quote. Two notes. (1) 'Sergio Gomez' follows the arXiv listing; the PDF title page prints 'Sergio G\u00f3mez Colmenarejo' and the NIPS 2016 proceedings 'Sergio G\u00f3mez' (same person). (2) Scope: in the source, 'final validation loss' is the loss reached when the frozen optimizer is evaluated after each meta-training epoch (early stopping of meta-training); the paper describes no validation-data split inside a problem. The quote therefore supports choosing the returned rule on held-out evaluation problems (R2, and the meta-validation part of R1). It does not by itself support using each problem's validation split as the search objective; that part of R1 rests on bello2017, chen2023_fitness and metz2022."
+   },
+   {
+    "key": "andrychowicz2016_tuning",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": "No change to the quote ('optimizer' is singular in the source, as noted). Scope: the quote supports retuning each baseline for every reported setting (item c of R4). The same paragraph says only the learning rate was tuned, other hyperparameters stayed at the Torch7 defaults, and the rate was picked by best final error on the reported problem itself. It is not evidence for equal search budgets or for selecting baselines on a separate meta-validation set."
+   },
+   {
+    "key": "wichrowska2017",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "wichrowska2017_logloss",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "wichrowska2017_horizon",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "metz2020",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "metz2020_normalize",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": "No change to the quote. Notes: (1) the source normalizes validation loss, whereas R5 applies the idea to a training-speed objective. (2) R6 cites TaskSet Sec. 3.3 for averaging over 5 random initializations but lists no TaskSet key. The statement is in the source (Sec. 3.3, p. 4: 'For all data presented in this paper we also compute averages over 5 random task parameter initializations.'), so a TaskSet key can be added to R6."
+   },
+   {
+    "key": "metz2022",
+    "bibliographic_data_correct": false,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": "One author name is misspelled; everything else (title, year, arXiv v1 venue, quote, location) is correct. The PDF at the cited URL spells the seventh author 'Naman Agarwal' (title page and Appendix A, Author Contributions). The reference has 'Naman Agrawal', which copies a misspelling in the arXiv listing metadata. Corrected list: Luke Metz, James Harrison, C. Daniel Freeman, Amil Merchant, Lucas Beyer, James Bradbury, Naman Agarwal, Ben Poole, Igor Mordatch, Adam Roberts, Jascha Sohl-Dickstein."
+   },
+   {
+    "key": "metz2022_finalloss",
+    "bibliographic_data_correct": false,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": "Same single error as metz2022: the PDF spells the seventh author 'Naman Agarwal' (title page and Appendix A); 'Naman Agrawal' in the reference copies a misspelling in the arXiv listing metadata. Title, year, venue, quote and location are correct."
+   },
+   {
+    "key": "choi2019",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "choi2019_bootstrap",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "schmidt2021",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "schneider2019",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "schneider2019_budget",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "dahl2023_heldout",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "dahl2023_searchspace",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "dahl2023_profile",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": "No change to the quote. Note: the source defines the profile on per-workload training time; applying it to loss is R14's own adaptation, which R14 states."
+   },
+   {
+    "key": "dahl2023_synthetic",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "zhang2019_decoder",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "zhang2019_recon",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "zhang2019_kl",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "you2018",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "simonovsky2018_oneshot",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "simonovsky2018_elbo",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": "No change to the quote. Scope: 'Valid' in the source is the chemical validity of molecules decoded from prior samples, not reconstruction accuracy. The quote supports not using ELBO for model selection (R7e); it does not itself show that ELBO fails to track exact-match reconstruction."
+   },
+   {
+    "key": "bengio2015",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "lamb2016",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "bowman2016_collapse",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": "No change. The PDF text layer reads 'kl' in lower case (set in small capitals), as the reference notes."
+   },
+   {
+    "key": "bowman2016_anneal",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": "No change to the quote ('vae' is lower case in the text layer, set in small capitals). Scope: the source anneals the KL weight up to 1. Stopping at a small weight, as R9 proposes, rests on zhang2019_kl, not on this quote."
+   },
+   {
+    "key": "kusner2017_mask",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "kusner2017_worst",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "rao2022_decoder",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "rao2022_invalid",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "tripp2020_feasible",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "tripp2020_discard",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "demsar2006",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "demsar2006_control",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "demsar2006_holm",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "demsar2006_unit",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "benavoli2016",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "agarwal2021",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "agarwal2021_3runs",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": true,
+    "quote_supports_recommendation": true,
+    "correction": ""
+   },
+   {
+    "key": "holm1979",
+    "bibliographic_data_correct": true,
+    "quote_found_verbatim": false,
+    "quote_supports_recommendation": false,
+    "correction": "Source could not be fetched: https://www.jstor.org/stable/4615733 returned a JavaScript client-challenge page with no article content (direct download and WebFetch both), and the reference supplies no quote. There is therefore nothing to verify verbatim and no quote to weigh against R13. Bibliographic data were confirmed from secondary records only: OpenAlex (https://openalex.org/W2121044470: Sture Holm, 'A Simple Sequentially Rejective Multiple Test Procedure', Scandinavian Journal of Statistics, vol. 6, pp. 65-70, 1979), BibBase (https://bibbase.org/network/publication/holm-asimplesequentiallyrejectivemultipletestprocedure-1979: volume 6, number 2, JSTOR stable 4615733) and Dem\u0161ar's own reference list ('Scandinavian Journal of Statistics, 6:65-70, 1979'). R13's description of Holm's step-down procedure is supported by Dem\u0161ar Sec. 3.2.2 (key demsar2006_holm), which was verified."
+   }
+  ],
+  "suspicious_instruction_phrases": []
+ }
+}

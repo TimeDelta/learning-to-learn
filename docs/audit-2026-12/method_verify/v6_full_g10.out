@@ -1,0 +1,42 @@
+mode full {'conn_add_prob': 0.3, 'conn_delete_prob': 0.1, 'node_add_prob': 0.2, 'node_delete_prob': 0.05, 'activation_mutate_rate': 0.03, 'aggregation_mutate_rate': 0.02, 'enabled_mutate_rate': 0.01}
+[full_g10] tune/prepare 0.0s evolve 224.0s; score_rule calls 600, time in score_rule 223.8s
+best tuned seed on meta-training: adabelief -0.2791
+gen  0 valid 46 new 17 best_area -0.2791 best_final -0.1776 cplx 33 | front0 18 | families alive 10 (valid-only 10) | species 1 | elites [('adabelief', 0.99), ('adam', 0.968)]
+gen  1 valid 37 new 16 best_area -0.2791 best_final -0.1776 cplx 33 | front0 10 | families alive  8 (valid-only  8) | species 1 | elites [('adabelief', 0.99), ('adabelief', 0.963)]
+gen  2 valid 32 new 21 best_area -0.2791 best_final -0.1776 cplx 33 | front0 10 | families alive  6 (valid-only  6) | species 1 | elites [('adabelief', 0.99), ('adabelief', 0.959)]
+gen  3 valid 40 new 32 best_area -0.2797 best_final -0.1808 cplx 33 | front0 21 | families alive  6 (valid-only  5) | species 1 | elites [('adabelief', 0.99), ('adam', 0.891)]
+gen  4 valid 43 new 34 best_area -0.2805 best_final -0.1265 cplx 33 | front0 22 | families alive  5 (valid-only  5) | species 1 | elites [('adabelief', 0.99), ('adabelief', 0.967)]
+gen  5 valid 44 new 36 best_area -0.2820 best_final -0.1476 cplx 33 | front0 11 | families alive  4 (valid-only  4) | species 1 | elites [('adabelief', 0.99), ('adabelief', 0.923)]
+gen  6 valid 45 new 39 best_area -0.2820 best_final -0.1476 cplx 33 | front0 18 | families alive  3 (valid-only  3) | species 1 | elites [('adabelief', 0.99), ('adabelief', 0.968)]
+gen  7 valid 41 new 38 best_area -0.2928 best_final -0.1608 cplx 35 | front0 24 | families alive  3 (valid-only  3) | species 1 | elites [('adabelief', 0.99), ('adabelief', 0.966)]
+gen  8 valid 35 new 31 best_area -0.2928 best_final -0.1608 cplx 35 | front0 19 | families alive  2 (valid-only  2) | species 1 | elites [('adabelief', 0.99), ('adabelief', 0.962)]
+gen  9 valid 43 new 40 best_area -0.3020 best_final -0.1447 cplx 36 | front0 19 | families alive  2 (valid-only  2) | species 1 | elites [('adabelief', 0.99), ('adabelief', 0.967)]
+families per generation: [10, 8, 6, 6, 5, 4, 3, 3, 2, 2]
+family sets, first 4 generations: [['adabelief', 'adagrad', 'adam', 'adamw', 'lion', 'momentum', 'nesterov', 'rmsprop', 'sgd(no seed hidden node)', 'sign_sgd'], ['adabelief', 'adam', 'adamw', 'lion', 'momentum', 'nesterov', 'rmsprop', 'sgd(no seed hidden node)'], ['adabelief', 'adam', 'lion', 'momentum', 'nesterov', 'sgd(no seed hidden node)'], ['adabelief', 'adam', 'lion', 'momentum', 'nesterov', 'sgd(no seed hidden node)']]
+species count per generation: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+species detail (sid,size,max fitness,last_improved,stagnant) at selected generations:
+   gen 0 [(1, 60, 0.99, 0, False)]
+   gen 1 [(1, 60, 0.99, 0, False)]
+   gen 2 [(1, 60, 0.99, 0, False)]
+   gen 5 [(1, 60, 0.99, 0, False)]
+   gen 9 [(1, 60, 0.99, 0, False)]
+stagnant removals: []
+calls 600: repeated functional signature 51 (8.5%), 20.1s of 223.8s (9.0%); invalid 194 (32.3%), 75.8s (33.9%); evolve wall 224.0s
+evolved rule: structurally new True, complexity 36, meta area -0.3020 final -0.1447, family adabelief
+n42 = 0.9*state_0 + 0.1374*gradient
+n44 = 0.999*state_1 + 0.001158*square(gradient + -1*n42)
+parameter_update = -0.03*(0.792*(n42 * 0.8843*reciprocal(1.014 + -0.8429*exp(-0.1054*step))) * 1.363*reciprocal(1e-08 + -0.04544*n42 + sqrt(0.6025*(n44 * reciprocal(1 + -1*exp(-0.001001*step))))))
+next_state_0 = 0.9183*n42
+next_state_1 = n44
+held-out 30 steps: evolved area 0.6405 validation 0.7613 capped 0
+   vs adabelief area 0.6511: evolved faster on 34/40 p=5.85e-06
+   vs adam      area 0.6572: evolved faster on 35/40 p=3.06e-08
+   vs adamw     area 0.6574: evolved faster on 35/40 p=2.69e-08
+   vs rmsprop   area 0.6679: evolved faster on 32/40 p=0.000101
+   vs adagrad   area 0.6681: evolved faster on 32/40 p=8.25e-05
+   vs nesterov  area 0.6839: evolved faster on 31/40 p=2.92e-06
+   vs lion      area 0.6865: evolved faster on 38/40 p=9.09e-12
+   vs sgd       area 0.6890: evolved faster on 33/40 p=9.58e-07
+   vs sign_sgd  area 0.7017: evolved faster on 40/40 p=1.82e-12
+   vs momentum  area 1.0590: evolved faster on 38/40 p=1.82e-11
+   max p over seeds: 0.000101

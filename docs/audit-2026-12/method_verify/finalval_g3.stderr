@@ -1,0 +1,5 @@
+05:33:57 tuned 10 seeds in 72.5s
+05:34:42 generation 0: valid 47/60, structurally new 18, best final_validation log ratio -0.2522 (complexity 8)
+05:35:00 generation 1: valid 49/60, structurally new 26, best final_validation log ratio -0.2538 (complexity 1)
+05:35:18 generation 2: valid 46/60, structurally new 25, best final_validation log ratio -0.2538 (complexity 1)
+05:35:18 evolved 3 generations in 81.0s

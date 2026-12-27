@@ -1,0 +1,4 @@
+# The repository's .gitignore ignores these names; here they are outputs of the audit's runs, which SHA256SUMS lists.
+!mlruns/
+!artifacts/
+!*.mmd

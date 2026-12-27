@@ -1,0 +1,8 @@
+epoch    1 steps     3 | stop 0.711 type 4.165 edge 0.687 | name tok   12 ce 1.458 | value tok    8 mse 0.618 | skips  41 | dims 16 | adj 2.359 attr 5.106 kl*b 0.0100 fit*w 52.701 | 0s
+epoch   50 steps   150 | stop 0.128 type 0.503 edge 0.161 | name tok   89 ce 0.011 | value tok   52 mse 0.405 | skips   8 | dims 13 | adj 0.995 attr 1.688 kl*b 0.9515 fit*w 0.456 | 31s
+epoch  100 steps   300 | stop 0.124 type 0.372 edge 0.106 | name tok   89 ce 0.000 | value tok   52 mse 0.353 | skips   8 | dims 13 | adj 0.913 attr 1.477 kl*b 0.5705 fit*w 0.423 | 52s
+epoch  150 steps   450 | stop 0.120 type 0.352 edge 0.104 | name tok   86 ce 0.001 | value tok   48 mse 0.276 | skips   7 | dims 13 | adj 0.914 attr 1.431 kl*b 0.3925 fit*w 0.306 | 76s
+epoch  200 steps   600 | stop 0.113 type 0.325 edge 0.082 | name tok   74 ce 0.000 | value tok   40 mse 0.225 | skips  11 | dims 13 | adj 0.884 attr 1.291 kl*b 0.3336 fit*w 0.145 | 113s
+epoch  250 steps   750 | stop 0.109 type 0.279 edge 0.076 | name tok   93 ce 0.000 | value tok   54 mse 0.315 | skips   6 | dims 12 | adj 0.873 attr 1.340 kl*b 0.3101 fit*w 0.026 | 142s
+epoch  300 steps   900 | stop 0.107 type 0.191 edge 0.071 | name tok   99 ce 0.000 | value tok   58 mse 0.284 | skips   4 | dims 12 | adj 0.864 attr 1.182 kl*b 0.2424 fit*w -0.075 | 179s
+saved /tmp/claude-0/s/053510900313/scratchpad/audit/vaestatic_verify/out/f3_F_a.pt | 334 epochs = 1002 optimizer steps in total; this process 201 s | snapshot calls intercepted 0

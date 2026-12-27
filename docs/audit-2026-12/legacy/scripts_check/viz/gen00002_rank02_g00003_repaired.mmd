@@ -1,0 +1,44 @@
+graph LR
+  %% genome=3 | gen=2 | rank=2 | fitness=6.4688 | species=3 | task=RegressionTask
+  node_0["0: prim::SetAttr<br/>__node_kind__=prim::Param<br/>__num_inputs__=0<br/>__num_outputs__=4<br/>__output_types__=tensor[4] 0.08669, 0.2897, 0.2897, …"]
+  node_1["1: prim::min<br/>__node_kind__=prim::Param<br/>__num_inputs__=0<br/>__num_outputs__=4<br/>__output_types__=tensor[4] 0.08669, 0.2897, 0.2897, …"]
+  node_2["2: aten::sub<br/>__node_kind__=prim::Param<br/>__num_inputs__=0<br/>__num_outputs__=4<br/>__output_types__=tensor[4] 0.08669, 0.2897, 0.2897, …"]
+  node_3["3: aten::max<br/>__node_kind__=prim::DictConstruct<br/>__num_inputs__=0<br/>__num_outputs__=1<br/>__output_types__=0.7027"]
+  node_4["4: prim::GetAttr<br/>__node_kind__=prim::Constant<br/>__num_inputs__=0<br/>__num_outputs__=1<br/>__output_types__=0.3123"]
+  node_5["5: aten::len<br/>__node_kind__=prim::Constant<br/>__num_inputs__=0<br/>__num_outputs__=1<br/>__output_types__=0.7011"]
+  node_6["6: prim::SetAttr<br/>__node_kind__=prim::Constant<br/>__num_inputs__=0<br/>__num_outputs__=1<br/>__output_types__=0.3123"]
+  node_7["7: aten::len<br/>__node_kind__=prim::Constant<br/>__num_inputs__=0<br/>__num_outputs__=1<br/>__output_types__=0.2053"]
+  node_8["8: prim::Loop<br/>__input_kinds__=0.3448<br/>__input_types__=0.08669<br/>__node_kind__=prim::GetAttr<br/>__num_inputs__=1"]
+  node_9["9: aten::pow<br/>__getattr_output_types__=0.2053<br/>__input_kinds__=tensor[2] 0.416, 0.3992<br/>__input_types__=tensor[2] 0.2053, 0.2053<br/>__node_kind__=aten::add"]
+  node_10["10: prim::Constant<br/>__input_kinds__=tensor[2] 0.3448, 0.2082<br/>__input_types__=tensor[2] 0.08669, 0.2053<br/>__node_kind__=prim::SetAttr<br/>__num_inputs__=2"]
+  node_11["11: aten::mul<br/>__node_kind__=prim::ListConstruct<br/>__num_inputs__=0<br/>__num_outputs__=1<br/>__output_types__=0.4036"]
+  node_12["12: aten::max<br/>__input_kinds__=0.3448<br/>__input_types__=0.6188<br/>__node_kind__=aten::len<br/>__num_inputs__=1"]
+  node_13["13: prim::Constant<br/>__block_payload_0=tensor[201] 200, 120, 156, …<br/>__block_ref_0=1.056e+19<br/>__input_kinds__=tensor[2] 0.8219, 0.3992<br/>__input_types__=tensor[2] 0.2053, 0.3123"]
+  node_14["14: prim::Loop<br/>__input_kinds__=0.3448<br/>__input_types__=0.2897<br/>__node_kind__=prim::ListConstruct<br/>__num_inputs__=1"]
+  node_15["15: aten::transpose<br/>__input_kinds__=tensor[6] 0.844, 0.844, 0.3992, …<br/>__input_types__=tensor[6] 0.4036, 0.4036, 0.7011, …<br/>__node_kind__=aten::grad<br/>__num_inputs__=6"]
+  node_16["16: aten::min<br/>__input_kinds__=0.3448<br/>__input_types__=0.6188<br/>__node_kind__=aten::len<br/>__num_inputs__=1"]
+  node_17["17: aten::transpose<br/>__input_kinds__=0.05181<br/>__input_types__=0.9446<br/>__node_kind__=aten::len<br/>__num_inputs__=1"]
+  node_18["18: aten::add<br/>__input_kinds__=tensor[2] 0.8219, 0.8219<br/>__input_types__=tensor[2] 0.2053, 0.2053<br/>__node_kind__=prim::ListConstruct<br/>__num_inputs__=2"]
+  node_19["19: aten::transpose<br/>__input_kinds__=0.844<br/>__input_types__=0.1149<br/>__node_kind__=prim::min<br/>__num_inputs__=1"]
+  node_20["20: aten::transpose<br/>__block_payload_0=tensor[836] 835, 120, 156, …<br/>__block_ref_0=3.566e+17<br/>__input_kinds__=tensor[2] 0.3664, 0.3992<br/>__input_types__=tensor[2] 0.2053, 0.3123"]
+  node_0 --> node_8
+  node_8 --> node_9
+  node_7 --> node_9
+  node_0 --> node_10
+  node_9 --> node_10
+  node_0 --> node_12
+  node_12 --> node_13
+  node_6 --> node_13
+  node_0 --> node_14
+  node_14 --> node_15
+  node_11 --> node_15
+  node_5 --> node_15
+  node_4 --> node_15
+  node_6 --> node_15
+  node_0 --> node_16
+  node_15 --> node_17
+  node_16 --> node_18
+  node_17 --> node_18
+  node_18 --> node_19
+  node_19 --> node_20
+  node_6 --> node_20

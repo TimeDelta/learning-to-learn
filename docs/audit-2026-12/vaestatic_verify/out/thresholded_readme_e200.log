@@ -1,0 +1,12 @@
+momentum   nodes 221 (target 17) | types exact False | true edges missed  5 of  8, spurious   3 | readable True  same structure False repairs 215 | own pass agrees True
+adamw      nodes 221 (target 45) | types exact False | true edges missed 39 of 42, spurious   3 | readable True  same structure False repairs 215 | own pass agrees True
+lion       nodes 221 (target 20) | types exact False | true edges missed  8 of 12, spurious   2 | readable True  same structure False repairs 215 | own pass agrees True
+sgd        nodes 221 (target 13) | types exact False | true edges missed  2 of  2, spurious   6 | readable True  same structure False repairs 215 | own pass agrees True
+nesterov   nodes 221 (target 20) | types exact False | true edges missed  8 of 12, spurious   2 | readable True  same structure False repairs 215 | own pass agrees True
+adam       nodes 221 (target 44) | types exact False | true edges missed 37 of 40, spurious   3 | readable True  same structure False repairs 215 | own pass agrees True
+rmsprop    nodes 221 (target 26) | types exact False | true edges missed 14 of 18, spurious   2 | readable True  same structure False repairs 215 | own pass agrees True
+adagrad    nodes 221 (target 26) | types exact False | true edges missed 14 of 18, spurious   2 | readable True  same structure False repairs 215 | own pass agrees True
+adabelief  nodes 221 (target 45) | types exact False | true edges missed 40 of 42, spurious   4 | readable True  same structure False repairs 215 | own pass agrees True
+sign_sgd   nodes 221 (target 15) | types exact False | true edges missed  2 of  4, spurious   4 | readable True  same structure False repairs 215 | own pass agrees True
+thresholded decodes over 10 rules: exact node count 0 (within two: 0) | exact types 0 | exact edges 0 | exact nodes+types+edges 0 | same structure 0 (with zero repairs 0) | distinct decoded structures 1 | node counts [221] | 17 s
+verifier's own structure-only pass: distinct structures 1 | node counts [221]

@@ -1,0 +1,26 @@
+held-out, 30 steps, 40 problems; grid-tuned AdaBelief seed: area=0.6511 validation=0.7531
+  seed 0 full          area=0.6419 validation=0.7822 | faster than AdaBelief on 25/40 (p=0.033) | live structure: adabelief, complexity 33
+  seed 0 weights_only  area=0.6079 validation=0.8657 | faster than AdaBelief on 30/40 (p=8.8e-06) | faster than the repository-config rule on 33/40 (p=2.3e-07) | live structure: adabelief, complexity 33
+  seed 0 proposed      area=0.6245 validation=0.7666 | faster than AdaBelief on 26/40 (p=0.0031) | faster than the repository-config rule on 24/40 (p=0.037) | live structure: new, complexity 15
+  seed 1 full          area=0.6405 validation=0.8229 | faster than AdaBelief on 32/40 (p=0.001) | live structure: adabelief, complexity 33
+  seed 1 weights_only  area=0.6226 validation=0.7854 | faster than AdaBelief on 39/40 (p=2e-10) | faster than the repository-config rule on 34/40 (p=1.1e-06) | live structure: adabelief, complexity 33
+  seed 1 proposed      area=0.6225 validation=0.8077 | faster than AdaBelief on 34/40 (p=2.4e-06) | faster than the repository-config rule on 32/40 (p=2.7e-08) | live structure: adabelief, complexity 33
+  seed 2 full          area=0.6553 validation=0.7188 | faster than AdaBelief on 23/40 (p=0.83) | live structure: new, complexity 33
+  seed 2 weights_only  area=0.6326 validation=0.7748 | faster than AdaBelief on 40/40 (p=1.8e-12) | faster than the repository-config rule on 29/40 (p=2.9e-06) | live structure: adabelief, complexity 33
+  seed 2 proposed      area=0.6297 validation=0.8182 | faster than AdaBelief on 29/40 (p=0.00043) | faster than the repository-config rule on 22/40 (p=0.026) | live structure: adam, complexity 32
+  geometric mean over the three seeds, full         : area=0.6459   log-gain over AdaBelief +0.0081
+  geometric mean over the three seeds, weights_only : area=0.6210   log-gain over AdaBelief +0.0475
+  geometric mean over the three seeds, proposed     : area=0.6256   log-gain over AdaBelief +0.0401
+held-out, 150 steps, 40 problems; grid-tuned AdaBelief seed: area=0.3256 validation=1.3631
+  seed 0 full          area=0.2916 validation=1.3836 | faster than AdaBelief on 38/40 (p=1.3e-11) | live structure: adabelief, complexity 33
+  seed 0 weights_only  area=0.2631 validation=1.1825 | faster than AdaBelief on 37/40 (p=1e-10) | faster than the repository-config rule on 32/40 (p=3.8e-06) | live structure: adabelief, complexity 33
+  seed 0 proposed      area=0.3543 validation=0.9886 | faster than AdaBelief on 12/40 (p=0.0019) | faster than the repository-config rule on  6/40 (p=1.5e-07) | live structure: new, complexity 15
+  seed 1 full          area=0.2575 validation=1.3996 | faster than AdaBelief on 40/40 (p=1.8e-12) | live structure: adabelief, complexity 33
+  seed 1 weights_only  area=0.3182 validation=1.1750 | faster than AdaBelief on 24/40 (p=0.12) | faster than the repository-config rule on  0/40 (p=1.8e-12) | live structure: adabelief, complexity 33
+  seed 1 proposed      area=0.2748 validation=1.3308 | faster than AdaBelief on 40/40 (p=1.8e-12) | faster than the repository-config rule on 13/40 (p=0.0053) | live structure: adabelief, complexity 33
+  seed 2 full          area=0.4583 validation=0.9920 | faster than AdaBelief on  1/40 (p=5.5e-12) | live structure: new, complexity 33
+  seed 2 weights_only  area=0.3009 validation=1.3110 | faster than AdaBelief on 31/40 (p=7.5e-06) | faster than the repository-config rule on 40/40 (p=1.8e-12) | live structure: adabelief, complexity 33
+  seed 2 proposed      area=0.2644 validation=1.4354 | faster than AdaBelief on 40/40 (p=1.8e-12) | faster than the repository-config rule on 39/40 (p=3.6e-12) | live structure: adam, complexity 32
+  geometric mean over the three seeds, full         : area=0.3253   log-gain over AdaBelief +0.0011
+  geometric mean over the three seeds, weights_only : area=0.2931   log-gain over AdaBelief +0.1051
+  geometric mean over the three seeds, proposed     : area=0.2952   log-gain over AdaBelief +0.0979

@@ -1,0 +1,36 @@
+A. AdaBelief seed, finer learning-rate factors (meta-train area log ratio, 30 steps)
+   15: -0.2639  20: -0.2721  25: -0.2770  30: -0.2791  35: -0.2777  40: -0.2760  50: -0.2724  60: -0.2521  80: -0.2142 | best: 30
+B. direction * sqrt(step), tuned over the same ten factors on meta-train
+   adam * sqrt(step): best factor 30.0, meta-train area log ratio -0.3047 (tuned adabelief seed -0.2791)
+     complexity 37 vs seed 32
+   adabelief * sqrt(step): best factor 30.0, meta-train area log ratio -0.3253 (tuned adabelief seed -0.2791)
+     complexity 38 vs seed 33
+   held-out, 30 steps:
+     adabelief (tuned seed)               area=0.6511 validation=0.7531
+     adam (tuned seed)                    area=0.6572 validation=0.7405  faster than tuned adabelief on 12/40 (p=2.64e-05)
+     adam * sqrt(step) (factor 30.0)      area=0.6233 validation=0.8518  faster than tuned adabelief on 30/40 (p=0.000538)
+     adabelief * sqrt(step) (factor 30.0) area=0.6178 validation=0.8703  faster than tuned adabelief on 29/40 (p=0.000755)
+   held-out, 150 steps:
+     adabelief (tuned seed)               area=0.3256 validation=1.3631
+     adam (tuned seed)                    area=0.3425 validation=1.3243  faster than tuned adabelief on 2/40 (p=1.27e-11)
+     adam * sqrt(step) (factor 30.0)      area=0.2780 validation=1.3029  faster than tuned adabelief on 35/40 (p=6.91e-06)
+     adabelief * sqrt(step) (factor 30.0) area=0.2747 validation=1.2793  faster than tuned adabelief on 36/40 (p=4.77e-07)
+C. effective schedule: sum|update| of a rule / sum|update| of the tuned AdaBelief seed, both fed the gradient
+   sequence that tuned AdaBelief produces on a held-out problem (mean over the first 10 held-out problems)
+                                             1      2      3      5     10     15     20     30   log-log slope over steps 2..30
+   tuned adam seed                        0.90   0.89   0.89   0.90   0.91   0.90   0.90   0.89   -0.00
+   adabelief * sqrt(step), factor 30      1.00   1.41   1.73   2.24   3.16   3.87   4.47   5.48    0.50
+   weights_only_g10_s0                    1.56   1.66   1.74   2.01   3.36   5.49   8.36  14.62    0.96
+   weights_only_g5_s1                     0.87   1.11   1.14   1.35   1.93   2.79   3.90   6.63    0.77
+   weights_only_g5_s2                     0.63   0.83   0.88   0.99   1.23   1.55   1.92   3.04    0.52
+   weights_only_g8_s0                     1.56   1.66   1.74   2.01   3.36   5.49   8.36  14.62    0.96
+   weights_only_g8_s1                     0.61   0.83   0.93   1.18   2.10   3.52   5.32   8.72    1.02
+   full_g5_s0                             1.38   1.47   1.50   1.52   1.53   1.53   1.53   1.53    0.01
+   full_g5_s1                             0.83   0.89   0.97   1.14   1.76   2.63   3.79   6.65    0.83
+   full_g5_s2                             0.59   0.68   0.63   0.73   0.68   0.70   0.71   0.64    0.01
+   full_g8_s0                             1.09   1.12   1.11   1.11   1.13   1.16   1.19   1.28    0.07
+   full_g8_s1                             0.54   0.84   1.05   1.37   1.80   1.98   2.12   2.28    0.34
+
+real	1m19.698s
+user	1m14.568s
+sys	0m0.138s

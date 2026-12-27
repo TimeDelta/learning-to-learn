@@ -1,0 +1,11 @@
+reference floor = min(Bayes estimate, tuned KRR) on each validation split, relative to the initial validation loss:
+  geometric mean 0.622, median 0.815, min 0.124, max 1.010 ; problems where the floor is above 0.8 of the initial loss: 10 of 20 ; above 0.9: 7 ; above 0.95: 6
+  KRR beats the importance-sampling estimate on 7 of 20 validation splits (low effective sample size: problems [0, 12, 13])
+  by generator draw: latent <= 3: floor/initial = [0.21, 0.48, 0.85, 0.12, 0.13] ; latent >= 5: [0.8, 0.65, 0.85, 0.96, 0.71, 0.8, 0.96, 1.01, 0.98, 0.93, 0.72, 0.99, 0.97, 0.45, 0.83]
+  n_val: min 83 median 202 ; n_train: min 82 median 367 ; parameters > training points on 16 of 20
+  sgd  H=  30 lr tuned for final validation: geometric mean final validation / reference floor = 1.114 ; per-problem max 1.897 ; lr x H = 9
+  sgd  H= 150 lr tuned for final validation: geometric mean final validation / reference floor = 1.113 ; per-problem max 1.891 ; lr x H = 15
+  sgd  H=1000 lr tuned for final validation: geometric mean final validation / reference floor = 1.113 ; per-problem max 1.894 ; lr x H = 10
+  adam H=  30 lr tuned for final validation: geometric mean final validation / reference floor = 1.122 ; per-problem max 1.889 ; lr x H = 0.3
+  adam H= 150 lr tuned for final validation: geometric mean final validation / reference floor = 1.119 ; per-problem max 1.891 ; lr x H = 0.15
+  adam H=1000 lr tuned for final validation: geometric mean final validation / reference floor = 1.118 ; per-problem max 1.885 ; lr x H = 0.1

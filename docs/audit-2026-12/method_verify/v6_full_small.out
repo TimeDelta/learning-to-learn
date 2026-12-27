@@ -1,0 +1,87 @@
+mode full {'conn_add_prob': 0.3, 'conn_delete_prob': 0.1, 'node_add_prob': 0.2, 'node_delete_prob': 0.05, 'activation_mutate_rate': 0.03, 'aggregation_mutate_rate': 0.02, 'enabled_mutate_rate': 0.01}
+[full_small] tune/prepare 2.5s evolve 53.0s; score_rule calls 2400, time in score_rule 52.6s
+best tuned seed on meta-training: adagrad -0.2045
+gen  0 valid 46 new 17 best_area -0.2067 best_final -0.1025 cplx 14 | front0 16 | families alive 10 (valid-only 10) | species 1 | elites [('rmsprop', 0.99), ('adagrad', 0.968)]
+gen  1 valid 55 new 39 best_area -0.2067 best_final -0.1025 cplx 14 | front0 29 | families alive  5 (valid-only  5) | species 1 | elites [('rmsprop', 0.99), ('rmsprop', 0.954)]
+gen  2 valid 45 new 34 best_area -0.2081 best_final -0.1025 cplx 14 | front0 18 | families alive  2 (valid-only  2) | species 1 | elites [('rmsprop', 0.99), ('sgd(no se', 0.968)]
+gen  3 valid 53 new 48 best_area -0.2082 best_final -0.1026 cplx 16 | front0 30 | families alive  2 (valid-only  2) | species 1 | elites [('rmsprop', 0.99), ('rmsprop', 0.971)]
+gen  4 valid 53 new 51 best_area -0.2086 best_final -0.1024 cplx 14 | front0 27 | families alive  2 (valid-only  2) | species 1 | elites [('rmsprop', 0.99), ('rmsprop', 0.971)]
+gen  5 valid 50 new 50 best_area -0.2086 best_final -0.1024 cplx 14 | front0 25 | families alive  2 (valid-only  2) | species 1 | elites [('rmsprop', 0.99), ('rmsprop', 0.97)]
+gen  6 valid 46 new 46 best_area -0.2086 best_final -0.1023 cplx 16 | front0 20 | families alive  2 (valid-only  2) | species 1 | elites [('rmsprop', 0.99), ('rmsprop', 0.968)]
+gen  7 valid 46 new 46 best_area -0.2086 best_final -0.1023 cplx 16 | front0 24 | families alive  2 (valid-only  2) | species 1 | elites [('rmsprop', 0.99), ('rmsprop', 0.968)]
+gen  8 valid 48 new 48 best_area -0.2086 best_final -0.1023 cplx 16 | front0 18 | families alive  2 (valid-only  2) | species 1 | elites [('rmsprop', 0.99), ('rmsprop', 0.969)]
+gen  9 valid 44 new 44 best_area -0.2086 best_final -0.1023 cplx 16 | front0 16 | families alive  2 (valid-only  2) | species 1 | elites [('rmsprop', 0.99), ('rmsprop', 0.968)]
+gen 10 valid 44 new 44 best_area -0.2087 best_final -0.1030 cplx 16 | front0 22 | families alive  2 (valid-only  2) | species 2 | elites [('rmsprop', 0.99), ('rmsprop', 0.945)]
+gen 11 valid 45 new 45 best_area -0.2087 best_final -0.1030 cplx 16 | front0 25 | families alive  2 (valid-only  2) | species 2 | elites [('rmsprop', 0.99), ('rmsprop', 0.968)]
+gen 12 valid 40 new 40 best_area -0.2087 best_final -0.1030 cplx 16 | front0 19 | families alive  2 (valid-only  2) | species 2 | elites [('rmsprop', 0.99), ('rmsprop', 0.941)]
+gen 13 valid 46 new 46 best_area -0.2087 best_final -0.1030 cplx 16 | front0 25 | families alive  2 (valid-only  2) | species 2 | elites [('rmsprop', 0.99), ('rmsprop', 0.968)]
+gen 14 valid 47 new 47 best_area -0.2087 best_final -0.1030 cplx 16 | front0 26 | families alive  2 (valid-only  2) | species 2 | elites [('rmsprop', 0.99), ('rmsprop', 0.969)]
+gen 15 valid 54 new 54 best_area -0.2087 best_final -0.1028 cplx 16 | front0 24 | families alive  2 (valid-only  2) | species 2 | elites [('rmsprop', 0.99), ('rmsprop', 0.972)]
+gen 16 valid 51 new 51 best_area -0.2087 best_final -0.1028 cplx 16 | front0 24 | families alive  2 (valid-only  2) | species 2 | elites [('rmsprop', 0.99), ('rmsprop', 0.971)]
+gen 17 valid 46 new 46 best_area -0.2087 best_final -0.1028 cplx 16 | front0 25 | families alive  2 (valid-only  2) | species 2 | elites [('rmsprop', 0.99), ('rmsprop', 0.968)]
+gen 18 valid 50 new 50 best_area -0.2087 best_final -0.1028 cplx 16 | front0 22 | families alive  2 (valid-only  2) | species 2 | elites [('rmsprop', 0.99), ('rmsprop', 0.97)]
+gen 19 valid 47 new 47 best_area -0.2087 best_final -0.1028 cplx 16 | front0 18 | families alive  2 (valid-only  2) | species 2 | elites [('rmsprop', 0.99), ('rmsprop', 0.969)]
+gen 20 valid 44 new 44 best_area -0.2087 best_final -0.1028 cplx 16 | front0 16 | families alive  2 (valid-only  2) | species 2 | elites [('rmsprop', 0.99), ('rmsprop', 0.968)]
+gen 21 valid 46 new 46 best_area -0.2087 best_final -0.1028 cplx 16 | front0 18 | families alive  2 (valid-only  2) | species 2 | elites [('rmsprop', 0.99), ('rmsprop', 0.968)]
+gen 22 valid 50 new 50 best_area -0.2087 best_final -0.1028 cplx 16 | front0 22 | families alive  2 (valid-only  2) | species 2 | elites [('rmsprop', 0.99), ('rmsprop', 0.97)]
+gen 23 valid 46 new 46 best_area -0.2087 best_final -0.1028 cplx 16 | front0 15 | families alive  2 (valid-only  2) | species 2 | elites [('rmsprop', 0.99), ('rmsprop', 0.968)]
+gen 24 valid 45 new 45 best_area -0.2088 best_final -0.1025 cplx 16 | front0 22 | families alive  2 (valid-only  2) | species 2 | elites [('rmsprop', 0.99), ('rmsprop', 0.968)]
+gen 25 valid 50 new 50 best_area -0.2088 best_final -0.1025 cplx 16 | front0 24 | families alive  2 (valid-only  2) | species 2 | elites [('rmsprop', 0.99), ('rmsprop', 0.97)]
+gen 26 valid 49 new 49 best_area -0.2088 best_final -0.1025 cplx 16 | front0 24 | families alive  2 (valid-only  2) | species 2 | elites [('rmsprop', 0.99), ('rmsprop', 0.97)]
+gen 27 valid 48 new 48 best_area -0.2088 best_final -0.1025 cplx 16 | front0 24 | families alive  2 (valid-only  2) | species 2 | elites [('rmsprop', 0.99), ('rmsprop', 0.969)]
+gen 28 valid 49 new 49 best_area -0.2088 best_final -0.1025 cplx 16 | front0 25 | families alive  2 (valid-only  2) | species 2 | elites [('rmsprop', 0.99), ('rmsprop', 0.97)]
+gen 29 valid 47 new 47 best_area -0.2088 best_final -0.1025 cplx 16 | front0 25 | families alive  2 (valid-only  2) | species 2 | elites [('rmsprop', 0.99), ('rmsprop', 0.969)]
+gen 30 valid 46 new 46 best_area -0.2088 best_final -0.1025 cplx 16 | front0 26 | families alive  2 (valid-only  2) | species 2 | elites [('rmsprop', 0.99), ('rmsprop', 0.968)]
+gen 31 valid 46 new 46 best_area -0.2088 best_final -0.1025 cplx 16 | front0 26 | families alive  2 (valid-only  2) | species 2 | elites [('rmsprop', 0.99), ('rmsprop', 0.968)]
+gen 32 valid 49 new 49 best_area -0.2088 best_final -0.1025 cplx 16 | front0 32 | families alive  2 (valid-only  2) | species 2 | elites [('rmsprop', 0.99), ('rmsprop', 0.95)]
+gen 33 valid 51 new 51 best_area -0.2088 best_final -0.1025 cplx 16 | front0 30 | families alive  2 (valid-only  2) | species 2 | elites [('rmsprop', 0.99), ('rmsprop', 0.971)]
+gen 34 valid 46 new 46 best_area -0.2088 best_final -0.1025 cplx 16 | front0 13 | families alive  2 (valid-only  2) | species 2 | elites [('rmsprop', 0.99), ('rmsprop', 0.968)]
+gen 35 valid 54 new 54 best_area -0.2088 best_final -0.1025 cplx 16 | front0 27 | families alive  2 (valid-only  2) | species 2 | elites [('rmsprop', 0.99), ('rmsprop', 0.972)]
+gen 36 valid 50 new 50 best_area -0.2088 best_final -0.1025 cplx 16 | front0 27 | families alive  2 (valid-only  2) | species 2 | elites [('rmsprop', 0.99), ('rmsprop', 0.97)]
+gen 37 valid 50 new 50 best_area -0.2088 best_final -0.1025 cplx 16 | front0 27 | families alive  2 (valid-only  2) | species 2 | elites [('rmsprop', 0.99), ('rmsprop', 0.97)]
+gen 38 valid 52 new 52 best_area -0.2088 best_final -0.1025 cplx 16 | front0 30 | families alive  2 (valid-only  2) | species 2 | elites [('rmsprop', 0.99), ('rmsprop', 0.971)]
+gen 39 valid 44 new 44 best_area -0.2088 best_final -0.1025 cplx 16 | front0 28 | families alive  2 (valid-only  2) | species 2 | elites [('rmsprop', 0.99), ('rmsprop', 0.968)]
+families per generation: [10, 5, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]
+family sets, first 4 generations: [['adabelief', 'adagrad', 'adam', 'adamw', 'lion', 'momentum', 'nesterov', 'rmsprop', 'sgd(no seed hidden node)', 'sign_sgd'], ['adabelief', 'adagrad', 'rmsprop', 'sgd(no seed hidden node)', 'sign_sgd'], ['rmsprop', 'sgd(no seed hidden node)'], ['rmsprop', 'sgd(no seed hidden node)']]
+species count per generation: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]
+species detail (sid,size,max fitness,last_improved,stagnant) at selected generations:
+   gen 0 [(1, 60, 0.99, 0, False)]
+   gen 1 [(1, 60, 0.99, 0, False)]
+   gen 2 [(1, 60, 0.99, 0, False)]
+   gen 5 [(1, 60, 0.99, 0, False)]
+   gen 10 [(2, 2, 0.562, 10, False), (1, 58, 0.99, 0, False)]
+   gen 12 [(2, 33, 0.742, 11, False), (1, 27, 0.99, 0, False)]
+   gen 14 [(2, 29, 0.843, 11, False), (1, 31, 0.99, 0, False)]
+   gen 15 [(2, 30, 0.88, 11, False), (1, 30, 0.99, 0, False)]
+   gen 16 [(2, 31, 0.835, 11, False), (1, 29, 0.99, 0, False)]
+   gen 18 [(2, 31, 0.772, 11, False), (1, 29, 0.99, 0, False)]
+   gen 20 [(2, 34, 0.877, 11, False), (1, 26, 0.99, 0, False)]
+   gen 22 [(2, 32, 0.931, 22, False), (1, 28, 0.99, 0, False)]
+   gen 24 [(2, 34, 0.924, 22, False), (1, 26, 0.99, 0, False)]
+   gen 25 [(2, 33, 0.851, 22, False), (1, 27, 0.99, 0, False)]
+   gen 26 [(2, 32, 0.929, 22, False), (1, 28, 0.99, 0, False)]
+   gen 28 [(2, 34, 0.889, 22, False), (1, 26, 0.99, 0, False)]
+   gen 30 [(2, 34, 0.947, 30, False), (1, 26, 0.99, 0, False)]
+   gen 32 [(2, 30, 0.849, 30, False), (1, 30, 0.99, 0, False)]
+   gen 34 [(2, 33, 0.667, 30, False), (1, 27, 0.99, 0, False)]
+   gen 35 [(2, 34, 0.917, 30, False), (1, 26, 0.99, 0, False)]
+   gen 36 [(2, 33, 0.931, 30, False), (1, 27, 0.99, 0, False)]
+   gen 38 [(2, 30, 0.914, 30, False), (1, 30, 0.99, 0, False)]
+   gen 39 [(2, 32, 0.945, 30, False), (1, 28, 0.99, 0, False)]
+stagnant removals: []
+multi-species generations: 60 species-rows; rows in generations with >=1 invalid genome: 60; max |adjusted - (1 - invalid share)| there: 2.96e-06
+   gen 10 sid 2 size  2 adjusted 0.999999 1-invalid 1.000000 mean valid fitness -0.039 spawn 18
+   gen 10 sid 1 size 58 adjusted 0.724137 1-invalid 0.724138 mean valid fitness -0.634 spawn 42
+   gen 11 sid 2 size 34 adjusted 0.823528 1-invalid 0.823529 mean valid fitness -0.218 spawn 33
+   gen 11 sid 1 size 26 adjusted 0.653844 1-invalid 0.653846 mean valid fitness -1.831 spawn 27
+   gen 12 sid 2 size 33 adjusted 0.606060 1-invalid 0.606061 mean valid fitness -0.503 spawn 30
+   gen 12 sid 1 size 27 adjusted 0.740739 1-invalid 0.740741 mean valid fitness -1.533 spawn 30
+   gen 38 sid 2 size 30 adjusted 0.966666 1-invalid 0.966667 mean valid fitness +0.066 spawn 32
+   gen 38 sid 1 size 30 adjusted 0.766666 1-invalid 0.766667 mean valid fitness -0.508 spawn 28
+   gen 39 sid 2 size 32 adjusted 0.874999 1-invalid 0.875000 mean valid fitness +0.265 spawn 34
+   gen 39 sid 1 size 28 adjusted 0.571427 1-invalid 0.571429 mean valid fitness -1.009 spawn 26
+calls 2400: repeated functional signature 290 (12.1%), 5.8s of 52.6s (11.0%); invalid 482 (20.1%), 9.9s (18.9%); evolve wall 53.0s
+evolved rule: structurally new True, complexity 16, meta area -0.2088 final -0.1025, family rmsprop
+n14 = 0.9889*state_1 + 0.01612*0.009019 + 0.9603*clamp(gradient)
+parameter_update = min(-0.002995*(2.507*gradient * 1.09*reciprocal(1e-08 + 1.062*sqrt(0.7246*n14))))
+next_state_1 = tanh(0.9938*n14)

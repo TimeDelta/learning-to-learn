@@ -1,0 +1,57 @@
+steps=60, float64, model Linear(4,8)-Tanh-Linear(8,1), 48 samples; max|param_seed - param_torch|
+Consider using tensor.detach() first. (Triggered internally at /__w/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:820.)
+  losses_seed.append(float(loss))
+gradient_descent  problem=0 hp={'step_size': 0.1}
+    first step with |diff|>1e-9: None;  step1=5.551e-17  step4=5.551e-17  step5=5.551e-17  step6=5.551e-17  step10=1.110e-16  step30=1.110e-16  step60=1.110e-16
+    final loss seed=0.018575 torch=0.018575
+gradient_descent  problem=1 hp={'step_size': 0.1}
+    first step with |diff|>1e-9: None;  step1=2.776e-17  step4=2.776e-17  step5=5.551e-17  step6=5.551e-17  step10=5.551e-17  step30=1.110e-16  step60=2.220e-16
+    final loss seed=0.029210 torch=0.029210
+momentum_sgd      problem=0 hp={'step_size': 0.1, 'momentum': 0.9}
+    first step with |diff|>1e-9: None;  step1=5.551e-17  step4=5.551e-17  step5=1.110e-16  step6=1.110e-16  step10=1.110e-16  step30=3.331e-16  step60=5.551e-16
+    final loss seed=0.009742 torch=0.009742
+momentum_sgd      problem=1 hp={'step_size': 0.1, 'momentum': 0.9}
+    first step with |diff|>1e-9: None;  step1=2.776e-17  step4=1.110e-16  step5=8.327e-17  step6=8.327e-17  step10=1.110e-16  step30=4.441e-16  step60=3.331e-16
+    final loss seed=0.007686 torch=0.007686
+nesterov_sgd      problem=0 hp={'step_size': 0.1, 'momentum': 0.9}
+    first step with |diff|>1e-9: None;  step1=2.776e-17  step4=1.110e-16  step5=1.110e-16  step6=1.110e-16  step10=1.665e-16  step30=2.776e-16  step60=4.441e-16
+    final loss seed=0.009020 torch=0.009020
+nesterov_sgd      problem=1 hp={'step_size': 0.1, 'momentum': 0.9}
+    first step with |diff|>1e-9: None;  step1=5.551e-17  step4=5.551e-17  step5=1.110e-16  step6=2.220e-16  step10=3.331e-16  step30=4.441e-16  step60=3.331e-16
+    final loss seed=0.007767 torch=0.007767
+adagrad           problem=0 hp={'step_size': 0.1, 'eps': 1e-08}
+    first step with |diff|>1e-9: None;  step1=0.000e+00  step4=5.551e-17  step5=1.110e-16  step6=6.245e-17  step10=1.110e-16  step30=1.110e-16  step60=2.220e-16
+    final loss seed=0.010261 torch=0.010261
+adagrad           problem=1 hp={'step_size': 0.1, 'eps': 1e-08}
+    first step with |diff|>1e-9: None;  step1=0.000e+00  step4=1.110e-16  step5=1.110e-16  step6=1.110e-16  step10=2.359e-16  step30=2.220e-16  step60=4.441e-16
+    final loss seed=0.019327 torch=0.019327
+rmsprop           problem=0 hp={'step_size': 0.001, 'alpha': 0.99, 'eps': 1e-08}
+    first step with |diff|>1e-9: None;  step1=1.735e-18  step4=2.776e-17  step5=2.776e-17  step6=2.776e-17  step10=5.551e-17  step30=1.110e-16  step60=1.665e-16
+    final loss seed=0.140478 torch=0.140478
+rmsprop           problem=1 hp={'step_size': 0.001, 'alpha': 0.99, 'eps': 1e-08}
+    first step with |diff|>1e-9: None;  step1=0.000e+00  step4=1.388e-17  step5=1.388e-17  step6=1.388e-17  step10=2.776e-17  step30=5.551e-17  step60=5.551e-17
+    final loss seed=0.245810 torch=0.245810
+adam              problem=0 hp={'step_size': 0.1, 'beta1': 0.9, 'beta2': 0.999, 'eps': 1e-08}
+    first step with |diff|>1e-9: 2;  step1=8.848e-10  step4=4.538e-09  step5=5.551e-09  step6=5.912e-09  step10=8.495e-09  step30=1.673e-08  step60=1.314e-08
+    final loss seed=0.008793 torch=0.008793
+adam              problem=1 hp={'step_size': 0.1, 'beta1': 0.9, 'beta2': 0.999, 'eps': 1e-08}
+    first step with |diff|>1e-9: 2;  step1=8.848e-10  step4=3.495e-09  step5=4.264e-09  step6=4.681e-09  step10=5.554e-09  step30=8.476e-09  step60=9.102e-09
+    final loss seed=0.006902 torch=0.006902
+adamw             problem=0 hp={'step_size': 0.001, 'beta1': 0.9, 'beta2': 0.999, 'eps': 1e-08, 'weight_decay': 0.01}
+    first step with |diff|>1e-9: None;  step1=5.551e-17  step4=2.220e-16  step5=2.220e-16  step6=2.220e-16  step10=2.776e-16  step30=7.772e-16  step60=1.443e-15
+    final loss seed=0.392479 torch=0.392479
+adamw             problem=1 hp={'step_size': 0.001, 'beta1': 0.9, 'beta2': 0.999, 'eps': 1e-08, 'weight_decay': 0.01}
+    first step with |diff|>1e-9: None;  step1=5.551e-17  step4=1.665e-16  step5=1.665e-16  step6=1.665e-16  step10=3.331e-16  step30=1.110e-15  step60=1.776e-15
+    final loss seed=0.606748 torch=0.606748
+radam             problem=0 hp={'step_size': 0.001, 'beta1': 0.9, 'beta2': 0.999, 'eps': 1e-08}
+    first step with |diff|>1e-9: 5;  step1=0.000e+00  step4=0.000e+00  step5=6.318e-04  step6=6.318e-04  step10=6.318e-04  step30=6.315e-04  step60=6.310e-04
+    final loss seed=0.626598 torch=0.625170
+radam             problem=1 hp={'step_size': 0.001, 'beta1': 0.9, 'beta2': 0.999, 'eps': 1e-08}
+    first step with |diff|>1e-9: 5;  step1=0.000e+00  step4=0.000e+00  step5=9.986e-04  step6=9.986e-04  step10=9.986e-04  step30=9.982e-04  step60=1.419e-03
+    final loss seed=0.952011 torch=0.948536
+rprop             problem=0 hp={'step_init': 0.01, 'eta_plus': 1.2, 'eta_minus': 0.5, 'step_min': 1e-06, 'step_max': 50.0}
+    first step with |diff|>1e-9: 4;  step1=0.000e+00  step4=1.200e-03  step5=7.200e-03  step6=1.152e-02  step10=1.665e-01  step30=7.826e-01  step60=6.496e-01
+    final loss seed=0.007130 torch=0.007463
+rprop             problem=1 hp={'step_init': 0.01, 'eta_plus': 1.2, 'eta_minus': 0.5, 'step_min': 1e-06, 'step_max': 50.0}
+    first step with |diff|>1e-9: 3;  step1=0.000e+00  step4=2.200e-03  step5=3.640e-03  step6=5.368e-03  step10=5.160e-02  step30=3.479e-01  step60=2.271e+00
+    final loss seed=0.008416 torch=0.005428

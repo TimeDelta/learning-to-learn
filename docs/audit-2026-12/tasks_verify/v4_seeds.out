@@ -1,0 +1,59 @@
+[  45s] tuned. LOG_RATIO_CAP = 6.9078
+seed       area-tuned factor (lr) | diverging tuning problems at that factor | at the next larger factor | factor under the margin rule (a)
+sgd        x3     (lr 0.3    ) mean area -0.2456 | 0 of 8 | 8 of 8 | x1     mean area -0.2229 (cost 0.0227 log units)
+sign_sgd   x1     (lr 0.01   ) mean area -0.2381 | 0 of 8 | 0 of 8 | x1     mean area -0.2381 (cost 0.0000 log units)
+momentum   x30    (lr 0.3    ) mean area -0.2321 | 0 of 8 | 8 of 8 | x10    mean area -0.2223 (cost 0.0097 log units)
+nesterov   x10    (lr 0.1    ) mean area -0.2475 | 0 of 8 | 3 of 8 | x3     mean area -0.2230 (cost 0.0246 log units)
+adagrad    x3     (lr 0.03   ) mean area -0.2673 | 0 of 8 | 0 of 8 | x3     mean area -0.2673 (cost 0.0000 log units)
+rmsprop    x0.3   (lr 0.003  ) mean area -0.2675 | 0 of 8 | 0 of 8 | x0.3   mean area -0.2675 (cost 0.0000 log units)
+adam       x30    (lr 0.03   ) mean area -0.2759 | 0 of 8 | 0 of 8 | x30    mean area -0.2759 (cost 0.0000 log units)
+adamw      x30    (lr 0.03   ) mean area -0.2757 | 0 of 8 | 0 of 8 | x30    mean area -0.2757 (cost 0.0000 log units)
+adabelief  x30    (lr 0.03   ) mean area -0.2791 | 0 of 8 | 0 of 8 | x30    mean area -0.2791 (cost 0.0000 log units)
+lion       x100   (lr 0.01   ) mean area -0.2559 | 0 of 8 | 0 of 8 | x100   mean area -0.2559 (cost 0.0000 log units)
+
+area-tuned seeds on the 40 held-out problems (geometric mean training-area ratio, validation ratio, problems at the cap)
+   sgd        30 steps: area 0.689 validation 0.697 capped 0 [] | 150 steps: area 0.635 validation 0.720 capped 0 [] | median log ratio @30 area -0.193 val -0.165
+   sign_sgd   30 steps: area 0.702 validation 0.717 capped 0 [] | 150 steps: area 0.603 validation 0.762 capped 0 [] | median log ratio @30 area -0.205 val -0.140
+   momentum   30 steps: area 1.059 validation 1.096 capped 2 [27, 38] | 150 steps: area 1.449 validation 2.509 capped 5 [6, 12, 22, 27, 38] | median log ratio @30 area -0.162 val -0.099
+   nesterov   30 steps: area 0.684 validation 0.697 capped 0 [] | 150 steps: area 0.588 validation 0.836 capped 0 [] | median log ratio @30 area -0.199 val -0.162
+   adagrad    30 steps: area 0.668 validation 0.702 capped 0 [] | 150 steps: area 0.556 validation 0.790 capped 0 [] | median log ratio @30 area -0.223 val -0.156
+   rmsprop    30 steps: area 0.668 validation 0.703 capped 0 [] | 150 steps: area 0.552 validation 0.800 capped 0 [] | median log ratio @30 area -0.223 val -0.156
+   adam       30 steps: area 0.657 validation 0.741 capped 0 [] | 150 steps: area 0.343 validation 1.324 capped 0 [] | median log ratio @30 area -0.220 val -0.122
+   adamw      30 steps: area 0.657 validation 0.740 capped 0 [] | 150 steps: area 0.344 validation 1.306 capped 0 [] | median log ratio @30 area -0.220 val -0.122
+   adabelief  30 steps: area 0.651 validation 0.753 capped 0 [] | 150 steps: area 0.326 validation 1.363 capped 0 [] | median log ratio @30 area -0.232 val -0.093
+   lion       30 steps: area 0.687 validation 0.720 capped 0 [] | 150 steps: area 0.471 validation 1.075 capped 0 [] | median log ratio @30 area -0.215 val -0.129
+[ 145s]
+
+momentum x30: capped on 2 held-out problems [27, 38] ; geometric mean area ratio with 1.059 / without 0.738 ; validation with 1.096 / without 0.766
+   on the 8 meta-training problems at that factor: capped 0
+   problem 27 (train n 146, d 8): finite to the end ; training loss trace ['0.956', '0.289', '0.151', '0.166', '0.703', '2.31', '1.7', '20.3', '...', '1.96e+05', '2.39e+05', '1.01e+05']
+   problem 38 (train n 76, d 2): finite to the end ; training loss trace ['0.755', '0.286', '0.331', '0.299', '0.328', '0.398', '0.236', '0.355', '...', '3.34e+04', '1.53e+05', '4.1e+05']
+   momentum under rule (a), x10: held-out capped 0 ; area 0.718 validation 0.703
+
+rule (a) applied to every seed: held-out 40 problems at 30 and 150 steps
+   sgd        x1     (was x3)     30: area 0.723 val 0.699 capped 0 | 150: area 0.662 val 0.697 capped 0
+   sign_sgd   x1     (unchanged)  30: area 0.702 val 0.717 capped 0 | 150: area 0.603 val 0.762 capped 0
+   momentum   x10    (was x30)    30: area 0.718 val 0.703 capped 0 | 150: area 0.576 val 0.835 capped 0
+   nesterov   x3     (was x10)    30: area 0.725 val 0.698 capped 0 | 150: area 0.642 val 0.719 capped 0
+   adagrad    x3     (unchanged)  30: area 0.668 val 0.702 capped 0 | 150: area 0.556 val 0.790 capped 0
+   rmsprop    x0.3   (unchanged)  30: area 0.668 val 0.703 capped 0 | 150: area 0.552 val 0.800 capped 0
+   adam       x30    (unchanged)  30: area 0.657 val 0.741 capped 0 | 150: area 0.343 val 1.324 capped 0
+   adamw      x30    (unchanged)  30: area 0.657 val 0.740 capped 0 | 150: area 0.344 val 1.306 capped 0
+   adabelief  x30    (unchanged)  30: area 0.651 val 0.753 capped 0 | 150: area 0.326 val 1.363 capped 0
+   lion       x100   (unchanged)  30: area 0.687 val 0.720 capped 0 | 150: area 0.471 val 1.075 capped 0
+[ 169s]
+
+fine grid (10^(k/6), k = -2..2) around the coarse optimum, training area on the 8 meta-training problems
+   sgd        coarse x3      -0.2456 | fine x3        -0.2456 | gain 0.0000
+   sign_sgd   coarse x1      -0.2381 | fine x0.6813   -0.2434 | gain 0.0052
+   momentum   coarse x30     -0.2321 | fine x30       -0.2321 | gain 0.0000
+   nesterov   coarse x10     -0.2475 | fine x14.68    -0.2542 | gain 0.0067
+   adagrad    coarse x3      -0.2673 | fine x3        -0.2673 | gain 0.0000
+   rmsprop    coarse x0.3    -0.2675 | fine x0.3      -0.2675 | gain 0.0000
+   adam       coarse x30     -0.2759 | fine x30       -0.2759 | gain 0.0000
+   adamw      coarse x30     -0.2757 | fine x30       -0.2757 | gain 0.0000
+   adabelief  coarse x30     -0.2791 | fine x30       -0.2791 | gain 0.0000
+   lion       coarse x100    -0.2559 | fine x100      -0.2559 | gain 0.0000
+   AdaBelief at its fine-grid factor x30 on 40 held-out: area 0.651 (30 steps) 0.326 (150 steps)
+   README run 0 gap evolved vs AdaBelief at 30 steps: log(0.651/0.595) = 0.090
+[ 208s] done

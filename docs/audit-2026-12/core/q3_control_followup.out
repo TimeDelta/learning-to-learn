@@ -1,0 +1,18 @@
+(2) AdaBelief seed, learning-rate factor on a finer grid (meta-train area log ratio, 30 steps):
+   15: -0.2639  20: -0.2721  25: -0.2770  30: -0.2791  35: -0.2777  40: -0.2760  50: -0.2724  60: -0.2521  80: -0.2142
+
+(1) held-out, 30 steps, 40 problems (10s):
+   adabelief, grid factor 30                area=0.6511 validation=0.7531
+   adabelief, finer-grid factor 30          area=0.6511 validation=0.7531   faster than grid-tuned adabelief on 0/40 (p=1)
+   weights-only, 10 generations, seed 0     area=0.6079 validation=0.8590   faster than grid-tuned adabelief on 29/40 (p=8.15e-06)
+   weights-only, 5 generations, seed 1      area=0.6226 validation=0.7854   faster than grid-tuned adabelief on 39/40 (p=2e-10)
+   full config, 5 generations, seed 0       area=0.6419 validation=0.7822   faster than grid-tuned adabelief on 25/40 (p=0.0332)
+   full config, 5 generations, seed 1       area=0.6405 validation=0.8229   faster than grid-tuned adabelief on 32/40 (p=0.00105)
+
+(1) held-out, 150 steps, 40 problems (82s):
+   adabelief, grid factor 30                area=0.3256 validation=1.3631
+   adabelief, finer-grid factor 30          area=0.3256 validation=1.3631   faster than grid-tuned adabelief on 0/40 (p=1)
+   weights-only, 10 generations, seed 0     area=0.2639 validation=1.1945   faster than grid-tuned adabelief on 37/40 (p=3.46e-11)
+   weights-only, 5 generations, seed 1      area=0.3182 validation=1.1750   faster than grid-tuned adabelief on 24/40 (p=0.118)
+   full config, 5 generations, seed 0       area=0.2916 validation=1.3836   faster than grid-tuned adabelief on 38/40 (p=1.27e-11)
+   full config, 5 generations, seed 1       area=0.2575 validation=1.3996   faster than grid-tuned adabelief on 40/40 (p=1.82e-12)

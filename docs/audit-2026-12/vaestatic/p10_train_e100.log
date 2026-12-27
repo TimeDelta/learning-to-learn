@@ -1,0 +1,12 @@
+epoch   1 | stop_bce 0.640 type_ce 4.008 edge_bce 0.492 | attr-name tok  298 ce 1.371 | value tok  200 mse 0.839 | type-mismatch skips 173 | active dims 16 | adj 1.886 attr 6.916 kl*b 1.8408 fit 49.037 | 3s
+epoch  10 | stop_bce 0.128 type_ce 0.894 edge_bce 0.181 | attr-name tok  469 ce 0.009 | value tok  276 mse 0.575 | type-mismatch skips  78 | active dims 16 | adj 1.007 attr 2.127 kl*b 1.8291 fit 39.162 | 42s
+epoch  20 | stop_bce 0.098 type_ce 0.660 edge_bce 0.165 | attr-name tok  499 ce 0.002 | value tok  306 mse 0.543 | type-mismatch skips  78 | active dims 16 | adj 0.955 attr 1.863 kl*b 1.8164 fit 29.135 | 98s
+epoch  30 | stop_bce 0.091 type_ce 0.586 edge_bce 0.137 | attr-name tok  484 ce 0.001 | value tok  296 mse 1.233 | type-mismatch skips  83 | active dims 16 | adj 0.918 attr 2.556 kl*b 1.8041 fit 19.163 | 149s
+epoch  40 | stop_bce 0.076 type_ce 0.534 edge_bce 0.126 | attr-name tok  520 ce 0.000 | value tok  324 mse 0.479 | type-mismatch skips  75 | active dims 16 | adj 0.893 attr 1.702 kl*b 1.7914 fit 12.018 | 197s
+epoch  50 | stop_bce 0.078 type_ce 0.522 edge_bce 0.123 | attr-name tok  526 ce 0.000 | value tok  330 mse 0.333 | type-mismatch skips  75 | active dims 16 | adj 0.874 attr 1.447 kl*b 1.7788 fit 8.698 | 240s
+epoch  60 | stop_bce 0.062 type_ce 0.512 edge_bce 0.129 | attr-name tok  570 ce 0.000 | value tok  362 mse 0.593 | type-mismatch skips  63 | active dims 16 | adj 0.861 attr 1.649 kl*b 1.7685 fit 7.054 | 277s
+epoch  70 | stop_bce 0.050 type_ce 0.388 edge_bce 0.141 | attr-name tok  591 ce 0.000 | value tok  378 mse 0.243 | type-mismatch skips  58 | active dims 16 | adj 0.852 attr 1.133 kl*b 1.7602 fit 5.843 | 311s
+epoch  80 | stop_bce 0.040 type_ce 0.264 edge_bce 0.100 | attr-name tok  694 ce 0.000 | value tok  454 mse 0.189 | type-mismatch skips  31 | active dims 16 | adj 0.810 attr 0.913 kl*b 1.7535 fit 4.685 | 350s
+epoch  90 | stop_bce 0.023 type_ce 0.211 edge_bce 0.143 | attr-name tok  667 ce 0.000 | value tok  432 mse 0.103 | type-mismatch skips  36 | active dims 16 | adj 0.805 attr 0.765 kl*b 1.7477 fit 3.475 | 397s
+epoch 100 | stop_bce 0.014 type_ce 0.162 edge_bce 0.072 | attr-name tok  747 ce 0.000 | value tok  498 mse 0.049 | type-mismatch skips  22 | active dims 16 | adj 0.734 attr 0.645 kl*b 1.7428 fit 2.838 | 448s
+saved /tmp/claude-0/s/053510900313/scratchpad/audit/vaestatic/p10_oracle_e100.pt after 100 epochs; seconds 447.6

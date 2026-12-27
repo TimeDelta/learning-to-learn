@@ -1,0 +1,37 @@
+(a) genome without an output node
+    UpdateRuleOptimizer raises KeyError: 2 at update_rule_graph.py:239
+    score_rule propagates KeyError: 2
+    2000 children after 6 mutate() calls: an output node is missing in 0 (mutation cannot delete one)
+(b) gradient list shorter than the parameter list
+    returned parameters: ['a'] (no exception)
+    zip(strict=True) on this Python would raise: zip() argument 2 is shorter than argument 1
+(c) None gradient: the rule substitutes zeros, torch.optim skips the parameter
+    sgd       6 steps with a gradient then 30 with None (None seen: True): max|rule - torch| on the always-used parameter 0.0e+00, on the dropped parameter 7.45e-09; never-used parameter 0
+    momentum  6 steps with a gradient then 30 with None (None seen: True): max|rule - torch| on the always-used parameter 0.0e+00, on the dropped parameter 1.44; never-used parameter 0
+    nesterov  6 steps with a gradient then 30 with None (None seen: True): max|rule - torch| on the always-used parameter 0.0e+00, on the dropped parameter 1.24; never-used parameter 0
+    adagrad   6 steps with a gradient then 30 with None (None seen: True): max|rule - torch| on the always-used parameter 0.0e+00, on the dropped parameter 0; never-used parameter 0
+    rmsprop   6 steps with a gradient then 30 with None (None seen: True): max|rule - torch| on the always-used parameter 0.0e+00, on the dropped parameter 0; never-used parameter 0
+    adam      6 steps with a gradient then 30 with None (None seen: True): max|rule - torch| on the always-used parameter 6.0e-08, on the dropped parameter 0.00831; never-used parameter 0
+    adamw     6 steps with a gradient then 30 with None (None seen: True): max|rule - torch| on the always-used parameter 5.4e-07, on the dropped parameter 0.00877; never-used parameter 0.000458
+(d) dtype and device of step/constants
+    line 286: values[node_key] = activation(torch.as_tensor(bias, dtype=torch.float32))
+    line 299: step_value = torch.tensor(float(self.step_count))
+    sgd: float64 parameter (3,) -> torch.float64
+    sgd: 0-dim float32 parameter, float64 loss -> torch.float32
+    adam: float64 parameter (3,) -> torch.float64
+    adam: 0-dim float32 parameter, float64 loss -> torch.float32
+    rule that reads loss: float32 parameter of shape (), float64 loss -> torch.float64
+    rule that reads loss: float32 parameter of shape (3,), float64 loss -> torch.float32
+    constant-only update on cpu: [0.75, 0.75, 0.75]
+    cuda available: False -> the device claim cannot be run here; emulation with the 'meta' device:
+      meta(3,) + 0-dim cpu tensor: allowed -> meta
+      meta(3,) + (0-dim cpu tensor).expand_as(meta) raises RuntimeError Tensor on device cpu is not on the expected device meta!
+      constant-only rule on a meta parameter raises RuntimeError Tensor on device cpu is not on the expected device meta!
+      adam seed (uses the cpu step scalar and constants) on a meta parameter: no error -> meta
+(e) are lines 319-320 / 325-326 reachable?
+    next_state_0 with bias 0.7 and no input -> slot 0 after one step: [0.699999988079071, 0.699999988079071] | untouched slot 1: [0.0, 0.0]
+    1000 mutated children: evaluate_graph returned no value for some output pin in 0
+(f) a second build_seed_genomes on the same config
+    hidden keys of the seeds: 52 keys, 52 distinct, 4..55
+    new node key in a child after the first call: 56; in another child after the second call: 56
+    mutating the first child again: no error, new key 57

@@ -1,0 +1,47 @@
+mode constants {'conn_add_prob': 0.0, 'conn_delete_prob': 0.0, 'node_add_prob': 0.0, 'node_delete_prob': 0.0, 'activation_mutate_rate': 0.0, 'aggregation_mutate_rate': 0.0, 'enabled_mutate_rate': 0.0}
+[constants_g5] tune/prepare 0.0s evolve 199.7s; score_rule calls 301, time in score_rule 199.6s
+best tuned seed on meta-training: adabelief -0.2791
+gen  0 valid 57 new  0 best_area -0.2963 best_final -0.0855 cplx 33 | front0 23 | families alive 10 (valid-only 10) | species 1 | elites [('adamw', 0.99), ('adam', 0.973)]
+gen  1 valid 50 new  0 best_area -0.2997 best_final -0.0982 cplx 33 | front0 24 | families alive  7 (valid-only  7) | species 1 | elites [('adamw', 0.99), ('adamw', 0.95)]
+gen  2 valid 52 new  0 best_area -0.3105 best_final -0.0056 cplx 32 | front0 19 | families alive  5 (valid-only  5) | species 3 | elites [('adam', 0.99), ('adamw', 0.971)]
+gen  3 valid 50 new  0 best_area -0.3138 best_final -0.0099 cplx 33 | front0 12 | families alive  4 (valid-only  4) | species 3 | elites [('adamw', 0.99), ('adam', 0.97)]
+gen  4 valid 40 new  0 best_area -0.3138 best_final -0.0099 cplx 33 | front0 13 | families alive  4 (valid-only  4) | species 3 | elites [('adamw', 0.99), ('adam', 0.965)]
+families per generation: [10, 7, 5, 4, 4]
+family sets, first 4 generations: [['adabelief', 'adagrad', 'adam', 'adamw', 'lion', 'momentum', 'nesterov', 'rmsprop', 'sgd(no seed hidden node)', 'sign_sgd'], ['adabelief', 'adagrad', 'adam', 'adamw', 'lion', 'nesterov', 'rmsprop'], ['adabelief', 'adagrad', 'adam', 'adamw', 'rmsprop'], ['adabelief', 'adam', 'adamw', 'rmsprop']]
+species count per generation: [1, 1, 3, 3, 3]
+species detail (sid,size,max fitness,last_improved,stagnant) at selected generations:
+   gen 0 [(1, 60, 0.99, 0, False)]
+   gen 1 [(1, 60, 0.99, 0, False)]
+   gen 2 [(3, 8, -0.41, 2, False), (1, 34, 0.971, 0, False), (2, 18, 0.99, 2, False)]
+   gen 4 [(3, 19, 0.346, 3, False), (2, 17, 0.965, 2, False), (1, 24, 0.99, 0, False)]
+stagnant removals: []
+multi-species generations: 9 species-rows; rows in generations with >=1 invalid genome: 9; max |adjusted - (1 - invalid share)| there: 2.86e-06
+   gen  2 sid 3 size  8 adjusted 0.874997 1-invalid 0.875000 mean valid fitness -2.283 spawn 14
+   gen  2 sid 1 size 34 adjusted 0.911763 1-invalid 0.911765 mean valid fitness -0.903 spawn 28
+   gen  2 sid 2 size 18 adjusted 0.777777 1-invalid 0.777778 mean valid fitness -0.198 spawn 19
+   gen  3 sid 3 size 16 adjusted 0.937498 1-invalid 0.937500 mean valid fitness -1.606 spawn 19
+   gen  3 sid 2 size 19 adjusted 0.631578 1-invalid 0.631579 mean valid fitness -0.607 spawn 17
+   gen  3 sid 1 size 26 adjusted 0.884613 1-invalid 0.884615 mean valid fitness -1.190 spawn 24
+   gen  3 sid 1 size 26 adjusted 0.884613 1-invalid 0.884615 mean valid fitness -1.190 spawn 24
+   gen  4 sid 3 size 19 adjusted 0.631578 1-invalid 0.631579 mean valid fitness -0.422 spawn 18
+   gen  4 sid 2 size 17 adjusted 0.705881 1-invalid 0.705882 mean valid fitness -0.662 spawn 19
+   gen  4 sid 1 size 24 adjusted 0.666665 1-invalid 0.666667 mean valid fitness -1.231 spawn 22
+calls 301: repeated functional signature 44 (14.6%), 24.3s of 199.6s (12.2%); invalid 52 (17.3%), 36.8s (18.4%); evolve wall 199.7s
+evolved rule: structurally new False, complexity 33, meta area -0.3138 final -0.0099, family adamw
+n30 = 0.869*state_0 + 0.1399*gradient
+n32 = 0.999*state_1 + 0.001*square(1.24*gradient)
+parameter_update = (-0.0003*parameter + -0.03*((n30 * reciprocal(1 + -0.7557*exp(-0.1054*step))) * 1.574*reciprocal(1e-08 + sqrt(0.8617*(n32 * 0.8257*reciprocal(1 + -1*exp(-0.001001*step)))))))
+next_state_0 = n30
+next_state_1 = 0.8207*n32
+held-out 30 steps: evolved area 0.6331 validation 0.8346 capped 0
+   vs adabelief area 0.6511: evolved faster on 31/40 p=0.00352
+   vs adam      area 0.6572: evolved faster on 31/40 p=0.00117
+   vs adamw     area 0.6574: evolved faster on 31/40 p=0.00123
+   vs rmsprop   area 0.6679: evolved faster on 30/40 p=0.00305
+   vs adagrad   area 0.6681: evolved faster on 30/40 p=0.00305
+   vs nesterov  area 0.6839: evolved faster on 29/40 p=0.000336
+   vs lion      area 0.6865: evolved faster on 34/40 p=2.28e-07
+   vs sgd       area 0.6890: evolved faster on 31/40 p=3.3e-05
+   vs sign_sgd  area 0.7017: evolved faster on 38/40 p=3.46e-11
+   vs momentum  area 1.0590: evolved faster on 38/40 p=1.27e-11
+   max p over seeds: 0.00352

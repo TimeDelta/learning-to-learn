@@ -1,0 +1,16 @@
+[gen 0] Seeded decoder replay with 26 initial population graphs
+[gen 0] Seeded latent structure buffer with 26 population graphs
+Population invalid gen 0: evaluated=26 invalid_total=0 inactive=0
+Mean genetic distance 3.154, standard deviation 0.884
+Compatibility threshold currently 2.500
+Population of 26 members in 7 species:
+   ID   age  size   fitness   adj fit  stag
+  ====  ===  ====  =========  =======  ====
+     1    -     4          -        -     0
+     2    -     8          -        -     0
+     3    -     5          -        -     0
+     4    -     6          -        -     0
+     5    -     1          -        -     0
+     6    -     1          -        -     0
+     7    -     1          -        -     0
+Total extinctions: 0

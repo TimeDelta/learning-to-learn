@@ -1,0 +1,15 @@
+untrained (seed 0)           active dims 16 | |mean of mu| 1.13 | distance between two graphs' mu: min 0.001 median 0.165 max 0.335 | posterior noise norm 4.25 | pooled-feature distance median 0.416 vs pooled norm 2.164
+base_e100.pt                 active dims 11 | |mean of mu| 15.86 | distance between two graphs' mu: min 0.001 median 0.778 max 1.782 | posterior noise norm 1.32 | pooled-feature distance median 1.281 vs pooled norm 11.627
+base_e200.pt                 active dims 11 | |mean of mu| 10.53 | distance between two graphs' mu: min 0.001 median 0.385 max 1.030 | posterior noise norm 1.12 | pooled-feature distance median 1.035 vs pooled norm 8.729
+
+last checkpoint, distance matrix between latent means (rows/cols: sgd, sign_sgd, momentum, nesterov, adagrad, rmsprop, adam, adamw, adabelief, lion):
+   0.00  0.17  0.43  0.55  0.74  0.74  1.02  1.03  1.03  0.56
+   0.17  0.00  0.27  0.38  0.56  0.56  0.85  0.86  0.86  0.38
+   0.43  0.27  0.00  0.14  0.32  0.32  0.61  0.62  0.62  0.13
+   0.55  0.38  0.14  0.00  0.19  0.19  0.48  0.48  0.49  0.05
+   0.74  0.56  0.32  0.19  0.00  0.00  0.31  0.31  0.31  0.19
+   0.74  0.56  0.32  0.19  0.00  0.00  0.31  0.31  0.31  0.19
+   1.02  0.85  0.61  0.48  0.31  0.31  0.00  0.01  0.01  0.49
+   1.03  0.86  0.62  0.48  0.31  0.31  0.01  0.00  0.01  0.49
+   1.03  0.86  0.62  0.49  0.31  0.31  0.01  0.01  0.00  0.49
+   0.56  0.38  0.13  0.05  0.19  0.19  0.49  0.49  0.49  0.00

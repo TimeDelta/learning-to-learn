@@ -1,0 +1,31 @@
+
+Evolved rule (structurally new: True):
+n14 = max(0.99*state_1, 0.01*square(-0.0008089 + 1.098*gradient))
+parameter_update = -0.003*(0.8829*gradient * reciprocal(1e-08 + sqrt(max(0.788*n14))))
+next_state_1 = n14
+
+held_out_30_steps: geometric means of (mean training loss / initial training loss) and of (final validation loss / initial validation loss)
+  adabelief  area=0.5986 validation=0.8131 complexity=33  evolved faster on 2/6 (p=0.219), lower validation on 4/6 (p=0.219)
+  adam       area=0.6125 validation=0.7954 complexity=32  evolved faster on 3/6 (p=0.562), lower validation on 5/6 (p=0.0938)
+  adamw      area=0.6129 validation=0.7954 complexity=33  evolved faster on 3/6 (p=0.562), lower validation on 5/6 (p=0.0938)
+  evolved    area=0.6404 validation=0.7155 complexity=14
+  rmsprop    area=0.6457 validation=0.7271 complexity=14  evolved faster on 3/6 (p=0.688), lower validation on 4/6 (p=0.156)
+  adagrad    area=0.6459 validation=0.7313 complexity=14  evolved faster on 3/6 (p=0.844), lower validation on 4/6 (p=0.312)
+  lion       area=0.6565 validation=0.7493 complexity= 8  evolved faster on 6/6 (p=0.0312), lower validation on 5/6 (p=0.0625)
+  nesterov   area=0.6669 validation=0.7272 complexity= 8  evolved faster on 5/6 (p=0.0625), lower validation on 4/6 (p=0.562)
+  sign_sgd   area=0.6785 validation=0.7411 complexity= 3  evolved faster on 6/6 (p=0.0312), lower validation on 4/6 (p=0.312)
+  momentum   area=0.6976 validation=0.7190 complexity= 5  evolved faster on 6/6 (p=0.0312), lower validation on 4/6 (p=0.562)
+  sgd        area=0.7092 validation=0.7100 complexity= 1  evolved faster on 6/6 (p=0.0312), lower validation on 4/6 (p=0.562)
+
+held_out_60_steps: geometric means of (mean training loss / initial training loss) and of (final validation loss / initial validation loss)
+  adabelief  area=0.4786 validation=0.8999 complexity=33  evolved faster on 1/6 (p=0.0625), lower validation on 4/6 (p=0.156)
+  adam       area=0.4965 validation=0.8545 complexity=32  evolved faster on 1/6 (p=0.0625), lower validation on 4/6 (p=0.312)
+  adamw      area=0.4971 validation=0.8526 complexity=33  evolved faster on 1/6 (p=0.0625), lower validation on 4/6 (p=0.312)
+  evolved    area=0.5757 validation=0.7615 complexity=14
+  lion       area=0.5771 validation=0.8168 complexity= 8  evolved faster on 4/6 (p=0.688), lower validation on 4/6 (p=0.312)
+  rmsprop    area=0.5897 validation=0.7570 complexity=14  evolved faster on 6/6 (p=0.0312), lower validation on 2/6 (p=0.688)
+  adagrad    area=0.5903 validation=0.7615 complexity=14  evolved faster on 6/6 (p=0.0312), lower validation on 3/6 (p=1)
+  nesterov   area=0.5941 validation=0.8355 complexity= 8  evolved faster on 5/6 (p=0.219), lower validation on 3/6 (p=0.438)
+  momentum   area=0.6206 validation=0.8189 complexity= 5  evolved faster on 6/6 (p=0.0312), lower validation on 3/6 (p=0.562)
+  sign_sgd   area=0.6325 validation=0.7600 complexity= 3  evolved faster on 6/6 (p=0.0312), lower validation on 3/6 (p=1)
+  sgd        area=0.6793 validation=0.7172 complexity= 1  evolved faster on 6/6 (p=0.0312), lower validation on 3/6 (p=0.844)

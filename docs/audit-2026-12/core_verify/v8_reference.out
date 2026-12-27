@@ -1,0 +1,25 @@
+test quadratic, 12 steps: adabelief seed against
+    no epsilon inside s_t                         max|diff|=2.45e-07 diff/displacement=1.43e-05 allclose(rtol=1e-4,atol=1e-6)=True
+    Algorithm 2 (epsilon 1e-8 inside s_t)         max|diff|=1.07e-05 diff/displacement=6.22e-04 allclose(rtol=1e-4,atol=1e-6)=True
+    epsilon 1e-16 inside s_t and on the root      max|diff|=2.45e-07 diff/displacement=1.43e-05 allclose(rtol=1e-4,atol=1e-6)=True
+    my graph variant with bias 1e-8 on s_t vs Algorithm 2: max|diff|=2.52e-07 diff/displacement=1.47e-05 allclose(rtol=1e-4,atol=1e-6)=True
+test quadratic, 300 steps: adabelief seed against
+    no epsilon inside s_t                         max|diff|=1.15e-06 diff/displacement=8.76e-07 allclose(rtol=1e-4,atol=1e-6)=True
+    Algorithm 2 (epsilon 1e-8 inside s_t)         max|diff|=1.76e-05 diff/displacement=1.34e-05 allclose(rtol=1e-4,atol=1e-6)=False
+    epsilon 1e-16 inside s_t and on the root      max|diff|=1.16e-06 diff/displacement=8.85e-07 allclose(rtol=1e-4,atol=1e-6)=True
+    my graph variant with bias 1e-8 on s_t vs Algorithm 2: max|diff|=2.38e-06 diff/displacement=1.81e-06 allclose(rtol=1e-4,atol=1e-6)=False
+half the coordinates have zero gradient, 12 steps: adabelief seed against
+    no epsilon inside s_t                         max|diff|=2.45e-07 diff/displacement=1.43e-05 allclose(rtol=1e-4,atol=1e-6)=True
+    Algorithm 2 (epsilon 1e-8 inside s_t)         max|diff|=5.19e-06 diff/displacement=3.03e-04 allclose(rtol=1e-4,atol=1e-6)=True
+    epsilon 1e-16 inside s_t and on the root      max|diff|=2.45e-07 diff/displacement=1.43e-05 allclose(rtol=1e-4,atol=1e-6)=True
+    my graph variant with bias 1e-8 on s_t vs Algorithm 2: max|diff|=2.52e-07 diff/displacement=1.47e-05 allclose(rtol=1e-4,atol=1e-6)=True
+half the coordinates have zero gradient, 300 steps: adabelief seed against
+    no epsilon inside s_t                         max|diff|=1.15e-06 diff/displacement=8.76e-07 allclose(rtol=1e-4,atol=1e-6)=True
+    Algorithm 2 (epsilon 1e-8 inside s_t)         max|diff|=1.76e-05 diff/displacement=1.34e-05 allclose(rtol=1e-4,atol=1e-6)=False
+    epsilon 1e-16 inside s_t and on the root      max|diff|=1.16e-06 diff/displacement=8.85e-07 allclose(rtol=1e-4,atol=1e-6)=True
+    my graph variant with bias 1e-8 on s_t vs Algorithm 2: max|diff|=2.06e-06 diff/displacement=1.57e-06 allclose(rtol=1e-4,atol=1e-6)=False
+sign_sgd seed vs reference, 12 steps: max|diff|=1.14e-07 diff/displacement=9.54e-07 allclose(rtol=1e-4,atol=1e-6)=True
+lion seed vs reference, 12 steps:     max|diff|=1.23e-06 diff/displacement=1.03e-03 allclose(rtol=1e-4,atol=1e-6)=True
+sign_sgd seed vs reference, 300 steps: max|diff|=1.96e-06 diff/displacement=7.31e-07 allclose(rtol=1e-4,atol=1e-6)=True
+lion seed vs reference, 300 steps:     max|diff|=3.08e-05 diff/displacement=1.03e-03 allclose(rtol=1e-4,atol=1e-6)=True
+steady-state size of the accumulated epsilon on the root: sqrt(1e-8 / (1 - 0.999)) = 0.0031622776601683777

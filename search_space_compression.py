@@ -12,7 +12,7 @@ from collections import Counter, deque
 from collections.abc import MutableSet
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 from warnings import warn
 
 import numpy as np
@@ -20,22 +20,13 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from torch.nn.utils import clip_grad_norm_
-from torch.nn.utils.rnn import pad_sequence
 from torch_geometric.data import Data
 from torch_geometric.loader import DataLoader
 from torch_geometric.nn import MessagePassing, global_mean_pool
-from torch_geometric.utils import (
-    add_self_loops,
-    degree,
-    softmax,
-    to_dense_adj,
-    to_dense_batch,
-)
+from torch_geometric.utils import add_self_loops, degree, softmax, to_dense_adj
 
 import genes
 from metrics import canonical_log_distance, sort_metrics_by_name
-from tasks import TASK_FEATURE_DIMS, TASK_INDEX_TO_DIM, TASK_TYPE_TO_INDEX
-from utility import MemoryUsageTracker, generate_random_string
 
 
 def _env_flag(name: str) -> bool:
@@ -52,33 +43,12 @@ PIN_ROLE_INPUT = "input"
 PIN_ROLE_OUTPUT = "output"
 PIN_ROLE_HIDDEN = "hidden"
 PIN_ROLE_ORDER = [PIN_ROLE_INPUT, PIN_ROLE_HIDDEN, PIN_ROLE_OUTPUT]
-PIN_SLOT_SAFE_DEFAULT_VALUE = 1.0
-PIN_SLOT_MAX_MAGNITUDE = 1024.0
 LATENT_LOGVAR_MIN = -20.0
 LATENT_LOGVAR_MAX = 20.0
 LOG_ALPHA_MIN = -20.0
 LOG_ALPHA_MAX = 20.0
 LATENT_SAMPLE_CLAMP = 1_000.0
 LOSS_VALUE_CLAMP = 1_000_000.0
-
-
-def _normalize_pin_role(value: Any) -> str | None:
-    if isinstance(value, str):
-        role = value.strip().lower()
-        if role in {PIN_ROLE_INPUT, PIN_ROLE_HIDDEN, PIN_ROLE_OUTPUT}:
-            return role
-    return None
-
-
-def _sanitize_pin_slot_scalar(value: torch.Tensor) -> torch.Tensor:
-    """Clamp NaN/Inf pin-slot logits to a bounded, finite range."""
-    safe = torch.nan_to_num(
-        value,
-        nan=PIN_SLOT_SAFE_DEFAULT_VALUE,
-        posinf=PIN_SLOT_MAX_MAGNITUDE,
-        neginf=-PIN_SLOT_MAX_MAGNITUDE,
-    )
-    return safe.clamp(min=-PIN_SLOT_MAX_MAGNITUDE, max=PIN_SLOT_MAX_MAGNITUDE)
 
 
 def _sanitize_logvar(value: torch.Tensor) -> torch.Tensor:
@@ -100,30 +70,49 @@ def _finite_loss(value: torch.Tensor, clamp: float = LOSS_VALUE_CLAMP) -> torch.
     return torch.nan_to_num(value, nan=0.0, posinf=clamp, neginf=-clamp)
 
 
-def flatten_task_features(task_features, expected_len: Optional[int] = None) -> np.ndarray:
-    """Flatten heterogeneous task feature collections into a single 1D array with optional padding."""
-    if isinstance(task_features, torch.Tensor):
-        return task_features.detach().cpu().view(-1).numpy()
-    if isinstance(task_features, np.ndarray):
-        return task_features.reshape(-1)
-    flat_parts: List[np.ndarray] = []
-    for feat in task_features:
-        if isinstance(feat, np.ndarray):
-            flat_parts.append(feat.reshape(-1))
-        elif isinstance(feat, torch.Tensor):
-            flat_parts.append(feat.detach().cpu().view(-1).numpy())
+def _node_attributes_in_node_order(node_attributes: Any, batch: torch.Tensor, num_graphs: int) -> List[Any]:
+    """The attributes of the nodes of a batch, one entry per node, in node order.
+
+    ``node_attributes`` holds either one entry per node or one list per graph with an entry for each node of
+    that graph in node order; ``Batch.from_data_list`` collates a list-valued node attribute into the second
+    form. ``None`` means the nodes have no attributes. Raises ValueError when ``node_attributes`` has neither
+    one entry per node nor one list per graph.
+    """
+
+    if node_attributes is None:
+        return []
+    if torch.is_tensor(node_attributes):
+        attribute_tensor = node_attributes.detach().cpu()
+        if attribute_tensor.dim() <= 1:
+            attribute_sequence = attribute_tensor.view(-1).tolist()
         else:
-            flat_parts.append(np.atleast_1d(np.asarray(feat)))
-    if not flat_parts:
-        flat = np.array([], dtype=float)
+            attribute_sequence = [row.reshape(-1).tolist() for row in attribute_tensor]
+    elif isinstance(node_attributes, (list, tuple)):
+        attribute_sequence = list(node_attributes)
     else:
-        flat = np.concatenate(flat_parts, axis=0)
-    if expected_len is not None:
-        if flat.size < expected_len:
-            flat = np.pad(flat, (0, expected_len - flat.size))
-        elif flat.size > expected_len:
-            flat = flat[:expected_len]
-    return flat
+        try:
+            attribute_sequence = list(node_attributes)
+        except TypeError:
+            return []
+    node_count = int(batch.numel())
+    nodes_per_graph = torch.bincount(batch.view(-1).long(), minlength=max(0, int(num_graphs))).tolist()
+    holds_one_list_per_graph = len(attribute_sequence) == len(nodes_per_graph) and all(
+        isinstance(attributes_of_graph, (list, tuple)) and len(attributes_of_graph) == node_count_of_graph
+        for attributes_of_graph, node_count_of_graph in zip(attribute_sequence, nodes_per_graph)
+    )
+    if holds_one_list_per_graph:
+        next_entry_of_graph = [0] * len(nodes_per_graph)
+        attributes_per_node = []
+        for graph_index in batch.view(-1).tolist():
+            attributes_per_node.append(attribute_sequence[graph_index][next_entry_of_graph[graph_index]])
+            next_entry_of_graph[graph_index] += 1
+        return attributes_per_node
+    if len(attribute_sequence) == node_count:
+        return attribute_sequence
+    raise ValueError(
+        f"node_attributes has {len(attribute_sequence)} entries; expected one entry per node ({node_count}) "
+        f"or one list per graph ({len(nodes_per_graph)}) with one entry per node of the graph"
+    )
 
 
 def _weisfeiler_lehman_histograms(
@@ -135,7 +124,11 @@ def _weisfeiler_lehman_histograms(
     node_attributes: Optional[Sequence[Any]] = None,
     iterations: int = 2,
 ) -> Optional[torch.Tensor]:
-    """Compute WL subtree histogram per graph, mixing node types and attributes."""
+    """Compute WL subtree histogram per graph, mixing node types and attributes.
+
+    ``node_attributes`` holds one entry per node, or one list per graph as ``Batch.from_data_list`` collates
+    it (see ``_node_attributes_in_node_order``).
+    """
 
     if num_graphs <= 1 or node_types.numel() == 0:
         return None
@@ -144,28 +137,15 @@ def _weisfeiler_lehman_histograms(
     edge_index_cpu = edge_index.detach().cpu()
     batch_cpu = batch.detach().cpu().view(-1)
     num_nodes = node_types_cpu.numel()
-    attr_sequence: List[Any] = []
-    if node_attributes is None:
-        attr_sequence = []
-    elif isinstance(node_attributes, (list, tuple)):
-        attr_sequence = list(node_attributes)
-    elif torch.is_tensor(node_attributes):
-        attr_sequence = node_attributes.detach().cpu().view(-1).tolist()
-    else:
-        try:
-            attr_sequence = list(node_attributes)
-        except TypeError:
-            attr_sequence = []
+    attributes_per_node = _node_attributes_in_node_order(node_attributes, batch_cpu, num_graphs)
     adjacency: List[List[int]] = [[] for _ in range(num_nodes)]
     for src, dst in edge_index_cpu.t().tolist():
         adjacency[src].append(dst)
 
-    attr_tokens: List[str] = []
-    for idx in range(num_nodes):
-        if idx < len(attr_sequence):
-            attr_tokens.append(_wl_attribute_fingerprint(attr_sequence[idx]))
-        else:
-            attr_tokens.append("")
+    if attributes_per_node:
+        attr_tokens = [_wl_attribute_fingerprint(attributes) for attributes in attributes_per_node]
+    else:
+        attr_tokens = [""] * num_nodes
     colors: List[str] = []
     for idx, label in enumerate(node_types_cpu.tolist()):
         base = f"t{int(label)}"
@@ -210,9 +190,14 @@ def _weisfeiler_lehman_histograms(
 
 
 class DAGAttention(MessagePassing):
-    """
-    DAG-specific attention aggregator (Chen et al. 2021).
-    Each node attends over its predecessors + itself (node context).
+    """Attention of each node over its predecessors and itself, as in a single-head graph attention layer.
+
+    The score of an edge follows Veličković et al., "Graph Attention Networks" (ICLR 2018, arXiv:1710.10903): a
+    learned vector applied to the transformed states of the node and of one of its predecessors (or of itself),
+    then a LeakyReLU, then a softmax over the predecessors and the node itself. All nodes are updated at once from
+    the states of the previous layer, and a ReLU follows. DAGNN (Thost and Chen, "Directed Acyclic Graph Neural
+    Networks", ICLR 2021, arXiv:2101.07965) also attends over the predecessors of a node, but it visits the nodes
+    in topological order and attends over the states that the predecessors have in the same layer.
     """
 
     def __init__(self, in_channels, out_channels, negative_slope=0.2):
@@ -239,89 +224,131 @@ class DAGAttention(MessagePassing):
         return F.relu(aggr_out)
 
 
-class AsyncDAGLayer(nn.Module):
-    """Simple asynchronous message passing layer following a topological order."""
+def node_depths(edge_index: torch.Tensor, node_count: int) -> torch.Tensor:
+    """Number of edges on the longest path that ends in each node (0 for a node without predecessors).
 
-    def __init__(self, in_channels, out_channels):
+    Raises ValueError when the graph has a cycle; a self-loop is a cycle.
+    """
+    depths = torch.zeros(node_count, dtype=torch.long, device=edge_index.device)
+    if edge_index.numel() == 0:
+        return depths
+    source, target = edge_index[0], edge_index[1]
+    # Every pass moves each node behind all its predecessors as placed so far; a DAG is done after as many
+    # passes as its longest path has edges.
+    for _ in range(node_count):
+        deeper = depths.scatter_reduce(0, target, depths[source] + 1, reduce="amax", include_self=True)
+        if torch.equal(deeper, depths):
+            return depths
+        depths = deeper
+    raise ValueError("node_depths needs a graph without cycles")
+
+
+def _edges_in_two_rows(edge_index: torch.Tensor) -> torch.Tensor:
+    """``edge_index`` with shape (2, number of edges); an empty tensor of any shape means no edges.
+
+    Raises ValueError for a non-empty tensor of any other shape, such as one row per edge. Two edges given one
+    row per edge also have shape (2, 2): that layout cannot be told apart, and its columns are read as edges.
+    """
+    if edge_index.numel() == 0:
+        return edge_index.reshape(2, 0).long()
+    if edge_index.dim() != 2 or edge_index.size(0) != 2:
+        raise ValueError(f"edge_index must have shape (2, number of edges), got {tuple(edge_index.shape)}")
+    return edge_index
+
+
+class AsynchronousDAGEncoding(nn.Module):
+    """States of the nodes of a DAG, and of the DAG, by asynchronous message passing as in D-VAE.
+
+    Zhang, Jiang, Cui, Garnett and Chen, "D-VAE: A Variational Autoencoder for Directed Acyclic Graphs"
+    (NeurIPS 2019, arXiv:1904.11088), section 3.1, Eqs. (2) to (5): the state of a node is computed once the
+    states of all its predecessors are known, ``h_v = GRU(x_v, sum over u -> v of sigmoid(gate(h_u)) *
+    message(h_u))``. The state of the graph is the state of a virtual ending node that the nodes without
+    successors feed in the same way.
+
+    Where this differs from section 3.1:
+
+    - The ending node is always added, also to a graph with a single node without successors, and its input
+      features (``ending_node_features``) are learned.
+    - No virtual starting node is added: a node without predecessors starts from a zero vector, which is what
+      D-VAE's aggregation function outputs for an empty set.
+    - ``x_v`` is what GraphEncoder makes of a node (the embedding of its type, its encoded attributes and its
+      pin role), not a one-hot encoding of its type.
+
+    Of the paper's other settings:
+
+    - Only the forward direction is encoded, as in section 3.1. The bidirectional encoding of section 3.4,
+      which the paper's experiments use for neural architectures (its appendix K), is not used.
+    - scripts/evaluate_latent_guidance.py uses 32 hidden units and a latent size of 16 by default; the paper's
+      experiments use 501 and 56 (its appendix K).
+
+    At initialisation, the change in the graph state that a change in the features of one node causes shrinks
+    by a factor of about 0.16 with every hop between that node and the ending node (13-node chain, median over
+    8 encoders, computed in float64). In the graph format of update_rule_vae_bridge every connection of a rule
+    is two hops.
+
+    Nodes at the same depth are updated together, so a batch costs as many GRU steps as its deepest graph has
+    levels, and one more for the ending nodes. A graph with a cycle or a self-loop raises ValueError.
+    """
+
+    def __init__(self, input_dim: int, hidden_dim: int):
         super().__init__()
-        self.lin = nn.Linear(in_channels, out_channels)
+        self.hidden_dim = hidden_dim
+        self.update = nn.GRUCell(input_dim, hidden_dim)
+        self.gate = nn.Linear(hidden_dim, hidden_dim)
+        self.message = nn.Linear(hidden_dim, hidden_dim, bias=False)
+        self.ending_node_features = nn.Parameter(torch.zeros(input_dim))
 
-    def forward(self, x, edge_index):
-        x = self.lin(x)
-        num_nodes = x.size(0)
-        device = x.device
-        indeg = torch.zeros(num_nodes, dtype=torch.long, device=device)
-        indeg.scatter_add_(0, edge_index[1], torch.ones(edge_index.size(1), dtype=torch.long, device=device))
-        preds = [[] for _ in range(num_nodes)]
-        for s, d in edge_index.t().tolist():
-            preds[d].append(s)
-        order = [n for n in range(num_nodes) if indeg[n] == 0]
-        i = 0
-        while i < len(order):
-            n = order[i]
-            mask = edge_index[0] == n
-            for dest in edge_index[1][mask].tolist():
-                indeg[dest] -= 1
-                if indeg[dest] == 0:
-                    order.append(dest)
-            i += 1
-        h = torch.zeros_like(x)
-        for n in order:
-            if preds[n]:
-                agg = h[preds[n]].mean(dim=0)
-                h[n] = F.relu(x[n] + agg)
-            else:
-                h[n] = F.relu(x[n])
-        return h
+    def _messages(self, states: torch.Tensor) -> torch.Tensor:
+        return torch.sigmoid(self.gate(states)) * self.message(states)
 
-
-class TasksEncoder(nn.Module):
-    def __init__(self, hidden_dim: int, latent_dim: int, type_embedding_dim: int):
-        super().__init__()
-        # Separate module per task type because each task has different number of features
-        # and features don't semantically align
-        self.latent_dim = latent_dim
-        self.embedder = nn.Embedding(len(TASK_FEATURE_DIMS), type_embedding_dim)
-        self.encoders = nn.ModuleDict(
-            {
-                str(TASK_TYPE_TO_INDEX[type]): nn.Sequential(
-                    nn.Linear(num_features + type_embedding_dim, hidden_dim),
-                    nn.ReLU(),
-                    nn.Linear(hidden_dim, hidden_dim),
-                    nn.ReLU(),
+    def node_states(self, node_features: torch.Tensor, edge_index: torch.Tensor) -> torch.Tensor:
+        """State of every node, one row per node."""
+        node_count = node_features.size(0)
+        states = node_features.new_zeros((node_count, self.hidden_dim))
+        if node_count == 0:
+            return states
+        edge_index = _edges_in_two_rows(edge_index)
+        try:
+            depths = node_depths(edge_index, node_count)
+        except ValueError as error:
+            raise ValueError(
+                "the asynchronous message passing scheme needs an acyclic graph; this graph has a cycle or a self-loop"
+            ) from error
+        source, target = edge_index[0], edge_index[1]
+        target_depths = depths[target] if edge_index.numel() else depths.new_zeros(0)
+        for depth in range(int(depths.max().item()) + 1):
+            nodes_at_depth = (depths == depth).nonzero(as_tuple=True)[0]
+            incoming = node_features.new_zeros((node_count, self.hidden_dim))
+            edges_into_depth = target_depths == depth
+            if bool(edges_into_depth.any()):
+                incoming = incoming.index_add(
+                    0, target[edges_into_depth], self._messages(states[source[edges_into_depth]])
                 )
-                for type, num_features in TASK_FEATURE_DIMS.items()
-            }
-        )
-        # Shared mu/logvar heads
-        self.lin_mu = nn.Linear(hidden_dim, latent_dim)
-        self.lin_logvar = nn.Linear(hidden_dim, latent_dim)
+            states = states.index_copy(
+                0, nodes_at_depth, self.update(node_features[nodes_at_depth], incoming[nodes_at_depth])
+            )
+        return states
 
-    def forward(self, task_types, feature_vecs):
-        mu_list, logvar_list = [], []
-        for task_type, feature_vec in zip(task_types, feature_vecs):
-            task_type_embedding = self.embedder(task_type)
-            feature_vec = torch.as_tensor(feature_vec, dtype=torch.float).flatten()
-            h = self.encoders[str(task_type.item())](torch.cat((task_type_embedding, feature_vec), dim=0))
-            mu_list.append(self.lin_mu(h))
-            logvar_list.append(self.lin_logvar(h))
-        return torch.stack(mu_list, dim=0), torch.stack(logvar_list, dim=0)
+    def forward(
+        self, node_features: torch.Tensor, edge_index: torch.Tensor, batch: torch.Tensor, graph_count: int
+    ) -> torch.Tensor:
+        """State of each of ``graph_count`` graphs; a graph without nodes gets the ending node's own state.
 
-    def reparameterize(self, mu, logvar):
-        std = torch.exp(0.5 * logvar)
-        z = mu + torch.randn_like(std) * std
-        return z if self.latent_mask is None else z * self.latent_mask
-
-    def prune_latent_dims(self, kept_idx: torch.LongTensor):
-        def prune_lin(old):
-            layer = nn.Linear(old.in_features, kept_idx.numel()).to(old.weight.device)
-            layer.weight.data = old.weight.data[kept_idx]
-            layer.bias.data = old.bias.data[kept_idx]
-            return layer
-
-        self.lin_mu = prune_lin(self.lin_mu)
-        self.lin_logvar = prune_lin(self.lin_logvar)
-        self.latent_dim = len(kept_idx)
+        ``batch`` holds the index of the graph of each node.
+        """
+        edge_index = _edges_in_two_rows(edge_index)
+        node_count = node_features.size(0)
+        states = self.node_states(node_features, edge_index)
+        into_ending_node = node_features.new_zeros((graph_count, self.hidden_dim))
+        if node_count > 0:
+            feeds_ending_node = torch.ones(node_count, dtype=torch.bool, device=node_features.device)
+            if edge_index.numel():
+                feeds_ending_node[edge_index[0]] = False  # only the nodes without successors
+            feeding_nodes = feeds_ending_node.nonzero(as_tuple=True)[0]
+            into_ending_node = into_ending_node.index_add(
+                0, batch[feeding_nodes], self._messages(states[feeding_nodes])
+            )
+        return self.update(self.ending_node_features.expand(graph_count, -1), into_ending_node)
 
 
 class SharedAttributeVocab(nn.Module):
@@ -441,8 +468,6 @@ class SharedAttributeVocab(nn.Module):
 
 
 def attribute_key_to_name(attr_key: Any) -> str:
-    if hasattr(attr_key, "name"):
-        return attr_key.name  # neat attribute objects
     if isinstance(attr_key, str):
         return attr_key
     return str(attr_key)
@@ -538,16 +563,6 @@ def graph_signature_from_data(graph: Data) -> str:
         getattr(graph, "node_types", None),
         getattr(graph, "edge_index", None),
         getattr(graph, "node_attributes", None),
-    )
-
-
-def graph_signature_from_dict(graph_dict: Dict[str, Any]) -> str:
-    if not graph_dict:
-        return hashlib.sha256(b"{}").hexdigest()
-    return graph_signature_from_components(
-        graph_dict.get("node_types"),
-        graph_dict.get("edge_index"),
-        graph_dict.get("node_attributes"),
     )
 
 
@@ -860,10 +875,19 @@ class NodeAttributeDeepSetEncoder(nn.Module):
         return self.aggregator(torch.stack(phis, dim=0).sum(dim=0))
 
 
+MESSAGE_PASSING_SCHEMES = ("attention", "asynchronous")
+
+
 class GraphEncoder(nn.Module):
     """
-    Graph encoder with learnable node type embeddings, deep set encoder for node attributes and DAG attention layers.
+    Graph encoder with learnable node type embeddings and a deep set encoder for node attributes.
     Outputs per-graph mu and logvar for VAE.
+
+    message_passing:
+        "attention": one DAGAttention layer per entry of ``hidden_dims``, then the mean over the nodes of a
+            graph. Two graphs that share most of their nodes get almost the same mean.
+        "asynchronous": one pass of AsynchronousDAGEncoding with ``hidden_dims[-1]`` units; the state of
+            the graph is the state of its ending node. The graphs must be acyclic.
     """
 
     def __init__(
@@ -874,8 +898,12 @@ class GraphEncoder(nn.Module):
         hidden_dims: List[int],
         pin_role_vocab: int = 3,
         pin_role_dim: int = 2,
+        message_passing: str = "attention",
     ):
         super().__init__()
+        if message_passing not in MESSAGE_PASSING_SCHEMES:
+            raise ValueError(f"message_passing must be one of {MESSAGE_PASSING_SCHEMES}, got {message_passing!r}")
+        self.message_passing = message_passing
         self.latent_dim = latent_dim
         self.attr_encoder = attr_encoder
         attr_emb_dim = attr_encoder.out_dim
@@ -886,9 +914,13 @@ class GraphEncoder(nn.Module):
         self.convs = nn.ModuleList()
         role_dim = self.pin_role_embedding.embedding_dim
         prev_dim = attr_emb_dim * 2 + role_dim
-        for h in hidden_dims:
-            self.convs.append(DAGAttention(prev_dim, h))
-            prev_dim = h
+        if message_passing == "asynchronous":
+            self.asynchronous_encoding = AsynchronousDAGEncoding(prev_dim, hidden_dims[-1])
+            prev_dim = hidden_dims[-1]
+        else:
+            for h in hidden_dims:
+                self.convs.append(DAGAttention(prev_dim, h))
+                prev_dim = h
         # map to latent parameters
         self.lin_mu = nn.Linear(prev_dim, latent_dim)
         self.lin_logvar = nn.Linear(prev_dim, latent_dim)
@@ -951,13 +983,21 @@ class GraphEncoder(nn.Module):
                 )
         role_embedding = self.pin_role_embedding(role_ids)
         x = torch.cat([type_embedding, attr_embedding, role_embedding], dim=-1)
-        for conv in self.convs:
-            x = conv(x, edge_index)
-
-        if num_nodes == 0:
-            pooled = x.new_zeros((0, x.size(-1)))
+        if self.message_passing == "asynchronous":
+            if batch is None:
+                batch = torch.zeros(num_nodes, dtype=torch.long, device=device)  # all nodes in one graph
+            graphs_in_batch = int(batch.max().item()) + 1 if num_nodes else 0
+            if num_graphs is not None and int(num_graphs) < graphs_in_batch:
+                raise ValueError(f"num_graphs is {int(num_graphs)}, but batch holds nodes of {graphs_in_batch} graphs")
+            graph_count = graphs_in_batch if num_graphs is None else int(num_graphs)
+            pooled = self.asynchronous_encoding(x, edge_index, batch, graph_count)
         else:
-            pooled = global_mean_pool(x, batch)
+            for conv in self.convs:
+                x = conv(x, edge_index)
+            if num_nodes == 0:
+                pooled = x.new_zeros((0, x.size(-1)))
+            else:
+                pooled = global_mean_pool(x, batch)
 
         if num_graphs is not None:
             expected = int(num_graphs)
@@ -972,38 +1012,24 @@ class GraphEncoder(nn.Module):
         logvar = self.lin_logvar(x)
         return mu, logvar
 
-    def prune_latent_dims(self, kept_idx: torch.LongTensor):
-        """
-        Keep only the latent dims in `kept_idx` for lin_mu and lin_logvar.
-        """
-
-        def prune_lin(old):
-            layer = nn.Linear(old.in_features, kept_idx.numel()).to(old.weight.device)
-            layer.weight.data = old.weight.data[kept_idx]
-            layer.bias.data = old.bias.data[kept_idx]
-            return layer
-
-        self.lin_mu = prune_lin(self.lin_mu)
-        self.lin_logvar = prune_lin(self.lin_logvar)
-        self.latent_dim = len(kept_idx)
-
 
 class GraphDeconvNet(MessagePassing):
 
     """
-    A Graph Deconvolutional Network (GDN) layer that acts as the
-    transpose/inverse of a GCNConv.  It takes an input signal X of
-    size [N, in_channels] on a graph with edge_index, and produces
-    an output signal of size [N, out_channels], without any fixed
-    max_nodes or feature‐size assumptions.
+    One message-passing layer that refines node embeddings along the edges of a decoded graph.
+
+    With ``h = lin(x)`` the refinement of node ``i`` is
+    ``relu(h_i + sum over edges j -> i of h_j / sqrt(d_i * d_j) + bias)``, where ``d`` is the in-degree
+    clamped at 1. When input and output sizes agree the layer is residual, ``x_i + refinement_i``, so a
+    node always keeps its own embedding: the attribute heads of the decoder read the embedding of the node
+    they decode, and that embedding is what carries the latent. Works for any number of nodes.
     """
 
     def __init__(self, in_channels: int, out_channels: int, aggr: str = "add"):
         super().__init__(aggr=aggr)
-        # weight for the "transpose" convolution
         self.lin = nn.Linear(in_channels, out_channels, bias=True)
-        # optional bias after aggregation
         self.bias = nn.Parameter(torch.zeros(out_channels))
+        self.is_residual = in_channels == out_channels
 
     def forward(self, edge_index: torch.LongTensor, x: torch.Tensor) -> torch.Tensor:
         """
@@ -1013,25 +1039,31 @@ class GraphDeconvNet(MessagePassing):
         Returns:
             FloatTensor of shape [N, out_channels].
         """
-        x = self.lin(x)  # (acts like W^T in a transposed convolution)
-        # if there are no edges, skip the propagate/unpack step
+        projected = self.lin(x)
         if edge_index.numel() == 0 or edge_index.shape[1] == 0:
-            return F.relu(x + self.bias)  # just apply bias + activation
-        row, col = edge_index
-        deg = degree(col, x.size(0), dtype=x.dtype)
-        out = self.propagate(
-            edge_index, x=x, norm=deg.pow(0.5)[col] * deg.pow(0.5)[row]
-        )  # each node collects from neighbors
-        return out + self.bias
+            refinement = F.relu(projected + self.bias)
+        else:
+            source_index, target_index = edge_index
+            inverse_sqrt_in_degree = degree(target_index, x.size(0), dtype=x.dtype).clamp(min=1.0).pow(-0.5)
+            received = self.propagate(
+                edge_index,
+                x=projected,
+                norm=inverse_sqrt_in_degree[target_index] * inverse_sqrt_in_degree[source_index],
+            )
+            refinement = F.relu(projected + received + self.bias)
+        if self.is_residual:
+            return x + refinement
+        return refinement
 
     def message(self, x_j: torch.Tensor, norm: torch.Tensor) -> torch.Tensor:
-        # x_j: neighbor features [E, out_channels]
-        # norm: normalization per edge [E]
+        # x_j: embeddings of the edge sources [E, out_channels]; norm: one factor per edge [E]
         return x_j * norm.view(-1, 1)
 
-    def update(self, aggr_out: torch.Tensor) -> torch.Tensor:
-        # optional nonlinearity
-        return F.relu(aggr_out)
+
+EDGE_DECODERS = ("recurrent", "pairwise")
+# The pairwise edge decoder reads the distance between two nodes as an embedding; larger distances share one.
+EDGE_DISTANCE_BUCKETS = 32
+EDGE_DISTANCE_DIM = 16
 
 
 class GraphDecoder(nn.Module):
@@ -1055,20 +1087,54 @@ class GraphDecoder(nn.Module):
         required_input_count: int | None = None,
         required_output_slots: Sequence[int] | None = None,
         max_attr_value_dim: int = 64,
+        edge_decoder: str = "recurrent",
+        feed_node_types: bool = False,
+        min_nodes: int = 0,
     ):
+        """
+        edge_decoder: how the edges into a new node are decided.
+            "recurrent": one GRU step per earlier node (GraphRNN style). The GRU reads nothing but its own
+                previous edge probability, so it must count positions to place an edge, and a graph of N
+                nodes costs N * (N - 1) / 2 sequential steps.
+            "pairwise": one score per earlier node from the embeddings of that node and of the new node and
+                from the distance between them, all earlier nodes at once.
+        feed_node_types: False leaves the node GRU without input, so its state must carry from the latent
+            alone which node comes next. True gives it the type of the node before (the teacher's type under
+            teacher forcing, else the type the decoder chose) and the latent at every step, and adds the type
+            of a node to its embedding, which the edge and attribute decoders read. With True and ``sample``
+            the type of a node is drawn from its distribution.
+        min_nodes: smallest number of nodes of a decoded graph. Unlike ``min_pin_nodes`` it marks no node as
+            a pin: of the nodes ``min_pin_nodes`` asks for, all but the required outputs count as input pins.
+        """
         super().__init__()
+        if edge_decoder not in EDGE_DECODERS:
+            raise ValueError(f"edge_decoder must be one of {EDGE_DECODERS}, got {edge_decoder!r}")
+        self.edge_decoder = edge_decoder
+        self.feed_node_types = bool(feed_node_types)
         self.shared_attr_vocab = shared_attr_vocab
         self.latent_dim = latent_dim
         # — map latent → initial Node‐RNN state
         self.node_hidden_state_init = nn.Linear(latent_dim, hidden_dim)
 
-        # — Node‐RNN (no input, only hidden evolves)
-        self.node_rnn = nn.GRUCell(input_size=0, hidden_size=hidden_dim)
+        if self.feed_node_types:
+            # Node-RNN that reads [type of the node before, projected latent]; the last row of the embedding
+            # stands for "no node yet".
+            self.emitted_type_embedding = nn.Embedding(num_node_types + 1, hidden_dim)
+            self.node_rnn = nn.GRUCell(input_size=2 * hidden_dim, hidden_size=hidden_dim)
+        else:
+            # — Node‐RNN (no input, only hidden evolves)
+            self.node_rnn = nn.GRUCell(input_size=0, hidden_size=hidden_dim)
         self.stop_head = nn.Linear(hidden_dim, 1)
         self.node_head = nn.Linear(hidden_dim, hidden_dim)
         self.type_head = nn.Linear(hidden_dim, num_node_types)
         self.edge_rnn = nn.GRUCell(input_size=1, hidden_size=hidden_dim)
         self.edge_head = nn.Linear(hidden_dim, 1)
+        if self.edge_decoder == "pairwise":
+            # reads [embedding of the earlier node, embedding of the new node, embedding of their distance]
+            self.edge_distance_embedding = nn.Embedding(EDGE_DISTANCE_BUCKETS, EDGE_DISTANCE_DIM)
+            self.edge_scorer = nn.Sequential(
+                nn.Linear(2 * hidden_dim + EDGE_DISTANCE_DIM, hidden_dim), nn.ReLU(), nn.Linear(hidden_dim, 1)
+            )
 
         self.attr_type_rnn = nn.GRU(input_size=1, hidden_size=hidden_dim)
         self.attr_type_head = nn.Linear(hidden_dim, 1)
@@ -1077,6 +1143,9 @@ class GraphDecoder(nn.Module):
         self.attr_dims_head = nn.Linear(hidden_dim, 1)  # determine num dimensions per attr
         self.attr_val_rnn = nn.GRU(input_size=1, hidden_size=hidden_dim)
         self.attr_val_head = nn.Linear(hidden_dim, 1)  # extract value per attr dimension
+        # Tells the value and dimension heads which attribute of the node they decode. Without it every
+        # attribute of a node starts from the same state and gets the same value.
+        self.attr_value_name_projection = nn.Linear(self.shared_attr_vocab.embedding.embedding_dim, hidden_dim)
         self.attr_sos_index = self.shared_attr_vocab.sos_index
         self.attr_eos_index = self.shared_attr_vocab.eos_index
         self.attr_unk_index = self.shared_attr_vocab.unk_index
@@ -1091,6 +1160,8 @@ class GraphDecoder(nn.Module):
         # — GraphDeconvNet stack (learned spectral decoders)
         self.gdns = nn.ModuleList([GraphDeconvNet(hidden_dim, hidden_dim) for _ in range(gdn_layers)])
         self.max_attributes_per_node = 50
+        # a teacher-forced attribute value counts as close when it is within this distance of its target
+        self.attr_value_tolerance = 0.05
         self.max_attr_value_dim = max(1, int(max_attr_value_dim))
         self.edge_threshold = edge_threshold
         self.max_edges_per_node = max(1, int(max_edges_per_node))
@@ -1124,7 +1195,10 @@ class GraphDecoder(nn.Module):
         pin_node_budget = resolved_input_slots + len(self.required_output_slots)
         if pin_node_budget <= 0:
             pin_node_budget = 1
-        self._base_required_node_count = max(self.min_pin_nodes, pin_node_budget)
+        # ``min_nodes`` only sets how many nodes a graph has at least. ``min_pin_nodes`` does that too, but the
+        # nodes it asks for beyond the required outputs are counted as input pins.
+        self.min_nodes = max(0, int(min_nodes or 0))
+        self._base_required_node_count = max(self.min_pin_nodes, pin_node_budget, self.min_nodes)
         self.max_nodes = max(250, self._base_required_node_count)
         # Encourage attribute decoder to terminate by progressively biasing the EOS logit.
         self.attr_eos_bias_base = 0.0
@@ -1204,7 +1278,89 @@ class GraphDecoder(nn.Module):
             adjusted = adjusted.clamp_(0.0, 1.0)
         return adjusted
 
+    def _edge_probability_after_decay(self, edge_probability: float, emitted_edges: int) -> float:
+        """``_apply_edge_continue_decay`` for one probability given as a float."""
+        if self.max_edges_per_graph <= 0:
+            return edge_probability
+        decay_start = int(self.max_edges_per_graph * self.edge_stop_decay_start_ratio)
+        decay_start = min(max(0, decay_start - self.edge_stop_decay_margin), self.max_edges_per_graph)
+        if emitted_edges < decay_start:
+            return edge_probability
+        span = max(1, self.max_edges_per_graph - decay_start)
+        distance = max(0, emitted_edges - decay_start + 1)
+        scale = float(max(self.edge_stop_decay_min, min(1.0, 1.0 - distance / span)))
+        lower_bound = self.edge_stop_decay_min if self.edge_stop_decay_min > 0 else 0.0
+        return float(min(1.0, max(lower_bound, edge_probability * scale)))
+
+    def _node_rnn_input(self, previous_node_type: int, latent_state: torch.Tensor) -> torch.Tensor:
+        """What the node GRU reads before it emits a node: nothing, or the type of the node before and the latent."""
+        if not self.feed_node_types:
+            return torch.zeros(latent_state.shape[0], 0, device=latent_state.device)
+        previous_type_embedding = self.emitted_type_embedding.weight[previous_node_type].unsqueeze(0)
+        return torch.cat([previous_type_embedding, latent_state], dim=-1)
+
+    def _choose_node_type(self, node_type_logits: torch.Tensor, sample: bool) -> int:
+        """The type the decoder gives a node: the most probable one, or a draw when types are fed back and sampled."""
+        if self.feed_node_types and sample:
+            type_probabilities = torch.nan_to_num(F.softmax(node_type_logits.detach().reshape(-1), dim=-1), nan=0.0)
+            if float(type_probabilities.sum()) > 0.0:
+                return int(torch.multinomial(type_probabilities, 1).item())
+        return int(node_type_logits.argmax(dim=-1).item())
+
+    def _pairwise_edge_logits(self, earlier_node_embeddings: List[torch.Tensor], new_node_embedding: torch.Tensor):
+        """One logit per earlier node for an edge from that node to the new node."""
+        source_embeddings = torch.stack(earlier_node_embeddings, dim=0)
+        source_count = source_embeddings.size(0)
+        target_embeddings = new_node_embedding.reshape(1, -1).expand(source_count, -1)
+        # the first earlier node is source_count nodes away from the new one, the last is its neighbour
+        distance_buckets = torch.arange(source_count - 1, -1, -1, device=source_embeddings.device).clamp(
+            max=self.edge_distance_embedding.num_embeddings - 1
+        )
+        scorer_input = torch.cat(
+            [source_embeddings, target_embeddings, self.edge_distance_embedding(distance_buckets)], dim=-1
+        )
+        return self.edge_scorer(scorer_input).reshape(-1)
+
+    def _choose_pairwise_edges(
+        self,
+        edge_logits: torch.Tensor,
+        edges_in_graph: int,
+        max_edges_per_graph: int,
+        use_thresholds_without_decay: bool,
+        sample: bool,
+    ) -> Tuple[List[int], bool]:
+        """Indices of the earlier nodes that get an edge to the new node, and whether the graph's edge cap was hit.
+
+        The caps and the decay near the cap are those of the recurrent edge decoder.
+        """
+        edge_probabilities = torch.nan_to_num(torch.sigmoid(edge_logits.detach()), nan=0.0).clamp(0.0, 1.0).tolist()
+        uniform_draws = torch.rand(len(edge_probabilities)).tolist() if sample else None
+        chosen_sources: List[int] = []
+        hit_edge_cap = False
+        for source_index, edge_probability in enumerate(edge_probabilities):
+            if len(chosen_sources) >= self.max_edges_per_node:
+                break
+            if edges_in_graph + len(chosen_sources) >= max_edges_per_graph:
+                hit_edge_cap = True
+                break
+            if use_thresholds_without_decay:
+                edge_active = edge_probability > self.edge_threshold
+            else:
+                edge_probability = self._edge_probability_after_decay(
+                    edge_probability, edges_in_graph + len(chosen_sources)
+                )
+                if sample:
+                    edge_active = uniform_draws[source_index] < edge_probability
+                else:
+                    edge_active = edge_probability > self.edge_threshold
+            if edge_active:
+                chosen_sources.append(source_index)
+        return chosen_sources, hit_edge_cap
+
     def _emit_pin_debug_snapshot(self, node_attributes: List[Dict[str, Any]]) -> None:
+        """Write the attributes of a graph with too few nodes to a file, when L2L_DEBUG_DECODER is set."""
+        if not DEBUG_DECODER:
+            return
         try:
             base = Path("debug_guided_offspring") / "pin_debug"
             base.mkdir(parents=True, exist_ok=True)
@@ -1453,16 +1609,35 @@ class GraphDecoder(nn.Module):
         teacher_adj_targets: Optional[List[Optional[torch.Tensor]]] = None,
         teacher_attr_value_targets: Optional[List[List[List[torch.Tensor]]]] = None,
         teacher_node_types: Optional[List[Any]] = None,
+        sample: bool = True,
+        max_nodes: Optional[int] = None,
     ):
         """
         (num_graphs, latent_dim)
-        returns: list of graphs, each {'node_types': LongTensor[1, N],
+        returns: list with one graph per latent, each {'node_types': LongTensor[N],
                                        'node_attributes': List[{name: attribute_value} x N],
                                        'edge_index': LongTensor[2, E]}
         teacher_node_types: per-graph sequences of ground-truth node type indices used to
                             optionally disable attribute supervision when the predicted type
                             does not match the teacher type.
+        sample: without teacher forcing, draw every stop and edge decision from its Bernoulli
+                probability (True) or take the decision whose probability exceeds one half (False).
+                With False one latent always decodes to the same graph.
+        max_nodes: without teacher forcing, the largest number of nodes to decode (never below the
+                   decoder's required minimum, never above its own limit ``self.max_nodes``, which is at
+                   least 250 nodes). A decoder that has not learned when to stop otherwise runs until
+                   ``_apply_node_continue_decay`` stops it, which lowers the probability to continue once
+                   the larger of the required minimum and ``int(0.85 * self.max_nodes) - 16`` nodes are out:
+                   with ``sample=False``, ``self.max_nodes`` 250 and a required minimum of at most 196, a
+                   decoder whose stop head never stops emits 222 nodes.
+
+        ``self.max_nodes`` is the largest number of nodes a graph gets from the node loop, at least one.
+        Under teacher forcing the loop still computes the stop decision after the last node allowed, so that
+        a target with exactly that many nodes learns to stop there.
         """
+        node_limit = max(1, int(self.max_nodes))
+        if max_nodes is not None:
+            node_limit = max(1, min(node_limit, int(max_nodes)))
         _forward_prof = torch.autograd.profiler.record_function("GraphDecoder.forward")
         _forward_prof.__enter__()
         try:
@@ -1481,6 +1656,27 @@ class GraphDecoder(nn.Module):
             edge_teacher_loss = latent.new_tensor(0.0)
             edge_teacher_tokens = 0
             attr_type_mismatch_skips = 0
+            # How many teacher-forced decisions the decoder gets right; reported next to the losses so a
+            # caller can tell a memorized graph from a low loss.
+            teacher_forced_counts = {
+                "stop_correct": 0,
+                "node_type_correct": 0,
+                "edge_correct": 0,
+                "edge_positive_targets": 0,
+                "edge_positive_found": 0,
+                "attribute_name_correct": 0,
+                "attr_value_abs_error": 0.0,
+                "attr_value_close": 0,
+                # The same value counts by attribute name, and the target values of the nodes whose attributes
+                # were not decoded because the decoded node type differed from the target type.
+                "attr_values_by_name": {},
+            }
+
+            def attribute_value_tally(name: str) -> Dict[str, float]:
+                return teacher_forced_counts["attr_values_by_name"].setdefault(
+                    name, {"scored": 0, "close": 0, "abs_error": 0.0, "not_scored_for_type_mismatch": 0}
+                )
+
             required_input_slots = self._resolved_required_input_slots()
             if teacher_attr_targets is not None:
                 # ensure caps accommodate teacher supervision
@@ -1535,6 +1731,8 @@ class GraphDecoder(nn.Module):
                         latent_norm = float("nan")
                     logger.debug("Decoder graph %d start | latent_norm=%.4f", l, latent_norm)
                     hidden_node = F.relu(self.node_hidden_state_init(latent[l])).unsqueeze(0)  # (hidden_dim,)
+                    latent_state = hidden_node
+                    previous_node_type = self.type_head.out_features  # "no node yet"
                     node_embeddings = []
                     edges = []
                     node_types = []
@@ -1599,14 +1797,16 @@ class GraphDecoder(nn.Module):
                         while True:
                             logger.debug(f"Decoding node {t}")
                             node_loop_iters += 1
-                            if t > self.max_nodes:
+                            # t nodes are emitted. At t == node_limit only teacher forcing goes on, to compute
+                            # the stop decision after the last node allowed; the check below then ends the loop.
+                            if t > node_limit or (t == node_limit and not teacher_force_nodes):
                                 hit_max_nodes_cap = True
-                                logger.warning("max nodes reached")
+                                logger.debug("max nodes reached")
                                 if DEBUG_DECODER and decode_stats is not None:
                                     decode_stats["node_loop_exit"] = decode_stats["node_loop_exit"] or "max_nodes_pre"
                                 break
                             hidden_node = self.node_rnn(
-                                torch.zeros(hidden_node.shape[0], 0, device=device), hidden_node
+                                self._node_rnn_input(previous_node_type, latent_state), hidden_node
                             )
 
                             stop_logit = self.stop_head(hidden_node)
@@ -1622,6 +1822,9 @@ class GraphDecoder(nn.Module):
                                     stop_logit, torch.full_like(stop_logit, target_stop)
                                 )
                                 node_teacher_tokens += 1
+                                teacher_forced_counts["stop_correct"] += int(
+                                    (stop_logit.detach().reshape(-1)[0].item() > 0.0) == (target_stop >= 0.5)
+                                )
                                 if target_stop >= 0.5 and not force_minimum_nodes:
                                     if DEBUG_DECODER and decode_stats is not None:
                                         decode_stats["node_loop_exit"] = (
@@ -1639,23 +1842,26 @@ class GraphDecoder(nn.Module):
                                     )
                                 if DEBUG_DECODER and decode_stats is not None:
                                     decode_stats["node_stop_samples"].append(float(continue_prob.item()))
-                                if torch.bernoulli(continue_prob).item() == 0:
-                                    if t == 0:
-                                        continue_prob = torch.ones_like(continue_prob)
-                                    else:
-                                        break
-                            if t > self.max_nodes:
+                                if sample:
+                                    continues = torch.bernoulli(continue_prob).item() != 0
+                                else:
+                                    continues = continue_prob.item() > 0.5
+                                if not continues and t > 0:
+                                    break
+                            if t >= node_limit:
                                 hit_max_nodes_cap = True
-                                logger.warning("max nodes reached")
+                                logger.debug("max nodes reached")
                                 if DEBUG_DECODER and decode_stats is not None:
                                     decode_stats["node_loop_exit"] = decode_stats["node_loop_exit"] or "max_nodes_post"
                                 break
                             new_node = self.node_head(hidden_node).squeeze(0)
                             node_index = t
-                            node_embeddings.append(new_node)
                             node_type_logits = self.type_head(new_node).view(1, -1)
-                            node_type_pred = int(node_type_logits.argmax(dim=-1).item())
+                            node_type_pred = self._choose_node_type(
+                                node_type_logits, sample and not teacher_force_nodes
+                            )
                             node_types.append(node_type_pred)
+                            emitted_node_type = node_type_pred
                             if graph_node_type_targets is not None:
                                 teacher_type_idx = self._node_type_index_for(graph_node_type_targets, node_index)
                                 if teacher_type_idx is not None and 0 <= teacher_type_idx < node_type_logits.size(-1):
@@ -1664,6 +1870,16 @@ class GraphDecoder(nn.Module):
                                         node_type_logits, target_tensor
                                     )
                                     node_type_teacher_tokens += 1
+                                    teacher_forced_counts["node_type_correct"] += int(
+                                        node_type_pred == teacher_type_idx
+                                    )
+                                    if teacher_force_nodes:
+                                        emitted_node_type = teacher_type_idx
+                            if self.feed_node_types:
+                                # the edges and attributes of this node and the next node read its type
+                                new_node = new_node + self.emitted_type_embedding.weight[emitted_node_type]
+                                previous_node_type = emitted_node_type
+                            node_embeddings.append(new_node)
 
                             node_index = t
                             forced_role = None
@@ -1681,7 +1897,40 @@ class GraphDecoder(nn.Module):
                             edge_in = torch.zeros(1, 1, device=device)
                             node_edge_budget = 0
                             total_edge_budget = len(edges)
-                            for i in range(node_index):
+                            if self.edge_decoder == "pairwise" and node_index > 0:
+                                edge_logits = self._pairwise_edge_logits(node_embeddings[:node_index], new_node)
+                                if (
+                                    teacher_force_nodes
+                                    and graph_adj_target is not None
+                                    and node_index < graph_adj_target.size(1)
+                                ):
+                                    supervised_sources = min(node_index, graph_adj_target.size(0))
+                                    target_edges = graph_adj_target[:supervised_sources, node_index]
+                                    edge_teacher_loss = edge_teacher_loss + F.binary_cross_entropy_with_logits(
+                                        edge_logits[:supervised_sources], target_edges, reduction="sum"
+                                    )
+                                    edge_teacher_tokens += supervised_sources
+                                    edges_predicted = edge_logits[:supervised_sources].detach() > 0.0
+                                    edges_wanted = target_edges > 0.5
+                                    teacher_forced_counts["edge_correct"] += int(
+                                        (edges_predicted == edges_wanted).sum().item()
+                                    )
+                                    teacher_forced_counts["edge_positive_targets"] += int(edges_wanted.sum().item())
+                                    teacher_forced_counts["edge_positive_found"] += int(
+                                        (edges_predicted & edges_wanted).sum().item()
+                                    )
+                                chosen_sources, edge_cap_was_hit = self._choose_pairwise_edges(
+                                    edge_logits,
+                                    edges_in_graph=total_edge_budget,
+                                    max_edges_per_graph=max_edges_per_graph,
+                                    use_thresholds_without_decay=teacher_force_nodes,
+                                    sample=sample,
+                                )
+                                hit_max_edges_cap = hit_max_edges_cap or edge_cap_was_hit
+                                edges.extend([source_index, node_index] for source_index in chosen_sources)
+                                node_edge_budget += len(chosen_sources)
+                                total_edge_budget += len(chosen_sources)
+                            for i in range(node_index if self.edge_decoder == "recurrent" else 0):
                                 if node_edge_budget >= self.max_edges_per_node:
                                     break
                                 if total_edge_budget >= max_edges_per_graph:
@@ -1698,6 +1947,15 @@ class GraphDecoder(nn.Module):
                                             edge_logit, target_edge
                                         )
                                         edge_teacher_tokens += 1
+                                        edge_is_predicted = edge_logit.detach().reshape(-1)[0].item() > 0.0
+                                        edge_is_target = target_edge.detach().reshape(-1)[0].item() > 0.5
+                                        teacher_forced_counts["edge_correct"] += int(
+                                            edge_is_predicted == edge_is_target
+                                        )
+                                        teacher_forced_counts["edge_positive_targets"] += int(edge_is_target)
+                                        teacher_forced_counts["edge_positive_found"] += int(
+                                            edge_is_target and edge_is_predicted
+                                        )
                                 if teacher_force_nodes:
                                     edge_active = bool((p_edge > self.edge_threshold).item())
                                 else:
@@ -1705,8 +1963,10 @@ class GraphDecoder(nn.Module):
                                         p_edge,
                                         emitted_edges=total_edge_budget,
                                     )
-                                    edge_sample = torch.bernoulli(sample_prob)
-                                    edge_active = bool(edge_sample.item())
+                                    if sample:
+                                        edge_active = bool(torch.bernoulli(sample_prob).item())
+                                    else:
+                                        edge_active = bool((sample_prob > self.edge_threshold).item())
                                 if edge_active:
                                     edges.append([i, node_index])
                                     node_edge_budget += 1
@@ -1733,445 +1993,517 @@ class GraphDecoder(nn.Module):
                                     t,
                                 )
 
-            while len(node_embeddings) < minimum_required_nodes:
-                logger.debug(
-                    "Forcing additional node to satisfy minimum pin quota | current=%d required=%d",
-                    len(node_embeddings),
-                    minimum_required_nodes,
-                )
-                node_loop_iters += 1
-                hidden_node = self.node_rnn(torch.zeros(hidden_node.shape[0], 0, device=device), hidden_node)
-                stop_logit = self.stop_head(hidden_node)
-                stop_prob = torch.sigmoid(stop_logit)
-                stop_prob = torch.nan_to_num(stop_prob, nan=1.0).clamp(0.0, 1.0)
-                continue_prob = (1.0 - stop_prob).clamp(0.0, 1.0)
-                if DEBUG_DECODER and decode_stats is not None:
-                    decode_stats["node_stop_samples"].append(float(continue_prob.item()))
-                new_node = self.node_head(hidden_node).squeeze(0)
-                node_embeddings.append(new_node)
-                node_type_pred = int(self.type_head(new_node).argmax(dim=-1).item())
-                node_types.append(node_type_pred)
-                node_index = len(node_embeddings) - 1
-                forced_role = None
-                forced_slot = None
-                if required_input_slots and node_index < required_input_slots:
-                    forced_role = PIN_ROLE_INPUT
-                    forced_slot = node_index
-                elif output_slot_index < len(self.required_output_slots):
-                    forced_role = PIN_ROLE_OUTPUT
-                    forced_slot = self.required_output_slots[output_slot_index]
-                    output_slot_index += 1
-                forced_pin_roles.append(forced_role)
-                forced_pin_slots.append(forced_slot)
-                hidden_edge = hidden_node
-                edge_in = torch.zeros(1, 1, device=device)
-                node_edge_budget = 0
-                total_edge_budget = len(edges)
-                for i in range(node_index):
-                    if node_edge_budget >= self.max_edges_per_node:
-                        break
-                    if total_edge_budget >= max_edges_per_graph:
-                        hit_max_edges_cap = True
-                        break
-                    hidden_edge = self.edge_rnn(edge_in, hidden_edge)
-                    edge_logit = self.edge_head(hidden_edge).view(-1)
-                    p_edge = torch.sigmoid(edge_logit)
-                    p_edge = torch.nan_to_num(p_edge, nan=0.0).clamp(0.0, 1.0)
-                    sample_prob = self._apply_edge_continue_decay(
-                        p_edge,
-                        emitted_edges=total_edge_budget,
-                    )
-                    edge_sample = torch.bernoulli(sample_prob)
-                    edge_active = bool(edge_sample.item())
-                    if edge_active:
-                        edges.append([i, node_index])
-                        node_edge_budget += 1
-                        total_edge_budget += 1
-                    edge_in = p_edge.unsqueeze(0)
-
-                node_edge_budget = ensure_output_reachable(node_index, forced_role, node_edge_budget)
-
-            if len(node_embeddings) < minimum_required_nodes:
-                logger.warning(
-                    "Node loop exited below requirement | nodes=%d required=%d teacher_force=%s target_node_count=%s",
-                    len(node_embeddings),
-                    minimum_required_nodes,
-                    bool(teacher_force_nodes),
-                    stop_target_node_count,
-                )
-
-            if node_embeddings:
-                node_embeddings = torch.stack(node_embeddings, dim=0)
-                edges = torch.tensor(edges, dtype=torch.long).t().contiguous()
-            else:
-                node_embeddings = torch.zeros((0, self.node_head.out_features), device=device)
-                edges = torch.zeros((2, 0), dtype=torch.long, device=device)
-
-            expected_nodes = max(self._min_required_nodes, required_input_slots + len(self.required_output_slots), 1)
-            if node_embeddings.size(0) < expected_nodes:
-                logger.warning(
-                    "Padding decoder output to expected node count | nodes=%d expected=%d",
-                    node_embeddings.size(0),
-                    expected_nodes,
-                )
-                pad = expected_nodes - node_embeddings.size(0)
-                pad_tensor = torch.zeros((pad, node_embeddings.size(1)), device=node_embeddings.device)
-                node_embeddings = torch.cat([node_embeddings, pad_tensor], dim=0)
-                node_types.extend([0] * pad)
-
-            if DEBUG_DECODER:
-                decode_stats["node_time"] = time.perf_counter() - decode_stats["node_start"]
-                exit_reason = decode_stats["node_loop_exit"] or "stop"
-                stop_samples = decode_stats["node_stop_samples"]
-                avg_p_stop = float(sum(stop_samples) / len(stop_samples)) if stop_samples else float("nan")
-                last_p_stop = stop_samples[-1] if stop_samples else float("nan")
-                logger.info(
-                    "Decoder graph %d node loop exit=%s nodes=%d max=%d iters=%d avg_p_stop=%.4f last_p_stop=%.4f",
-                    decode_stats["graph_index"],
-                    exit_reason,
-                    node_embeddings.size(0),
-                    self.max_nodes,
-                    node_loop_iters,
-                    avg_p_stop,
-                    last_p_stop,
-                )
-                decode_stats["attr_start"] = time.perf_counter()
-                decode_stats["node_count"] = int(node_embeddings.size(0))
-                decode_stats["edge_count"] = int(edges.size(1)) if edges.numel() > 0 else 0
-                decode_stats["attr_nodes"] = 0
-                decode_stats["attr_iters"] = 0
-                decode_stats["attr_value_cells"] = 0
-
-            # refine via graph deconvolution
-            for gdn in self.gdns:
-                node_embeddings = gdn(edges, node_embeddings)
-
-            node_attributes = []
-            for node_idx, embedding in enumerate(node_embeddings):
-                if DEBUG_DECODER:
-                    decode_stats["attr_nodes"] += 1
-                attrs = {}
-                # Order-based assignment derived from emission index.
-                order_role = None
-                order_slot = None
-                if node_idx < len(forced_pin_roles):
-                    order_role = forced_pin_roles[node_idx]
-                if node_idx < len(forced_pin_slots):
-                    order_slot = forced_pin_slots[node_idx]
-
-                if order_role is not None:
-                    attrs["pin_role"] = order_role
-                if order_slot is not None:
-                    attrs["pin_slot_index"] = order_slot
-                name_hidden = embedding.unsqueeze(0).unsqueeze(0)
-                val_hidden = None
-                t = 0
-                attr_loop_iters = 0
-                used_name_indices: Set[int] = set()
-                node_teacher_targets: Optional[List[int]] = None
-                node_value_targets: Optional[List[torch.Tensor]] = None
-                attr_exit_reason = "eos"
-                last_attr_logits: Optional[Tuple[float, float, int]] = None
-                if graph_teacher_targets is not None and node_idx < len(graph_teacher_targets):
-                    node_teacher_targets = graph_teacher_targets[node_idx] or None
-                if graph_value_targets is not None and node_idx < len(graph_value_targets):
-                    node_value_targets = graph_value_targets[node_idx] or None
-                node_type_idx = self._node_type_index_for(node_types, node_idx)
-                teacher_type_idx = None
-                if graph_node_type_targets is not None:
-                    teacher_type_idx = self._node_type_index_for(graph_node_type_targets, node_idx)
-                if (
-                    teacher_type_idx is not None
-                    and node_teacher_targets
-                    and (node_type_idx is None or teacher_type_idx != node_type_idx)
-                ):
-                    node_teacher_targets = None
-                    node_value_targets = None
-                    attr_type_mismatch_skips += 1
-
-                def project_name_logits(name_out: torch.Tensor) -> torch.Tensor:
-                    return self.attr_name_head(name_out).reshape(-1)
-
-                def add_attribute(name_index: int, name: str, target_value: Optional[torch.Tensor] = None):
-                    nonlocal t, attr_value_teacher_loss, attr_value_teacher_tokens, attr_dim_teacher_loss, attr_dim_teacher_tokens
-                    if name in ("pin_role", "pin_slot_index"):
-                        return False
-                    raw_dim = self.attr_dims_head(embedding).squeeze()
-                    raw_dim = torch.nan_to_num(raw_dim, nan=0.0, posinf=20.0, neginf=-20.0)
-                    dim_val = F.softplus(raw_dim)
-                    dim_val = torch.nan_to_num(dim_val, nan=1.0, posinf=float(self.max_attr_value_dim), neginf=1.0)
-                    attr_dims_target = None
-                    if target_value is not None:
-                        target_vector = target_value.to(device).view(-1)
-                        if target_vector.numel() == 0:
-                            target_vector = torch.zeros(1, device=device)
-                        target_vector = target_vector[: self.max_attr_value_dim]
-                        attr_dims_target = int(target_vector.numel())
-                    else:
-                        target_vector = None
-                    attr_dims = int(torch.clamp(dim_val, min=1.0, max=float(self.max_attr_value_dim)).item())
-                    attr_dims = max(1, min(attr_dims, self.max_attr_value_dim))
-                    if attr_dims_target is not None:
-                        attr_dims = max(1, min(attr_dims_target, self.max_attr_value_dim))
-                        target_tensor = torch.tensor([float(attr_dims_target)], device=device)
-                        attr_dim_teacher_loss = attr_dim_teacher_loss + F.mse_loss(dim_val.reshape(1), target_tensor)
-                        attr_dim_teacher_tokens += 1
-                    values = []
-                    value_hidden = embedding.unsqueeze(0).unsqueeze(1)
-                    value_input = torch.zeros(1, 1, 1, device=device)
-                    for dim_idx in range(attr_dims):
-                        value_out, value_hidden = self.attr_val_rnn(value_input, value_hidden)
-                        v = self.attr_val_head(value_out).view(-1)
-                        if target_vector is not None and dim_idx < target_vector.numel():
-                            target_scalar = target_vector[dim_idx].view(-1)
-                            attr_value_teacher_loss = attr_value_teacher_loss + F.mse_loss(v, target_scalar.to(device))
-                            attr_value_teacher_tokens += 1
-                            next_input = target_scalar.view(1, 1, 1).to(device)
-                        else:
-                            next_input = v.unsqueeze(0).unsqueeze(-1)
-                        values.append(v)
-                        value_input = next_input
-                    if DEBUG_DECODER:
-                        decode_stats["attr_value_cells"] += attr_dims
-                        if attr_dims >= self.max_attr_value_dim:
-                            logger.info(
-                                "Decoder graph %d node %d attribute %s clamped to max dims (%d)",
-                                decode_stats["graph_index"],
-                                node_idx,
-                                name,
-                                self.max_attr_value_dim,
-                            )
-                    if name in attrs:
-                        warn(name + " is already defined for currently decoding node")
-                        return False
-                    attrs[name] = torch.stack(values)
-                    t += 1
-                    used_name_indices.add(name_index)
-                    if DEBUG_DECODER and (t % 25 == 0):
-                        logger.info(
-                            "Decoder graph %d node %d attr_count=%d",
-                            decode_stats["graph_index"],
-                            node_idx,
-                            t,
+                    while len(node_embeddings) < minimum_required_nodes:
+                        logger.debug(
+                            "Forcing additional node to satisfy minimum pin quota | current=%d required=%d",
+                            len(node_embeddings),
+                            minimum_required_nodes,
                         )
-                    return True
-
-                with torch.autograd.profiler.record_function("GraphDecoder.attr_loop"):
-                    if node_teacher_targets:
-                        prev_token_idx = self.attr_sos_index
-                        value_target_idx = 0
-                        for target_idx in node_teacher_targets:
-                            attr_loop_iters += 1
-                            if DEBUG_DECODER and attr_loop_iters % 50 == 0:
-                                logger.info(
-                                    "Decoder graph %d node %d attr_name iterations=%d",
-                                    decode_stats["graph_index"],
-                                    node_idx,
-                                    attr_loop_iters,
-                                )
-                            if t > self.max_attributes_per_node:
-                                warn("max attributes per node reached")
-                                attr_exit_reason = "max_attr_teacher"
-                                if DEBUG_DECODER:
-                                    eos_logit = float("nan") if last_attr_logits is None else last_attr_logits[0]
-                                    top_logit = float("nan") if last_attr_logits is None else last_attr_logits[1]
-                                    top_idx = -1 if last_attr_logits is None else last_attr_logits[2]
-                                    teacher_len = len(node_teacher_targets) if node_teacher_targets else 0
-                                    logger.info(
-                                        "Decoder graph %d node %d attr loop hit teacher cap | attrs=%d of %d | last_eos=%.3f last_max=%.3f last_idx=%d",
-                                        decode_stats["graph_index"],
-                                        node_idx,
-                                        t,
-                                        teacher_len,
-                                        eos_logit,
-                                        top_logit,
-                                        top_idx,
-                                    )
-                                break
-                            name_input = make_name_input(prev_token_idx)
-                            name_out, name_hidden = self.attr_name_rnn(name_input, name_hidden)
-                            if DEBUG_DECODER:
-                                decode_stats["attr_iters"] += 1
-                            similarity_logits = torch.matmul(
-                                self.shared_attr_vocab.embedding.weight,
-                                project_name_logits(name_out),
+                        node_loop_iters += 1
+                        hidden_node = self.node_rnn(self._node_rnn_input(previous_node_type, latent_state), hidden_node)
+                        stop_logit = self.stop_head(hidden_node)
+                        stop_prob = torch.sigmoid(stop_logit)
+                        stop_prob = torch.nan_to_num(stop_prob, nan=1.0).clamp(0.0, 1.0)
+                        continue_prob = (1.0 - stop_prob).clamp(0.0, 1.0)
+                        if DEBUG_DECODER and decode_stats is not None:
+                            decode_stats["node_stop_samples"].append(float(continue_prob.item()))
+                        new_node = self.node_head(hidden_node).squeeze(0)
+                        node_type_pred = self._choose_node_type(self.type_head(new_node).view(1, -1), sample)
+                        if self.feed_node_types:
+                            new_node = new_node + self.emitted_type_embedding.weight[node_type_pred]
+                            previous_node_type = node_type_pred
+                        node_embeddings.append(new_node)
+                        node_types.append(node_type_pred)
+                        node_index = len(node_embeddings) - 1
+                        forced_role = None
+                        forced_slot = None
+                        if required_input_slots and node_index < required_input_slots:
+                            forced_role = PIN_ROLE_INPUT
+                            forced_slot = node_index
+                        elif output_slot_index < len(self.required_output_slots):
+                            forced_role = PIN_ROLE_OUTPUT
+                            forced_slot = self.required_output_slots[output_slot_index]
+                            output_slot_index += 1
+                        forced_pin_roles.append(forced_role)
+                        forced_pin_slots.append(forced_slot)
+                        hidden_edge = hidden_node
+                        edge_in = torch.zeros(1, 1, device=device)
+                        node_edge_budget = 0
+                        total_edge_budget = len(edges)
+                        if self.edge_decoder == "pairwise" and node_index > 0:
+                            chosen_sources, edge_cap_was_hit = self._choose_pairwise_edges(
+                                self._pairwise_edge_logits(node_embeddings[:node_index], new_node),
+                                edges_in_graph=total_edge_budget,
+                                max_edges_per_graph=max_edges_per_graph,
+                                use_thresholds_without_decay=False,
+                                sample=sample,
                             )
-                            similarity_logits = self._mask_logits_for_type(node_type_idx, similarity_logits)
-                            if DEBUG_DECODER:
-                                top_logit, top_idx = torch.max(similarity_logits, dim=0)
-                                last_attr_logits = (
-                                    float(similarity_logits[self.attr_eos_index].item()),
-                                    float(top_logit.item()),
-                                    int(top_idx.item()),
-                                )
-                            eos_bias = self.attr_eos_bias_base + self.attr_eos_bias_slope * t
-                            similarity_logits[self.attr_eos_index] = similarity_logits[self.attr_eos_index] + eos_bias
-                            target_tensor = torch.tensor([target_idx], dtype=torch.long, device=device)
-                            if attr_teacher_loss is not None:
-                                step_loss = F.cross_entropy(
-                                    similarity_logits.unsqueeze(0), target_tensor, reduction="mean"
-                                )
-                                attr_teacher_loss = attr_teacher_loss + step_loss
-                                attr_teacher_tokens += 1
-                            prev_token_idx = target_idx
-                            if target_idx == self.attr_eos_index:
+                            hit_max_edges_cap = hit_max_edges_cap or edge_cap_was_hit
+                            edges.extend([source_index, node_index] for source_index in chosen_sources)
+                            node_edge_budget += len(chosen_sources)
+                            total_edge_budget += len(chosen_sources)
+                        for i in range(node_index if self.edge_decoder == "recurrent" else 0):
+                            if node_edge_budget >= self.max_edges_per_node:
                                 break
-                            name = self.shared_attr_vocab.index_to_name.get(target_idx)
-                            if name is None:
-                                continue
-                            if not self._is_name_allowed_for_type(node_type_idx, target_idx):
-                                continue
-                            target_idx = self.shared_attr_vocab.ensure_index(name)
-                            target_tensor = None
-                            if node_value_targets and value_target_idx < len(node_value_targets):
-                                target_tensor = node_value_targets[value_target_idx]
-                            added = add_attribute(target_idx, name, target_tensor)
-                            if added:
-                                value_target_idx += 1
-                    else:
-                        prev_token_idx = self.attr_sos_index
-                        while True:
-                            attr_loop_iters += 1
-                            if DEBUG_DECODER and attr_loop_iters % 50 == 0:
-                                logger.info(
-                                    "Decoder graph %d node %d attr_name iterations=%d",
-                                    decode_stats["graph_index"],
-                                    node_idx,
-                                    attr_loop_iters,
-                                )
-                            if t > self.max_attributes_per_node:
-                                warn("max attributes per node reached")
-                                attr_exit_reason = "max_attr_sampling"
-                                if DEBUG_DECODER:
-                                    eos_logit = float("nan") if last_attr_logits is None else last_attr_logits[0]
-                                    top_logit = float("nan") if last_attr_logits is None else last_attr_logits[1]
-                                    top_idx = -1 if last_attr_logits is None else last_attr_logits[2]
-                                    logger.info(
-                                        "Decoder graph %d node %d attr loop hit sampling cap | attrs=%d | last_eos=%.3f last_max=%.3f last_idx=%d",
-                                        decode_stats["graph_index"],
-                                        node_idx,
-                                        t,
-                                        eos_logit,
-                                        top_logit,
-                                        top_idx,
-                                    )
+                            if total_edge_budget >= max_edges_per_graph:
+                                hit_max_edges_cap = True
                                 break
-                            name_input = make_name_input(prev_token_idx)
-                            name_out, name_hidden = self.attr_name_rnn(name_input, name_hidden)
-                            if DEBUG_DECODER:
-                                decode_stats["attr_iters"] += 1
-                            similarity_logits = torch.matmul(
-                                self.shared_attr_vocab.embedding.weight,
-                                project_name_logits(name_out),
+                            hidden_edge = self.edge_rnn(edge_in, hidden_edge)
+                            edge_logit = self.edge_head(hidden_edge).view(-1)
+                            p_edge = torch.sigmoid(edge_logit)
+                            p_edge = torch.nan_to_num(p_edge, nan=0.0).clamp(0.0, 1.0)
+                            sample_prob = self._apply_edge_continue_decay(
+                                p_edge,
+                                emitted_edges=total_edge_budget,
                             )
-                            similarity_logits = self._mask_logits_for_type(node_type_idx, similarity_logits)
-                            if DEBUG_DECODER:
-                                top_logit, top_idx = torch.max(similarity_logits, dim=0)
-                                last_attr_logits = (
-                                    float(similarity_logits[self.attr_eos_index].item()),
-                                    float(top_logit.item()),
-                                    int(top_idx.item()),
-                                )
-                            if used_name_indices:
-                                used_idx_tensor = torch.tensor(
-                                    list(used_name_indices), device=similarity_logits.device, dtype=torch.long
-                                )
-                                similarity_logits.index_fill_(0, used_idx_tensor, -1e4)
-                            eos_bias = self.attr_eos_bias_base + self.attr_eos_bias_slope * t
-                            similarity_logits[self.attr_eos_index] = similarity_logits[self.attr_eos_index] + eos_bias
-                            name_index = int(similarity_logits.argmax().item())
-                            prev_token_idx = name_index
-                            if name_index == self.attr_eos_index:
-                                break
-                            elif name_index == self.attr_unk_index:
-                                attr_exit_reason = "unknown_token"
-                                break
+                            if sample:
+                                edge_active = bool(torch.bernoulli(sample_prob).item())
                             else:
-                                name = self.shared_attr_vocab.index_to_name.get(name_index)
-                                if name is None or not self._is_name_allowed_for_type(node_type_idx, name_index):
-                                    continue
-                                name_index = self.shared_attr_vocab.ensure_index(name)
-                                if name in attrs:
-                                    continue
+                                edge_active = bool((sample_prob > self.edge_threshold).item())
+                            if edge_active:
+                                edges.append([i, node_index])
+                                node_edge_budget += 1
+                                total_edge_budget += 1
+                            edge_in = p_edge.unsqueeze(0)
 
-                            # pin_role has already been added to the node attributes in the graph_dict
-                            if name in ("pin_role", "pin_slot_index"):
-                                continue
+                        node_edge_budget = ensure_output_reachable(node_index, forced_role, node_edge_budget)
 
-                            add_attribute(name_index, name)
-                node_attributes.append(attrs)
-                if DEBUG_DECODER:
-                    teacher_len = len(node_teacher_targets) if node_teacher_targets else 0
-                    eos_logit = float("nan") if last_attr_logits is None else last_attr_logits[0]
-                    top_logit = float("nan") if last_attr_logits is None else last_attr_logits[1]
-                    top_idx = -1 if last_attr_logits is None else last_attr_logits[2]
-                    decode_stats["attr_events"].append(
-                        {
-                            "node_idx": node_idx,
-                            "exit_reason": attr_exit_reason,
-                            "attr_count": t,
-                            "teacher_len": teacher_len,
-                            "last_eos_logit": eos_logit,
-                            "last_top_logit": top_logit,
-                            "last_top_idx": top_idx,
-                        }
-                    )
-                    if attr_exit_reason.startswith("max_attr"):
-                        logger.info(
-                            "Decoder graph %d node %d summary | exit=%s attrs=%d teacher_len=%d last_eos=%.3f last_max=%.3f last_idx=%d",
-                            decode_stats["graph_index"],
-                            node_idx,
-                            attr_exit_reason,
-                            t,
-                            teacher_len,
-                            eos_logit,
-                            top_logit,
-                            top_idx,
+                    if len(node_embeddings) < minimum_required_nodes:
+                        logger.warning(
+                            "Node loop exited below requirement | nodes=%d required=%d teacher_force=%s target_node_count=%s",
+                            len(node_embeddings),
+                            minimum_required_nodes,
+                            bool(teacher_force_nodes),
+                            stop_target_node_count,
                         )
 
-            self._enforce_required_pin_metadata(node_attributes)
-            graph_payload = {
-                "node_types": torch.as_tensor(node_types),
-                "node_attributes": node_attributes,
-                "edge_index": edges,
-            }
-            if hit_max_nodes_cap:
-                graph_payload["_max_nodes_hit"] = True
-                graph_payload["_decoder_max_nodes"] = int(self.max_nodes)
-            if hit_max_edges_cap:
-                graph_payload["_max_edges_hit"] = True
-                graph_payload["_decoder_max_edges"] = int(self.max_edges_per_graph)
-            all_graphs.append(graph_payload)
-            if DEBUG_DECODER:
-                attr_time = time.perf_counter() - decode_stats["attr_start"]
-                total_time = decode_stats["node_time"] + attr_time
-                logger.info(
-                    "Decoder graph %d: nodes=%d edges=%d attr_nodes=%d attr_names=%d attr_values=%d | node_time=%.3fs attr_time=%.3fs total=%.3fs",
-                    decode_stats["graph_index"],
-                    decode_stats["node_count"],
-                    decode_stats["edge_count"],
-                    decode_stats["attr_nodes"],
-                    decode_stats["attr_iters"],
-                    decode_stats["attr_value_cells"],
-                    decode_stats["node_time"],
-                    attr_time,
-                    total_time,
-                )
-                attr_cap_hits = 0
-                teacher_cap_hits = 0
-                for event in decode_stats["attr_events"]:
-                    if event["exit_reason"].startswith("max_attr"):
-                        attr_cap_hits += 1
-                        if event["exit_reason"].endswith("teacher"):
-                            teacher_cap_hits += 1
-                if attr_cap_hits:
-                    logger.info(
-                        "Decoder graph %d attr cap hits=%d (teacher=%d, sampling=%d)",
-                        decode_stats["graph_index"],
-                        attr_cap_hits,
-                        teacher_cap_hits,
-                        attr_cap_hits - teacher_cap_hits,
+                    if node_embeddings:
+                        node_embeddings = torch.stack(node_embeddings, dim=0)
+                    else:
+                        node_embeddings = torch.zeros((0, self.node_head.out_features), device=device)
+                    if edges:
+                        edges = torch.tensor(edges, dtype=torch.long, device=device).t().contiguous()
+                    else:
+                        edges = torch.zeros((2, 0), dtype=torch.long, device=device)
+
+                    expected_nodes = max(
+                        self._min_required_nodes, required_input_slots + len(self.required_output_slots), 1
                     )
+                    if node_embeddings.size(0) < expected_nodes:
+                        logger.warning(
+                            "Padding decoder output to expected node count | nodes=%d expected=%d",
+                            node_embeddings.size(0),
+                            expected_nodes,
+                        )
+                        pad = expected_nodes - node_embeddings.size(0)
+                        pad_tensor = torch.zeros((pad, node_embeddings.size(1)), device=node_embeddings.device)
+                        node_embeddings = torch.cat([node_embeddings, pad_tensor], dim=0)
+                        node_types.extend([0] * pad)
+
+                    if DEBUG_DECODER:
+                        decode_stats["node_time"] = time.perf_counter() - decode_stats["node_start"]
+                        exit_reason = decode_stats["node_loop_exit"] or "stop"
+                        stop_samples = decode_stats["node_stop_samples"]
+                        avg_p_stop = float(sum(stop_samples) / len(stop_samples)) if stop_samples else float("nan")
+                        last_p_stop = stop_samples[-1] if stop_samples else float("nan")
+                        logger.info(
+                            "Decoder graph %d node loop exit=%s nodes=%d max=%d iters=%d avg_p_stop=%.4f last_p_stop=%.4f",
+                            decode_stats["graph_index"],
+                            exit_reason,
+                            node_embeddings.size(0),
+                            self.max_nodes,
+                            node_loop_iters,
+                            avg_p_stop,
+                            last_p_stop,
+                        )
+                        decode_stats["attr_start"] = time.perf_counter()
+                        decode_stats["node_count"] = int(node_embeddings.size(0))
+                        decode_stats["edge_count"] = int(edges.size(1)) if edges.numel() > 0 else 0
+                        decode_stats["attr_nodes"] = 0
+                        decode_stats["attr_iters"] = 0
+                        decode_stats["attr_value_cells"] = 0
+
+                    # Refine the node embeddings along the edges of the graph. Under teacher forcing these
+                    # are the target edges, so the attribute heads are trained on the graph they should
+                    # reproduce and not on the decoder's current guess of its edges.
+                    refinement_edges = edges
+                    if teacher_force_nodes and graph_adj_target is not None:
+                        teacher_node_count = min(node_embeddings.size(0), graph_adj_target.size(0))
+                        teacher_adjacency = graph_adj_target[:teacher_node_count, :teacher_node_count]
+                        refinement_edges = torch.triu(teacher_adjacency, diagonal=1).nonzero().t().contiguous().long()
+                    for gdn in self.gdns:
+                        node_embeddings = gdn(refinement_edges, node_embeddings)
+
+                    node_attributes = []
+                    for node_idx, embedding in enumerate(node_embeddings):
+                        if DEBUG_DECODER:
+                            decode_stats["attr_nodes"] += 1
+                        attrs = {}
+                        # Order-based assignment derived from emission index.
+                        order_role = None
+                        order_slot = None
+                        if node_idx < len(forced_pin_roles):
+                            order_role = forced_pin_roles[node_idx]
+                        if node_idx < len(forced_pin_slots):
+                            order_slot = forced_pin_slots[node_idx]
+
+                        if order_role is not None:
+                            attrs["pin_role"] = order_role
+                        if order_slot is not None:
+                            attrs["pin_slot_index"] = order_slot
+                        name_hidden = embedding.unsqueeze(0).unsqueeze(0)
+                        val_hidden = None
+                        t = 0
+                        attr_loop_iters = 0
+                        used_name_indices: Set[int] = set()
+                        node_teacher_targets: Optional[List[int]] = None
+                        node_value_targets: Optional[List[torch.Tensor]] = None
+                        attr_exit_reason = "eos"
+                        last_attr_logits: Optional[Tuple[float, float, int]] = None
+                        if graph_teacher_targets is not None and node_idx < len(graph_teacher_targets):
+                            node_teacher_targets = graph_teacher_targets[node_idx] or None
+                        if graph_value_targets is not None and node_idx < len(graph_value_targets):
+                            node_value_targets = graph_value_targets[node_idx] or None
+                        node_type_idx = self._node_type_index_for(node_types, node_idx)
+                        teacher_type_idx = None
+                        if graph_node_type_targets is not None:
+                            teacher_type_idx = self._node_type_index_for(graph_node_type_targets, node_idx)
+                        if (
+                            teacher_type_idx is not None
+                            and node_teacher_targets
+                            and (node_type_idx is None or teacher_type_idx != node_type_idx)
+                        ):
+                            # The name targets end in EOS; the value targets hold one tensor per name before it.
+                            target_names = [
+                                self.shared_attr_vocab.index_to_name.get(target_index)
+                                for target_index in node_teacher_targets
+                                if target_index != self.attr_eos_index
+                            ]
+                            for target_name, target_value in zip(target_names, node_value_targets or []):
+                                if target_name is not None:
+                                    attribute_value_tally(target_name)["not_scored_for_type_mismatch"] += min(
+                                        max(1, int(target_value.numel())), self.max_attr_value_dim
+                                    )
+                            node_teacher_targets = None
+                            node_value_targets = None
+                            attr_type_mismatch_skips += 1
+
+                        def project_name_logits(name_out: torch.Tensor) -> torch.Tensor:
+                            return self.attr_name_head(name_out).reshape(-1)
+
+                        def add_attribute(name_index: int, name: str, target_value: Optional[torch.Tensor] = None):
+                            nonlocal t, attr_value_teacher_loss, attr_value_teacher_tokens, attr_dim_teacher_loss, attr_dim_teacher_tokens
+                            if name in ("pin_role", "pin_slot_index"):
+                                return False
+                            name_vector = self.shared_attr_vocab.embedding.weight[name_index].detach()
+                            name_conditioned_embedding = embedding + self.attr_value_name_projection(name_vector)
+                            raw_dim = self.attr_dims_head(name_conditioned_embedding).squeeze()
+                            raw_dim = torch.nan_to_num(raw_dim, nan=0.0, posinf=20.0, neginf=-20.0)
+                            dim_val = F.softplus(raw_dim)
+                            dim_val = torch.nan_to_num(
+                                dim_val, nan=1.0, posinf=float(self.max_attr_value_dim), neginf=1.0
+                            )
+                            attr_dims_target = None
+                            if target_value is not None:
+                                target_vector = target_value.to(device).view(-1)
+                                if target_vector.numel() == 0:
+                                    target_vector = torch.zeros(1, device=device)
+                                target_vector = target_vector[: self.max_attr_value_dim]
+                                attr_dims_target = int(target_vector.numel())
+                            else:
+                                target_vector = None
+                            attr_dims = int(torch.clamp(dim_val, min=1.0, max=float(self.max_attr_value_dim)).item())
+                            attr_dims = max(1, min(attr_dims, self.max_attr_value_dim))
+                            if attr_dims_target is not None:
+                                attr_dims = max(1, min(attr_dims_target, self.max_attr_value_dim))
+                                target_tensor = torch.tensor([float(attr_dims_target)], device=device)
+                                attr_dim_teacher_loss = attr_dim_teacher_loss + F.mse_loss(
+                                    dim_val.reshape(1), target_tensor
+                                )
+                                attr_dim_teacher_tokens += 1
+                            values = []
+                            value_hidden = name_conditioned_embedding.unsqueeze(0).unsqueeze(1)
+                            value_input = torch.zeros(1, 1, 1, device=device)
+                            for dim_idx in range(attr_dims):
+                                value_out, value_hidden = self.attr_val_rnn(value_input, value_hidden)
+                                v = self.attr_val_head(value_out).view(-1)
+                                if target_vector is not None and dim_idx < target_vector.numel():
+                                    target_scalar = target_vector[dim_idx].view(-1)
+                                    attr_value_teacher_loss = attr_value_teacher_loss + F.mse_loss(
+                                        v, target_scalar.to(device)
+                                    )
+                                    attr_value_teacher_tokens += 1
+                                    value_error = float((v.detach() - target_scalar.to(device)).abs().reshape(-1)[0])
+                                    value_is_close = int(value_error < self.attr_value_tolerance)
+                                    teacher_forced_counts["attr_value_abs_error"] += value_error
+                                    teacher_forced_counts["attr_value_close"] += value_is_close
+                                    values_of_this_name = attribute_value_tally(name)
+                                    values_of_this_name["scored"] += 1
+                                    values_of_this_name["close"] += value_is_close
+                                    values_of_this_name["abs_error"] += value_error
+                                    next_input = target_scalar.view(1, 1, 1).to(device)
+                                else:
+                                    next_input = v.unsqueeze(0).unsqueeze(-1)
+                                values.append(v)
+                                value_input = next_input
+                            if DEBUG_DECODER:
+                                decode_stats["attr_value_cells"] += attr_dims
+                                if attr_dims >= self.max_attr_value_dim:
+                                    logger.info(
+                                        "Decoder graph %d node %d attribute %s clamped to max dims (%d)",
+                                        decode_stats["graph_index"],
+                                        node_idx,
+                                        name,
+                                        self.max_attr_value_dim,
+                                    )
+                            if name in attrs:
+                                warn(name + " is already defined for currently decoding node")
+                                return False
+                            attrs[name] = torch.stack(values)
+                            t += 1
+                            used_name_indices.add(name_index)
+                            if DEBUG_DECODER and (t % 25 == 0):
+                                logger.info(
+                                    "Decoder graph %d node %d attr_count=%d",
+                                    decode_stats["graph_index"],
+                                    node_idx,
+                                    t,
+                                )
+                            return True
+
+                        with torch.autograd.profiler.record_function("GraphDecoder.attr_loop"):
+                            if node_teacher_targets:
+                                prev_token_idx = self.attr_sos_index
+                                value_target_idx = 0
+                                for target_idx in node_teacher_targets:
+                                    attr_loop_iters += 1
+                                    if DEBUG_DECODER and attr_loop_iters % 50 == 0:
+                                        logger.info(
+                                            "Decoder graph %d node %d attr_name iterations=%d",
+                                            decode_stats["graph_index"],
+                                            node_idx,
+                                            attr_loop_iters,
+                                        )
+                                    if t > self.max_attributes_per_node:
+                                        warn("max attributes per node reached")
+                                        attr_exit_reason = "max_attr_teacher"
+                                        if DEBUG_DECODER:
+                                            eos_logit = (
+                                                float("nan") if last_attr_logits is None else last_attr_logits[0]
+                                            )
+                                            top_logit = (
+                                                float("nan") if last_attr_logits is None else last_attr_logits[1]
+                                            )
+                                            top_idx = -1 if last_attr_logits is None else last_attr_logits[2]
+                                            teacher_len = len(node_teacher_targets) if node_teacher_targets else 0
+                                            logger.info(
+                                                "Decoder graph %d node %d attr loop hit teacher cap | attrs=%d of %d | last_eos=%.3f last_max=%.3f last_idx=%d",
+                                                decode_stats["graph_index"],
+                                                node_idx,
+                                                t,
+                                                teacher_len,
+                                                eos_logit,
+                                                top_logit,
+                                                top_idx,
+                                            )
+                                        break
+                                    name_input = make_name_input(prev_token_idx)
+                                    name_out, name_hidden = self.attr_name_rnn(name_input, name_hidden)
+                                    if DEBUG_DECODER:
+                                        decode_stats["attr_iters"] += 1
+                                    similarity_logits = torch.matmul(
+                                        self.shared_attr_vocab.embedding.weight,
+                                        project_name_logits(name_out),
+                                    )
+                                    similarity_logits = self._mask_logits_for_type(node_type_idx, similarity_logits)
+                                    if DEBUG_DECODER:
+                                        top_logit, top_idx = torch.max(similarity_logits, dim=0)
+                                        last_attr_logits = (
+                                            float(similarity_logits[self.attr_eos_index].item()),
+                                            float(top_logit.item()),
+                                            int(top_idx.item()),
+                                        )
+                                    eos_bias = self.attr_eos_bias_base + self.attr_eos_bias_slope * t
+                                    similarity_logits[self.attr_eos_index] = (
+                                        similarity_logits[self.attr_eos_index] + eos_bias
+                                    )
+                                    target_tensor = torch.tensor([target_idx], dtype=torch.long, device=device)
+                                    if attr_teacher_loss is not None:
+                                        step_loss = F.cross_entropy(
+                                            similarity_logits.unsqueeze(0), target_tensor, reduction="mean"
+                                        )
+                                        attr_teacher_loss = attr_teacher_loss + step_loss
+                                        attr_teacher_tokens += 1
+                                        teacher_forced_counts["attribute_name_correct"] += int(
+                                            int(similarity_logits.argmax().item()) == int(target_idx)
+                                        )
+                                    prev_token_idx = target_idx
+                                    if target_idx == self.attr_eos_index:
+                                        break
+                                    name = self.shared_attr_vocab.index_to_name.get(target_idx)
+                                    if name is None:
+                                        continue
+                                    if not self._is_name_allowed_for_type(node_type_idx, target_idx):
+                                        continue
+                                    target_idx = self.shared_attr_vocab.ensure_index(name)
+                                    target_tensor = None
+                                    if node_value_targets and value_target_idx < len(node_value_targets):
+                                        target_tensor = node_value_targets[value_target_idx]
+                                    added = add_attribute(target_idx, name, target_tensor)
+                                    if added:
+                                        value_target_idx += 1
+                            else:
+                                prev_token_idx = self.attr_sos_index
+                                while True:
+                                    attr_loop_iters += 1
+                                    if DEBUG_DECODER and attr_loop_iters % 50 == 0:
+                                        logger.info(
+                                            "Decoder graph %d node %d attr_name iterations=%d",
+                                            decode_stats["graph_index"],
+                                            node_idx,
+                                            attr_loop_iters,
+                                        )
+                                    if t > self.max_attributes_per_node:
+                                        warn("max attributes per node reached")
+                                        attr_exit_reason = "max_attr_sampling"
+                                        if DEBUG_DECODER:
+                                            eos_logit = (
+                                                float("nan") if last_attr_logits is None else last_attr_logits[0]
+                                            )
+                                            top_logit = (
+                                                float("nan") if last_attr_logits is None else last_attr_logits[1]
+                                            )
+                                            top_idx = -1 if last_attr_logits is None else last_attr_logits[2]
+                                            logger.info(
+                                                "Decoder graph %d node %d attr loop hit sampling cap | attrs=%d | last_eos=%.3f last_max=%.3f last_idx=%d",
+                                                decode_stats["graph_index"],
+                                                node_idx,
+                                                t,
+                                                eos_logit,
+                                                top_logit,
+                                                top_idx,
+                                            )
+                                        break
+                                    name_input = make_name_input(prev_token_idx)
+                                    name_out, name_hidden = self.attr_name_rnn(name_input, name_hidden)
+                                    if DEBUG_DECODER:
+                                        decode_stats["attr_iters"] += 1
+                                    similarity_logits = torch.matmul(
+                                        self.shared_attr_vocab.embedding.weight,
+                                        project_name_logits(name_out),
+                                    )
+                                    similarity_logits = self._mask_logits_for_type(node_type_idx, similarity_logits)
+                                    if DEBUG_DECODER:
+                                        top_logit, top_idx = torch.max(similarity_logits, dim=0)
+                                        last_attr_logits = (
+                                            float(similarity_logits[self.attr_eos_index].item()),
+                                            float(top_logit.item()),
+                                            int(top_idx.item()),
+                                        )
+                                    if used_name_indices:
+                                        used_idx_tensor = torch.tensor(
+                                            list(used_name_indices), device=similarity_logits.device, dtype=torch.long
+                                        )
+                                        similarity_logits.index_fill_(0, used_idx_tensor, -1e4)
+                                    eos_bias = self.attr_eos_bias_base + self.attr_eos_bias_slope * t
+                                    similarity_logits[self.attr_eos_index] = (
+                                        similarity_logits[self.attr_eos_index] + eos_bias
+                                    )
+                                    name_index = int(similarity_logits.argmax().item())
+                                    prev_token_idx = name_index
+                                    if name_index == self.attr_eos_index:
+                                        break
+                                    elif name_index == self.attr_unk_index:
+                                        attr_exit_reason = "unknown_token"
+                                        break
+                                    else:
+                                        name = self.shared_attr_vocab.index_to_name.get(name_index)
+                                        if name is None or not self._is_name_allowed_for_type(
+                                            node_type_idx, name_index
+                                        ):
+                                            continue
+                                        name_index = self.shared_attr_vocab.ensure_index(name)
+                                        if name in attrs:
+                                            continue
+
+                                    # pin_role has already been added to the node attributes in the graph_dict
+                                    if name in ("pin_role", "pin_slot_index"):
+                                        continue
+
+                                    add_attribute(name_index, name)
+                        node_attributes.append(attrs)
+                        if DEBUG_DECODER:
+                            teacher_len = len(node_teacher_targets) if node_teacher_targets else 0
+                            eos_logit = float("nan") if last_attr_logits is None else last_attr_logits[0]
+                            top_logit = float("nan") if last_attr_logits is None else last_attr_logits[1]
+                            top_idx = -1 if last_attr_logits is None else last_attr_logits[2]
+                            decode_stats["attr_events"].append(
+                                {
+                                    "node_idx": node_idx,
+                                    "exit_reason": attr_exit_reason,
+                                    "attr_count": t,
+                                    "teacher_len": teacher_len,
+                                    "last_eos_logit": eos_logit,
+                                    "last_top_logit": top_logit,
+                                    "last_top_idx": top_idx,
+                                }
+                            )
+                            if attr_exit_reason.startswith("max_attr"):
+                                logger.info(
+                                    "Decoder graph %d node %d summary | exit=%s attrs=%d teacher_len=%d last_eos=%.3f last_max=%.3f last_idx=%d",
+                                    decode_stats["graph_index"],
+                                    node_idx,
+                                    attr_exit_reason,
+                                    t,
+                                    teacher_len,
+                                    eos_logit,
+                                    top_logit,
+                                    top_idx,
+                                )
+
+                    self._enforce_required_pin_metadata(node_attributes)
+                    graph_payload = {
+                        "node_types": torch.as_tensor(node_types),
+                        "node_attributes": node_attributes,
+                        "edge_index": edges,
+                    }
+                    if hit_max_nodes_cap:
+                        graph_payload["_max_nodes_hit"] = True
+                        graph_payload["_decoder_max_nodes"] = int(self.max_nodes) if max_nodes is None else node_limit
+                    if hit_max_edges_cap:
+                        graph_payload["_max_edges_hit"] = True
+                        graph_payload["_decoder_max_edges"] = int(self.max_edges_per_graph)
+                    all_graphs.append(graph_payload)
+                    if DEBUG_DECODER:
+                        attr_time = time.perf_counter() - decode_stats["attr_start"]
+                        total_time = decode_stats["node_time"] + attr_time
+                        logger.info(
+                            "Decoder graph %d: nodes=%d edges=%d attr_nodes=%d attr_names=%d attr_values=%d | node_time=%.3fs attr_time=%.3fs total=%.3fs",
+                            decode_stats["graph_index"],
+                            decode_stats["node_count"],
+                            decode_stats["edge_count"],
+                            decode_stats["attr_nodes"],
+                            decode_stats["attr_iters"],
+                            decode_stats["attr_value_cells"],
+                            decode_stats["node_time"],
+                            attr_time,
+                            total_time,
+                        )
+                        attr_cap_hits = 0
+                        teacher_cap_hits = 0
+                        for event in decode_stats["attr_events"]:
+                            if event["exit_reason"].startswith("max_attr"):
+                                attr_cap_hits += 1
+                                if event["exit_reason"].endswith("teacher"):
+                                    teacher_cap_hits += 1
+                        if attr_cap_hits:
+                            logger.info(
+                                "Decoder graph %d attr cap hits=%d (teacher=%d, sampling=%d)",
+                                decode_stats["graph_index"],
+                                attr_cap_hits,
+                                teacher_cap_hits,
+                                attr_cap_hits - teacher_cap_hits,
+                            )
             decoder_aux = {}
             if attr_teacher_tokens:
                 decoder_aux["loss"] = attr_teacher_loss
@@ -2194,6 +2526,8 @@ class GraphDecoder(nn.Module):
             if attr_type_mismatch_skips:
                 decoder_aux["attr_type_mismatch_skips"] = attr_type_mismatch_skips
             if decoder_aux:
+                decoder_aux.update(teacher_forced_counts)
+            if decoder_aux:
                 return all_graphs, decoder_aux
             return all_graphs
         finally:
@@ -2204,15 +2538,47 @@ class GraphDecoder(nn.Module):
         Permanently remove unused latent dimensions from the node_hidden_state_init layer.
         kept_idx: 1D LongTensor of indices to keep from the original latent vector.
         """
-        device = self.node_hidden_state_init.weight.device
-        new_node_hidden_state_init = nn.Linear(
-            kept_idx.numel(), self.node_hidden_state_init.out_features, bias=True
-        ).to(device)
-        new_node_hidden_state_init.weight.data.copy_(old.weight.data[:, kept_idx])
-
-        new_node_hidden_state_init.bias.data.copy_(old.bias.data)
+        previous_layer = self.node_hidden_state_init
+        device = previous_layer.weight.device
+        new_node_hidden_state_init = nn.Linear(kept_idx.numel(), previous_layer.out_features, bias=True).to(device)
+        new_node_hidden_state_init.weight.data.copy_(previous_layer.weight.data[:, kept_idx])
+        new_node_hidden_state_init.bias.data.copy_(previous_layer.bias.data)
         self.node_hidden_state_init = new_node_hidden_state_init
         self.latent_dim = kept_idx.numel()
+
+
+TEACHER_FORCED_DECISIONS = (
+    # (name of the rate, count of right decisions, count of decisions)
+    ("stop_accuracy", "stop_correct", "node_tokens"),
+    ("node_type_accuracy", "node_type_correct", "node_type_tokens"),
+    ("edge_accuracy", "edge_correct", "edge_tokens"),
+    ("edge_recall", "edge_positive_found", "edge_positive_targets"),
+    ("attribute_name_accuracy", "attribute_name_correct", "attribute_tokens"),
+    ("attribute_value_close", "attr_value_close", "attr_value_tokens"),
+)
+
+
+def teacher_forced_decision_rates(decoder_aux: Optional[Dict[str, Any]]) -> Dict[str, float]:
+    """Share of teacher-forced decisions the decoder got right, from the counts ``GraphDecoder.forward`` returns.
+
+    ``edge_recall`` is the share of target edges that were predicted: with few edges per graph, edge accuracy
+    is high for a decoder that predicts no edge at all. ``attribute_value_mean_abs_error`` is the mean
+    absolute distance of a decoded attribute value from its target. A rate without any decision is NaN.
+    Attribute decisions of a node whose predicted type differs from the target type are not made at all
+    (``attr_type_mismatch_skips`` counts those nodes), so read the attribute rates together with
+    ``node_type_accuracy``.
+    """
+    counts = decoder_aux or {}
+    rates: Dict[str, float] = {}
+    for rate_name, correct_key, total_key in TEACHER_FORCED_DECISIONS:
+        total = float(counts.get(total_key, 0) or 0)
+        rates[rate_name] = float(counts.get(correct_key, 0) or 0) / total if total > 0 else float("nan")
+    value_tokens = float(counts.get("attr_value_tokens", 0) or 0)
+    rates["attribute_value_mean_abs_error"] = (
+        float(counts.get("attr_value_abs_error", 0.0) or 0.0) / value_tokens if value_tokens > 0 else float("nan")
+    )
+    rates["nodes_skipped_for_type_mismatch"] = float(counts.get("attr_type_mismatch_skips", 0) or 0)
+    return rates
 
 
 class InputConvexLayer(nn.Module):
@@ -2234,13 +2600,6 @@ class InputConvexLayer(nn.Module):
         if self.z_weight is not None and z_prev is not None:
             z_term = F.linear(z_prev, F.softplus(self.z_weight), bias=None)
         return self.activation(self.x_linear(x) + z_term + self.bias)
-
-    def prune_input(self, kept_idx: torch.LongTensor):
-        kept = kept_idx.to(self.x_linear.weight.device)
-        new_linear = nn.Linear(len(kept), self.x_linear.out_features).to(self.x_linear.weight.device)
-        new_linear.weight.data.copy_(self.x_linear.weight.data[:, kept])
-        new_linear.bias.data.copy_(self.x_linear.bias.data)
-        self.x_linear = new_linear
 
 
 class InputConvexNN(nn.Module):
@@ -2272,20 +2631,16 @@ class InputConvexNN(nn.Module):
             z_term = F.linear(z, F.softplus(self.final_z_weight), bias=None)
         return z_term + self.final_linear(x) + self.final_bias
 
-    def prune_latent_dims(self, kept_idx: torch.LongTensor):
-        for layer in self.layers:
-            layer.prune_input(kept_idx)
-        kept = kept_idx.to(self.final_linear.weight.device)
-        new_final = nn.Linear(len(kept), self.final_linear.out_features).to(self.final_linear.weight.device)
-        new_final.weight.data.copy_(self.final_linear.weight.data[:, kept])
-        new_final.bias.data.copy_(self.final_linear.bias.data)
-        self.final_linear = new_final
-
 
 class FitnessPredictor(nn.Module):
-    """
-    Heteroscedastic fitness predictor implemented as a single ICNN head
-    (see "Input Convex Neural Networks" by Brandon Amos, Lei Xu, J. Zico Kolter [2017]).
+    """Fitness predictor: one ICNN head and one learned log-scale per metric.
+
+    The head is an input convex network (Amos, Xu and Kolter, "Input Convex Neural Networks", ICML 2017,
+    arXiv:1609.07152). The log-scales do not depend on the input, so one learned scale weighs a metric for every
+    graph. The trainer divides each metric's squared error by the exponential of its log-scale, adds the
+    log-scale and multiplies the result by the metric's guidance weight. Up to a factor of 2, this is the loss of
+    Kendall, Gal and Cipolla (CVPR 2018, arXiv:1705.07115, Eq. 7 with s = log σ²), which weighs tasks by their
+    homoscedastic (task-dependent) uncertainty.
     """
 
     def __init__(
@@ -2310,10 +2665,6 @@ class FitnessPredictor(nn.Module):
         pred = self.icnn(z_graph)
         log_scales = self.log_metric_scale.unsqueeze(0).expand(pred.size(0), -1)
         return pred, log_scales
-
-    def prune_latent_dims(self, kept_idx: torch.LongTensor):
-        self.icnn.prune_latent_dims(kept_idx)
-        self.latent_dim = len(kept_idx)
 
 
 class SelfCompressingFitnessRegularizedDAGVAE(nn.Module):
@@ -2375,6 +2726,8 @@ class SelfCompressingFitnessRegularizedDAGVAE(nn.Module):
         teacher_adj_targets: Optional[List[Optional[torch.Tensor]]] = None,
         teacher_attr_value_targets: Optional[List[List[List[torch.Tensor]]]] = None,
         teacher_node_types: Optional[List[Any]] = None,
+        sample: bool = True,
+        max_nodes: Optional[int] = None,
     ):
         return self.decoder(
             z,
@@ -2382,6 +2735,8 @@ class SelfCompressingFitnessRegularizedDAGVAE(nn.Module):
             teacher_adj_targets=teacher_adj_targets,
             teacher_attr_value_targets=teacher_attr_value_targets,
             teacher_node_types=teacher_node_types,
+            sample=sample,
+            max_nodes=max_nodes,
         )
 
     def forward(
@@ -2443,23 +2798,6 @@ class SelfCompressingFitnessRegularizedDAGVAE(nn.Module):
 
         self.graph_latent_mask.copy_(prune(self.graph_latent_mask, self.log_alpha_g, "graph"))
 
-    def resize_bottleneck(self):
-        """
-        Permanently shrink bottleneck to active dims via the per-module prune methods.
-        """
-        graph_kept_idx = self.graph_latent_mask.nonzero(as_tuple=True)[0]
-        old_graph_dim = self.graph_latent_mask.numel()
-        new_graph_dim = graph_kept_idx.numel()
-        if new_graph_dim == old_graph_dim:
-            logger.info("No graph latent dims to permanently prune.")
-            return
-        self.graph_encoder.prune_latent_dims(graph_kept_idx)
-        self.decoder.prune_latent_dims(graph_kept_idx)
-        self.fitness_predictor.prune_latent_dims(graph_kept_idx)
-        self.log_alpha_g = nn.Parameter(self.log_alpha_g.data[graph_kept_idx].clone())
-        self.register_buffer("graph_latent_mask", torch.ones(graph_kept_idx.numel()))
-        logger.info("Permanently resizing graph bottleneck: %s -> %s", old_graph_dim, new_graph_dim)
-
 
 @dataclass
 class StagedBetaSchedule:
@@ -2513,10 +2851,34 @@ class StagedBetaSchedule:
         return floor + frac * (self.target_beta - floor)
 
 
+# The parts of the two reconstruction loss terms of OnlineTrainer.train, by loss term: the docstring of
+# OnlineTrainer._compute_reconstruction_losses says what each part is. The parts of a term add up to it.
+RECONSTRUCTION_LOSS_PARTS = {
+    "adjacency_recon": (
+        "hard_edge_comparison_term",
+        "node_count_penalty_term",
+        "teacher_forced_stop_loss",
+        "teacher_forced_edge_loss",
+    ),
+    "attribute_recon": (
+        "attribute_value_comparison_term",
+        "teacher_forced_attribute_name_loss",
+        "teacher_forced_attribute_value_loss",
+        "teacher_forced_attribute_dimension_loss",
+        "teacher_forced_node_type_loss",
+    ),
+}
+
+
 class OnlineTrainer:
     """
     Incremental trainer with ARD-KL + loss-thresholded iterative pruning,
     supporting variable node-feature dimensions via list-of-graphs decoding.
+
+    A graph enters the trainer with a fitness target (add_data) or without one (add_unscored_graphs). A graph
+    without a target trains the encoder and the decoder like any other, and the fitness loss leaves it out:
+    every Data object of the trainer holds ``fitness_mask``, 1.0 for a graph with a target and 0.0 for one
+    without.
     """
 
     _BASE_MODULE_ORDER = ("encoder", "decoder", "fitness")
@@ -2541,21 +2903,32 @@ class OnlineTrainer:
         decoder_excess_node_penalty: float = 0.0,
         decoder_stop_loss_weight: float = 1.0,
         grad_clip_norm: float = 5.0,
-        memory_tracker: MemoryUsageTracker | None = None,
     ):
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         self.model = model.to(self.device)
         self.optimizer = optimizer
-        self.memory_tracker = memory_tracker
         self.dataset = []
         self.invalid_dataset = []
         self._graph_signatures: Set[str] = set()
         self.loss_history = []
+        # The parts of the reconstruction losses (RECONSTRUCTION_LOSS_PARTS): the values of the last batch, and
+        # one dictionary per epoch of train() with their means over the batches of the epoch.
+        self.last_reconstruction_loss_parts: Dict[str, float] = {}
+        self.loss_part_history: List[Dict[str, float]] = []
+        # Per epoch of train(): the graphs it trained on and those of them whose fitness entered the fitness loss.
+        self.graph_count_history: List[Dict[str, int]] = []
+        # Optimizer steps of train() over all its calls.
+        self.optimizer_steps = 0
         self.initial_loss = None
         self._baseline_loss_buffer: list[float] = []
         self.last_prune_epoch = 0
         self.kl_scheduler: Optional[StagedBetaSchedule] = None
         self._kl_global_epoch = 0
+        # Epochs that train() has run over all its calls; configure_kl_scheduler does not reset this count.
+        self.epochs_trained = 0
+        # Learning rate of an epoch, given ``epochs_trained`` at its start; train() sets it for every parameter
+        # group once per epoch. None leaves the optimizer's learning rate alone.
+        self.learning_rate_schedule: Optional[Callable[[int], float]] = None
         self.dataset_max_samples: int | None = None
         self.dataset_valid_ratio: float | None = None
         self.seed_lock_generations: int = 0
@@ -2567,7 +2940,6 @@ class OnlineTrainer:
         self.invalid_target_ratio = 0.2
         self.invalid_ratio_warmup = 5
         self.progress_callback = None
-        self.prune_callback = None
         self.decoder_empty_penalty = float(decoder_empty_penalty or 0.0)
         self.decoder_missing_node_penalty = float(decoder_missing_node_penalty or 0.0)
         self.decoder_excess_node_penalty = float(decoder_excess_node_penalty or 0.0)
@@ -2579,6 +2951,8 @@ class OnlineTrainer:
         self.kl_partial_slice_ratio: Optional[float] = None
         self.kl_partial_slice_dims: Optional[int] = None
         self.kl_partial_slice_start: int = 0
+        vocabulary_embedding = getattr(getattr(self.model, "shared_attr_vocab", None), "embedding", None)
+        self._vocabulary_embedding_weight = None if vocabulary_embedding is None else vocabulary_embedding.weight
         self._module_param_groups = self._build_module_param_groups()
         self._module_order = tuple(name for name in self._BASE_MODULE_ORDER if name in self._module_param_groups)
         if not self._module_order:
@@ -2663,6 +3037,33 @@ class OnlineTrainer:
                 logger.info("Trainer module freeze phase -> %s (reason=%s)", label, reason or "epoch")
         self._last_freeze_reason = reason
 
+    def _follow_replaced_vocabulary_embedding(self):
+        """Keep the optimizer and the freeze groups on the attribute vocabulary's current embedding.
+
+        ``SharedAttributeVocab`` builds a larger ``nn.Embedding`` whenever an attribute name or a value
+        literal is registered. An optimizer built before that holds the replaced tensor: the embedding in use
+        is never updated and its gradient is never reset. Here the current tensor takes the replaced one's
+        place in its parameter group, with a fresh optimizer state. A tensor the optimizer did not hold is
+        not added.
+        """
+        vocabulary_embedding = getattr(getattr(self.model, "shared_attr_vocab", None), "embedding", None)
+        if vocabulary_embedding is None:
+            return
+        current_weight = vocabulary_embedding.weight
+        replaced_weight = self._vocabulary_embedding_weight
+        if current_weight is replaced_weight:
+            return
+        self._vocabulary_embedding_weight = current_weight
+        if replaced_weight is None:
+            return
+        for group in self.optimizer.param_groups:
+            for position, parameter in enumerate(group["params"]):
+                if parameter is replaced_weight:
+                    current_weight.requires_grad_(replaced_weight.requires_grad)
+                    group["params"][position] = current_weight
+                    self.optimizer.state.pop(replaced_weight, None)
+        self._module_param_groups = self._build_module_param_groups()
+
     def _clip_gradients(self):
         clip_value = float(getattr(self, "grad_clip_norm", 0.0) or 0.0)
         if clip_value <= 0:
@@ -2729,6 +3130,47 @@ class OnlineTrainer:
         teacher_node_types: Optional[Sequence[Any]] = None,
         teacher_force_weight: float = 1.0,
     ) -> tuple[torch.Tensor, torch.Tensor]:
+        """The loss terms ``adjacency_recon`` and ``attribute_recon`` of a batch, in this order.
+
+        ``adjacency_recon`` adds up four parts:
+
+        * ``hard_edge_comparison_term``: for each graph, binary_cross_entropy_with_logits of the decoded 0/1
+          adjacency matrix, read as logits, against the target adjacency above the diagonal, averaged over the
+          graphs of the batch. Both matrices are built from edges, not from the decoder's logits, so the term
+          has no gradient: it changes when the decoded edges change, but no optimizer step acts on it. With 0/1
+          logits an absent edge that is not decoded costs ln 2 (about 0.69), so the term stays near ln 2.
+        * ``node_count_penalty_term``: decoder_missing_node_penalty, decoder_excess_node_penalty and
+          decoder_empty_penalty times the nodes or graphs they count, averaged in the same way (no gradient;
+          zero with the default penalties of 0).
+        * ``teacher_forced_stop_loss``: the decoder's teacher-forced stop loss (``node_loss`` of decoder_aux)
+          over its stop decisions (``node_tokens``), times decoder_stop_loss_weight.
+        * ``teacher_forced_edge_loss``: the teacher-forced edge loss (``edge_loss``) over the edge decisions
+          (``edge_tokens``).
+
+        ``attribute_recon`` adds up five parts:
+
+        * ``attribute_value_comparison_term``: the squared differences of the decoded and the target
+          attribute values (and the absolute values of those without a counterpart) of the nodes whose decoded
+          type is the target type, over the attribute cells compared, or over the graphs of the batch when no
+          cell is compared. The decoded values are detached, so this term has no gradient either.
+        * ``teacher_forced_attribute_name_loss`` (``loss`` over ``attribute_tokens``),
+          ``teacher_forced_attribute_value_loss`` (``attr_value_loss`` over ``attr_value_tokens``),
+          ``teacher_forced_attribute_dimension_loss`` (``attr_dim_loss`` over ``attr_dim_tokens``) and
+          ``teacher_forced_node_type_loss`` (``node_type_loss`` over ``node_type_tokens``), each times
+          ``teacher_force_weight``.
+
+        A teacher-forced part without decisions in the batch is 0. ``last_reconstruction_loss_parts`` holds the
+        value of each part (RECONSTRUCTION_LOSS_PARTS) for the batch; they are records only and change no loss.
+
+        ``attribute_value_comparison_term`` adds the cells of a node in the iteration order of a set of attribute
+        names, which depends on Python's hash seed (PYTHONHASHSEED). Two processes can therefore give it, and with
+        it ``attribute_recon``, values that differ in their last bits unless PYTHONHASHSEED is fixed. The term has
+        no gradient, and ``train`` and ``teacher_force_pass`` add ``attribute_recon`` to their loss with the fixed
+        weight 1 (only the fitness metrics have learned log-scales), so the order changes no gradient. ``train``
+        reads the loss values in its stopping criterion with ``epochs=None`` and in its test for pruning latent
+        dimensions (``total_loss <= loss_threshold * self.initial_loss``), so in a borderline case two such
+        processes can stop or prune in different epochs and take different optimizer steps from then on.
+        """
         dense_adj = to_dense_adj(batch.edge_index, batch.batch, max_num_nodes=None)
         num_target_graphs = dense_adj.size(0)
         graphs_to_compare = min(len(decoded_graphs), num_target_graphs, len(target_graph_attrs))
@@ -2740,6 +3182,12 @@ class OnlineTrainer:
         missing_node_penalty = float(getattr(self, "decoder_missing_node_penalty", 0.0) or 0.0)
         excess_node_penalty = float(getattr(self, "decoder_excess_node_penalty", 0.0) or 0.0)
         empty_hits = 0
+        # records of the parts of the two terms (see the docstring); they enter no loss
+        hard_edge_comparison_sum = torch.tensor(0.0, device=self.device)
+        node_count_penalty_sum = 0.0
+        loss_parts: Dict[str, float] = {
+            part_name: 0.0 for part_names in RECONSTRUCTION_LOSS_PARTS.values() for part_name in part_names
+        }
 
         def _resolve_node_type(seq: Any, index: int) -> Optional[int]:
             if seq is None:
@@ -2781,9 +3229,11 @@ class OnlineTrainer:
             missing_nodes = max(0, num_target_nodes - num_pred_nodes)
             if missing_node_penalty > 0 and missing_nodes > 0:
                 loss_adj = loss_adj + missing_node_penalty * missing_nodes
+                node_count_penalty_sum += missing_node_penalty * missing_nodes
             excess_nodes = max(0, num_pred_nodes - num_target_nodes)
             if excess_node_penalty > 0 and excess_nodes > 0:
                 loss_adj = loss_adj + excess_node_penalty * excess_nodes
+                node_count_penalty_sum += excess_node_penalty * excess_nodes
             if num_nodes == 0:
                 empty_hits += 1
                 continue
@@ -2800,11 +3250,13 @@ class OnlineTrainer:
 
             upper_mask = torch.triu(torch.ones_like(adj_pred), diagonal=1).bool()
             if adj_pred[upper_mask].size(0) > 0 and adj_true[upper_mask].size(0) > 0:
-                loss_adj += F.binary_cross_entropy_with_logits(adj_pred[upper_mask], adj_true[upper_mask])
+                hard_edge_comparison = F.binary_cross_entropy_with_logits(adj_pred[upper_mask], adj_true[upper_mask])
             elif adj_pred[upper_mask].size(0) > 0:
-                loss_adj += adj_pred[upper_mask].sum()
+                hard_edge_comparison = adj_pred[upper_mask].sum()
             else:
-                loss_adj += adj_true[upper_mask].sum()
+                hard_edge_comparison = adj_true[upper_mask].sum()
+            loss_adj += hard_edge_comparison
+            hard_edge_comparison_sum = hard_edge_comparison_sum + hard_edge_comparison.detach()
 
             # node feature loss
             def convert_string(value):
@@ -2870,40 +3322,60 @@ class OnlineTrainer:
             token_count = float(decoder_aux.get("attribute_tokens", 0) or 0)
             if token_count > 0:
                 ce_loss = decoder_aux["loss"] / token_count
-                extra_attr_loss = extra_attr_loss + float(teacher_force_weight) * ce_loss.to(self.device)
+                name_term = float(teacher_force_weight) * ce_loss.to(self.device)
+                extra_attr_loss = extra_attr_loss + name_term
+                loss_parts["teacher_forced_attribute_name_loss"] = float(name_term.detach())
             value_tokens = float(decoder_aux.get("attr_value_tokens", 0) or 0)
             if value_tokens > 0:
                 value_loss = decoder_aux["attr_value_loss"] / value_tokens
-                extra_attr_loss = extra_attr_loss + float(teacher_force_weight) * value_loss.to(self.device)
+                value_term = float(teacher_force_weight) * value_loss.to(self.device)
+                extra_attr_loss = extra_attr_loss + value_term
+                loss_parts["teacher_forced_attribute_value_loss"] = float(value_term.detach())
             dim_tokens = float(decoder_aux.get("attr_dim_tokens", 0) or 0)
             if dim_tokens > 0:
                 dim_loss = decoder_aux["attr_dim_loss"] / dim_tokens
-                extra_attr_loss = extra_attr_loss + float(teacher_force_weight) * dim_loss.to(self.device)
+                dim_term = float(teacher_force_weight) * dim_loss.to(self.device)
+                extra_attr_loss = extra_attr_loss + dim_term
+                loss_parts["teacher_forced_attribute_dimension_loss"] = float(dim_term.detach())
             node_tokens = float(decoder_aux.get("node_tokens", 0) or 0)
             if node_tokens > 0:
                 node_loss = decoder_aux["node_loss"] / node_tokens
                 weight = float(getattr(self, "decoder_stop_loss_weight", 1.0) or 1.0)
-                extra_adj_loss = extra_adj_loss + weight * node_loss.to(self.device)
+                stop_term = weight * node_loss.to(self.device)
+                extra_adj_loss = extra_adj_loss + stop_term
+                loss_parts["teacher_forced_stop_loss"] = float(stop_term.detach())
             edge_tokens = float(decoder_aux.get("edge_tokens", 0) or 0)
             if edge_tokens > 0:
                 edge_loss = decoder_aux["edge_loss"] / edge_tokens
-                extra_adj_loss = extra_adj_loss + edge_loss.to(self.device)
+                edge_term = edge_loss.to(self.device)
+                extra_adj_loss = extra_adj_loss + edge_term
+                loss_parts["teacher_forced_edge_loss"] = float(edge_term.detach())
             node_type_tokens = float(decoder_aux.get("node_type_tokens", 0) or 0)
             if node_type_tokens > 0:
                 type_loss = decoder_aux["node_type_loss"] / node_type_tokens
-                extra_attr_loss = extra_attr_loss + float(teacher_force_weight) * type_loss.to(self.device)
+                type_term = float(teacher_force_weight) * type_loss.to(self.device)
+                extra_attr_loss = extra_attr_loss + type_term
+                loss_parts["teacher_forced_node_type_loss"] = float(type_term.detach())
 
         denom = max(1, int(batch.num_graphs))
         if empty_penalty > 0 and empty_hits:
             loss_adj = loss_adj + empty_penalty * empty_hits
-        loss_adj = (loss_adj + extra_adj_loss) / denom
+            node_count_penalty_sum += empty_penalty * empty_hits
+        # loss_adj so far sums one comparison term per graph; the teacher terms are already means over
+        # all stop and edge decisions of the batch.
+        loss_adj = loss_adj / denom + extra_adj_loss
+        loss_parts["hard_edge_comparison_term"] = float(hard_edge_comparison_sum / denom)
+        loss_parts["node_count_penalty_term"] = node_count_penalty_sum / denom
         if attribute_value_cells > 0:
             loss_feat = loss_feat / float(attribute_value_cells)
         else:
             loss_feat = loss_feat / denom
+        loss_parts["attribute_value_comparison_term"] = float(loss_feat.detach())
         loss_feat = loss_feat + extra_attr_loss
         if graphs_to_compare == 0 and empty_penalty > 0:
             loss_adj = loss_adj + empty_penalty
+            loss_parts["node_count_penalty_term"] += empty_penalty
+        self.last_reconstruction_loss_parts = loss_parts
         return _finite_loss(loss_adj), _finite_loss(loss_feat)
 
     def _structural_alignment_loss(self, batch, graph_latent) -> torch.Tensor:
@@ -2951,6 +3423,8 @@ class OnlineTrainer:
             edge_index = torch.as_tensor(edge_index, dtype=torch.long)
         data = Data(node_types=node_types, edge_index=edge_index, node_attributes=node_attributes)
         data.y = torch.zeros(self.num_metrics)
+        # batched with the stored graphs, which all hold a fitness mask; this graph has no fitness target
+        data.fitness_mask = torch.zeros(1)
         return data
 
     def _metric_name_for_index(self, idx: int) -> str:
@@ -2962,10 +3436,6 @@ class OnlineTrainer:
     def set_progress_callback(self, callback):
         """Register a callable invoked after each epoch with loss summaries."""
         self.progress_callback = callback
-
-    def set_prune_callback(self, callback):
-        """Register a callable invoked whenever latent dims are pruned."""
-        self.prune_callback = callback
 
     def configure_kl_scheduler(self, scheduler: Optional[StagedBetaSchedule], reset_state: bool = False):
         """Attach a KL scheduler; optionally reset the accumulated epoch counter."""
@@ -3000,6 +3470,7 @@ class OnlineTrainer:
             data = graph.clone()
             fitness = [float(fitness_dict[metric]) for metric in self.sorted_metrics]
             data.y = torch.as_tensor(fitness, dtype=torch.float)
+            data.fitness_mask = torch.ones(1)
             seed_flag = bool(mark_seed or getattr(graph, "_trainer_seed", False))
             data._trainer_signature = signature
             data._trainer_seed = seed_flag
@@ -3008,6 +3479,24 @@ class OnlineTrainer:
             target_list.append(data)
         if skipped and DEBUG_TRAINER:
             logger.info("OnlineTrainer.add_data skipped %d duplicate graphs", skipped)
+
+    def add_unscored_graphs(self, graphs):
+        """Add graphs without a fitness target, each as one more training item, to the trainer's dataset.
+
+        Unlike add_data this keeps every graph, also one whose signature the trainer holds already, so a copy
+        of a stored graph enters as one more item: an exact duplicate of its graph, node types and attributes.
+        Each item has the fitness target 0 for every metric and ``fitness_mask`` 0.0, so the fitness loss of
+        ``train`` leaves it out; it adds no signature, so add_data still takes a scored graph with the same
+        signature later.
+        """
+        for graph in graphs:
+            data = graph.clone()
+            data.y = torch.zeros(self.num_metrics, dtype=torch.float)
+            data.fitness_mask = torch.zeros(1)
+            data._trainer_signature = graph_signature_from_data(graph)
+            data._trainer_seed = False
+            data._trainer_invalid = False
+            self.dataset.append(data)
 
     def configure_dataset_sampling(
         self,
@@ -3144,6 +3633,48 @@ class OnlineTrainer:
         random.shuffle(combined)
         return combined
 
+    @staticmethod
+    def _rows_with_a_fitness_target(batch) -> Optional[torch.Tensor]:
+        """Which graphs of ``batch`` have a fitness target (``fitness_mask`` 1), as a boolean tensor; None when
+        all of them have one, or when the batch holds no mask, so that such a batch takes the fitness loss as
+        it did before graphs without a target existed."""
+        fitness_mask = getattr(batch, "fitness_mask", None)
+        if fitness_mask is None:
+            return None
+        rows = fitness_mask.reshape(-1) > 0.5
+        return None if bool(rows.all()) else rows
+
+    def _fitness_loss(self, batch, target_y, fitness_pred, metric_log_scales):
+        """The fitness loss of a batch of ``train``, with what the per-metric sums of the epoch add up.
+
+        Returns the loss, the weighted squared errors and the weights of its terms (one row per graph in the
+        loss, one column per metric) and the number of graphs in the loss. A graph without a fitness target
+        (``fitness_mask`` 0) adds nothing to the loss, its denominator or the per-metric sums. A batch whose
+        graphs all have a target gives the loss of the trainer before graphs without a target existed.
+        """
+        target = target_y.to(self.device)
+        if target.dim() == 1:
+            target = target.view(batch.num_graphs, self.num_metrics)
+        best = self.task_metric_best_values.to(self.device)
+        weights = self.task_metric_guidance_weights.to(self.device)
+        target_canonical = canonical_log_distance(target, best)
+        pred_canonical = canonical_log_distance(fitness_pred, best)
+        sq_error = (pred_canonical - target_canonical).pow(2)
+        hetero_term = sq_error * torch.exp(-metric_log_scales) + metric_log_scales
+        scored_rows = self._rows_with_a_fitness_target(batch)
+        if scored_rows is None:
+            graphs_in_the_loss = int(batch.num_graphs)
+        else:
+            sq_error = sq_error[scored_rows]
+            hetero_term = hetero_term[scored_rows]
+            graphs_in_the_loss = int(scored_rows.sum().item())
+        weight_expand = weights.unsqueeze(0).expand_as(sq_error)
+        weighted_error = hetero_term * weight_expand
+        denom = weight_expand.sum().clamp_min(1.0)
+        loss_fitness = weighted_error.sum() / denom
+        raw_weighted_error = torch.nan_to_num(sq_error * weight_expand, nan=0.0)
+        return loss_fitness, raw_weighted_error, weight_expand, graphs_in_the_loss
+
     def train(
         self,
         epochs=1,
@@ -3186,6 +3717,8 @@ class OnlineTrainer:
                 epochs,
             )
         epoch = 1
+        # adjacency_recon and attribute_recon: see _compute_reconstruction_losses for their parts, whose means
+        # over the batches of each epoch loss_part_history records.
         loss_term_labels = [
             "adjacency_recon",
             "attribute_recon",
@@ -3221,6 +3754,8 @@ class OnlineTrainer:
             epoch_timer = time.perf_counter() if DEBUG_TRAINER else None
             prev_loss_terms = avg_loss_terms.clone()
             total_loss_terms = torch.zeros(num_loss_terms)
+            loss_part_totals: Dict[str, float] = {}
+            graphs_of_the_epoch = graphs_in_the_fitness_loss = 0
             per_metric_error_sum = None
             per_metric_weight_sum = None
             attr_type_mismatch_total = 0.0
@@ -3231,9 +3766,19 @@ class OnlineTrainer:
             active_label = "+".join(active_modules)
             self._apply_module_freeze(active_modules, reason=f"epoch_{self._kl_global_epoch}")
             current_kl_weight = self._resolve_kl_weight(kl_weight)
+            if self.learning_rate_schedule is not None:
+                learning_rate_of_this_epoch = float(self.learning_rate_schedule(self.epochs_trained))
+                if not math.isfinite(learning_rate_of_this_epoch) or learning_rate_of_this_epoch < 0.0:
+                    raise ValueError(
+                        f"the learning-rate schedule gave {learning_rate_of_this_epoch} for the epoch after "
+                        f"{self.epochs_trained} epochs; a learning rate must be finite and not negative"
+                    )
+                for parameter_group in self.optimizer.param_groups:
+                    parameter_group["lr"] = learning_rate_of_this_epoch
             for batch_idx, batch in enumerate(loader, start=1):
                 batch_timer = time.perf_counter() if DEBUG_TRAINER else None
                 batch = batch.to(self.device)
+                self._follow_replaced_vocabulary_embedding()
                 self.optimizer.zero_grad()
                 target_graph_attrs = group_node_attributes(batch.node_attributes, batch.batch)
                 per_graph_node_counts = [len(attrs) for attrs in target_graph_attrs]
@@ -3287,6 +3832,8 @@ class OnlineTrainer:
                     teacher_node_types=teacher_node_types,
                     teacher_force_weight=1.0,
                 )
+                for part_name, part_value in self.last_reconstruction_loss_parts.items():
+                    loss_part_totals[part_name] = loss_part_totals.get(part_name, 0.0) + part_value
 
                 if decoder_aux is not None:
                     mismatch = float(decoder_aux.get("attr_type_mismatch_skips", 0) or 0)
@@ -3311,23 +3858,14 @@ class OnlineTrainer:
                 graph_kl_loss = _finite_loss(self._reduce_kl_loss(kl_per_dim))
 
                 # --- 4) fitness loss ---
-                target = target_y.to(self.device)
-                if target.dim() == 1:
-                    target = target.view(batch.num_graphs, self.num_metrics)
-                best = self.task_metric_best_values.to(self.device)
-                weights = self.task_metric_guidance_weights.to(self.device)
-                target_canonical = canonical_log_distance(target, best)
-                pred_canonical = canonical_log_distance(fitness_pred, best)
-                sq_error = (pred_canonical - target_canonical).pow(2)
-                hetero_term = sq_error * torch.exp(-metric_log_scales) + metric_log_scales
-                weight_expand = weights.unsqueeze(0).expand_as(sq_error)
-                weighted_error = hetero_term * weight_expand
-                denom = weight_expand.sum().clamp_min(1.0)
-                loss_fitness = weighted_error.sum() / denom
-                raw_weighted_error = torch.nan_to_num(sq_error * weight_expand, nan=0.0)
-                if per_metric_error_sum is None or per_metric_error_sum.numel() != weighted_error.size(-1):
-                    per_metric_error_sum = torch.zeros(weighted_error.size(-1))
-                    per_metric_weight_sum = torch.zeros(weighted_error.size(-1))
+                loss_fitness, raw_weighted_error, weight_expand, graphs_in_the_batch_loss = self._fitness_loss(
+                    batch, target_y, fitness_pred, metric_log_scales
+                )
+                graphs_of_the_epoch += int(batch.num_graphs)
+                graphs_in_the_fitness_loss += graphs_in_the_batch_loss
+                if per_metric_error_sum is None or per_metric_error_sum.numel() != raw_weighted_error.size(-1):
+                    per_metric_error_sum = torch.zeros(raw_weighted_error.size(-1))
+                    per_metric_weight_sum = torch.zeros(raw_weighted_error.size(-1))
                 per_metric_error_sum += raw_weighted_error.detach().sum(dim=0).cpu()
                 per_metric_weight_sum += weight_expand.detach().sum(dim=0).cpu()
 
@@ -3348,8 +3886,10 @@ class OnlineTrainer:
                     self.wl_loss_weight * wl_loss,
                 ]
                 sum(loss_terms).backward()
+                self._follow_replaced_vocabulary_embedding()  # the forward pass may have registered names
                 self._clip_gradients()
                 self.optimizer.step()
+                self.optimizer_steps += 1
                 total_loss_terms += torch.tensor(loss_terms)
                 if DEBUG_TRAINER and batch_timer is not None:
                     logger.info(
@@ -3361,6 +3901,10 @@ class OnlineTrainer:
                     )
             avg_loss_terms = total_loss_terms / len(loader)
             self.loss_history.append(avg_loss_terms.cpu().numpy())
+            self.loss_part_history.append({name: total / len(loader) for name, total in loss_part_totals.items()})
+            self.graph_count_history.append(
+                {"graphs": graphs_of_the_epoch, "graphs_in_the_fitness_loss": graphs_in_the_fitness_loss}
+            )
             total_loss = float(avg_loss_terms.sum().item())
             recent_loss_window.append(total_loss)
             smoothed_loss = sum(recent_loss_window) / len(recent_loss_window)
@@ -3381,7 +3925,7 @@ class OnlineTrainer:
                 ratio = wl_value / max(non_wl_total, 1e-8)
                 if ratio > 0.5:
                     logger.warning(
-                        "WL structural loss is %.2f%% of total; consider lowering wl_kernel_loss_weight to avoid overpowering reconstruction/fitness terms.",
+                        "WL structural loss is %.2f%% of total; consider lowering wl_loss_weight to avoid overpowering reconstruction/fitness terms.",
                         ratio * 100.0,
                     )
 
@@ -3475,24 +4019,11 @@ class OnlineTrainer:
                         active_after,
                         pruned_dims,
                     )
-                    if self.prune_callback is not None:
-                        try:
-                            self.prune_callback(
-                                {
-                                    "generation": generation,
-                                    "epoch": epoch,
-                                    "global_epoch": self._kl_global_epoch,
-                                    "active_before": active_before,
-                                    "active_after": active_after,
-                                    "pruned_dims": pruned_dims,
-                                }
-                            )
-                        except Exception:  # pragma: no cover - defensive logging
-                            logger.exception("Latent prune callback failed")
                     self.last_prune_epoch = epoch
                     self._reset_initial_loss(seed_value=smoothed_loss)
 
             self._kl_global_epoch += 1
+            self.epochs_trained += 1
             epoch += 1
         if DEBUG_TRAINER:
             logger.info(
@@ -3553,6 +4084,7 @@ class OnlineTrainer:
             node_type_tokens_total = 0.0
             for batch in loader:
                 batch = batch.to(self.device)
+                self._follow_replaced_vocabulary_embedding()
                 self.optimizer.zero_grad()
                 target_graph_attrs = group_node_attributes(batch.node_attributes, batch.batch)
                 teacher_node_types = group_node_types(batch.node_types, batch.batch, batch.num_graphs)
@@ -3564,6 +4096,9 @@ class OnlineTrainer:
                     None,
                     self.model.shared_attr_vocab,
                     max_value_dim=self.model.max_value_dim,
+                )
+                teacher_adj_targets = build_teacher_adj_targets(
+                    batch.edge_index, batch.batch, [len(attributes) for attributes in target_graph_attrs]
                 )
                 (
                     decoded_graphs,
@@ -3580,6 +4115,7 @@ class OnlineTrainer:
                     batch.batch,
                     teacher_attr_targets=teacher_attr_targets,
                     teacher_attr_value_targets=teacher_attr_value_targets,
+                    teacher_adj_targets=teacher_adj_targets,
                     teacher_node_types=teacher_node_types,
                     num_graphs=batch.num_graphs,
                 )
@@ -3600,6 +4136,7 @@ class OnlineTrainer:
                         node_type_loss_total += float(decoder_aux.get("node_type_loss", 0.0))
                 loss = loss_adj + loss_feat
                 loss.backward()
+                self._follow_replaced_vocabulary_embedding()  # the forward pass may have registered names
                 self._clip_gradients()
                 self.optimizer.step()
                 epoch_adj += float(loss_adj.detach().item())
@@ -3636,100 +4173,3 @@ class OnlineTrainer:
                     node_type_tokens=node_type_tokens_value,
                 )
             loader = None
-
-    def resize_bottleneck(self):
-        """Rebuild all modules to permanently prune inactive dims."""
-        self.model.resize_bottleneck()
-        # reinit optimizer so it only holds new params
-        lr = self.optimizer.defaults.get("lr", 1e-3)
-        self.optimizer = torch.optim.Adam(self.model.parameters(), lr=lr)
-        logger.info("Optimizer reinitialized")
-
-
-if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
-    from attributes import *
-
-    num_node_types = 3
-    max_nodes = 10
-    graph_latent_dim = 32
-    fitness_dim = 2
-    attr_name_vocab_size = 50
-    attr_name_vocab = [generate_random_string(5) for _ in range(attr_name_vocab_size)]
-    shared_attr_vocab = SharedAttributeVocab(attr_name_vocab, 50)
-    attr_encoder = NodeAttributeDeepSetEncoder(shared_attr_vocab, encoder_hdim=10, aggregator_hdim=20, out_dim=20)
-
-    graph_encoder = GraphEncoder(num_node_types, attr_encoder, graph_latent_dim, hidden_dims=[32, 32])
-    decoder = GraphDecoder(num_node_types, graph_latent_dim, shared_attr_vocab)
-    predictor = FitnessPredictor(
-        latent_dim=graph_latent_dim,
-        hidden_dim=64,
-        icnn_hidden_dims=(graph_latent_dim, graph_latent_dim // 2 or 1),
-    )
-    model = SelfCompressingFitnessRegularizedDAGVAE(graph_encoder, decoder, predictor)
-    optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
-
-    # Synthetic DAG generator
-    import random
-
-    def generate_random_dag(num_nodes, num_node_types, edge_prob=0.3):
-        # each node gets a random type in [0, num_node_types)
-        types = torch.randint(0, num_node_types, (num_nodes,), dtype=torch.long)
-        edges = []
-        for i in range(num_nodes):
-            for j in range(i + 1, num_nodes):
-                if random.random() < edge_prob:
-                    edges.append([i, j])
-        edge_index = (
-            torch.tensor(edges, dtype=torch.long).t().contiguous() if edges else torch.empty((2, 0), dtype=torch.long)
-        )
-        dyn_attrs = []
-        for _ in range(num_nodes):
-            attributes = {}
-            for _ in range(random.randint(0, 5)):
-                if random.random() <= 0.5:
-                    attributes[IntAttribute(random.choice(attr_name_vocab))] = random.randint(0, 10)
-                if random.random() <= 0.5:
-                    attributes[FloatAttribute(random.choice(attr_name_vocab))] = random.random() * 5.0
-                if random.random() <= 0.5:
-                    attributes[StringAttribute(random.choice(attr_name_vocab))] = random.choice(attr_name_vocab)
-            dyn_attrs.append(attributes)
-        return Data(node_types=types, edge_index=edge_index, node_attributes=dyn_attrs)
-
-    # Create synthetic dataset
-    class Metric:
-        def __init__(self, name, objective):
-            self.name = name
-            self.objective = objective
-
-    logger.info("Generating random training data")
-
-    def generate_data(num_samples):
-        graphs, fitnesses = [], []
-        task_type = random.choice(list(TASK_FEATURE_DIMS.keys()))
-        task_features = torch.randn((TASK_FEATURE_DIMS[task_type],))
-        for _ in range(num_samples):
-            graph = generate_random_dag(random.randint(3, max_nodes), num_node_types, edge_prob=0.4)
-            graphs.append(graph)
-            fitnesses.append(
-                {Metric(str(i), "min"): graph.edge_index.size(1) + 0.1 * random.random() for i in range(fitness_dim)}
-            )
-        return graphs, fitnesses, task_type, torch.randn((TASK_FEATURE_DIMS[task_type],))
-
-    graphs, fitnesses, *_ = generate_data(50)
-    metric_keys = sort_metrics_by_name(fitnesses[0].keys()) if fitnesses else []
-    trainer = OnlineTrainer(model, optimizer, metric_keys=metric_keys)
-    trainer.configure_kl_scheduler(
-        StagedBetaSchedule(start_beta=0.0, target_beta=0.1, warmup_epochs=10, ramp_epochs=30, hold_epochs=10),
-        reset_state=True,
-    )
-    trainer.add_data(graphs, fitnesses)
-    logger.info("Training")
-    trainer.train(epochs=None, batch_size=8, kl_weight=0.1, warmup_epochs=10, stop_epsilon=1)
-    trainer.resize_bottleneck()
-
-    # Continue training with new data
-    graphs_new, fitnesses_new, *_ = generate_data(10)
-    trainer.add_data(graphs_new, fitnesses_new)
-    logger.info("Continuing training")
-    trainer.train(epochs=3, batch_size=8, kl_weight=0.1)

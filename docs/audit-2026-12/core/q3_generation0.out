@@ -1,0 +1,10 @@
+random_seed=0: valid 44/60; fronts of the ten unmutated seeds: [0, 2, 4, 1, 1, 0, 0, 0, 0, 0]
+random_seed=1: valid 44/60; fronts of the ten unmutated seeds: [0, 2, 5, 0, 1, 0, 0, 0, 0, 0]
+random_seed=2: valid 44/60; fronts of the ten unmutated seeds: [0, 1, 3, 0, 1, 0, 0, 0, 0, 0]
+
+(a) children with the same per-problem losses as their seed but higher rule_complexity: 10 in 3 populations; Pareto front index counts {1: 4, 2: 1, 3: 2, 4: 1, 5: 2}; inside the top 30% by fitness (the parents of the next generation when the population is one species): 1
+(b) crossover of two valid, function-changing mutants of the same seed (45 children):
+    new function, valid, not better than both parents: 17
+    same function as one parent: 10
+    new function, valid, better area than both parents: 10
+    new function, not valid: 8

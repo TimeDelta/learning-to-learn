@@ -1,0 +1,14 @@
+arguments: {'generations': 3, 'held_out_tasks': 6, 'random_seed': 0, 'selection_objective': 'final_validation'}
+evolved rule: parameter_update = -0.3907*gradient
+   (held_out_30_steps evolved holds no test: keys ['complexity', 'geometric_mean_final_validation_ratio', 'geometric_mean_training_area_ratio', 'mean_final_validation_log_ratio'] ...)
+   (held_out_150_steps evolved holds no test: keys ['complexity', 'geometric_mean_final_validation_ratio', 'geometric_mean_training_area_ratio', 'mean_final_validation_log_ratio'] ...)
+final_validation: 20 tests
+   held_out_150_steps lion: evolved better on 5/6, two-sided p 0.15625
+   held_out_150_steps adam: evolved better on 5/6, two-sided p 0.21875
+   held_out_150_steps adamw: evolved better on 5/6, two-sided p 0.21875
+   (held_out_30_steps evolved holds no test: keys ['complexity', 'geometric_mean_final_validation_ratio', 'geometric_mean_training_area_ratio', 'mean_final_validation_log_ratio'] ...)
+   (held_out_150_steps evolved holds no test: keys ['complexity', 'geometric_mean_final_validation_ratio', 'geometric_mean_training_area_ratio', 'mean_final_validation_log_ratio'] ...)
+training_area: 20 tests
+   held_out_150_steps momentum: evolved better on 0/6, two-sided p 0.03125
+   held_out_30_steps adabelief: evolved better on 6/6, two-sided p 0.03125
+   held_out_150_steps adabelief: evolved better on 5/6, two-sided p 0.0625

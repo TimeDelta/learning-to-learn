@@ -1,0 +1,43 @@
+[   0.4s] family regression_fixed: 8 meta-training and 12 held-out problems
+[  25.2s] tuned 10 seeds x 10 factors
+  tuned factor (learning rate) per seed, by training area | by final validation:
+    sgd        3      (lr 0.3     ) | 3      (lr 0.3     )
+    sign_sgd   1      (lr 0.01    ) | 0.3    (lr 0.003   )
+    momentum   30     (lr 0.3     ) | 10     (lr 0.1     )
+    nesterov   10     (lr 0.1     ) | 3      (lr 0.03    )
+    adagrad    3      (lr 0.03    ) | 1      (lr 0.01    )
+    rmsprop    0.3    (lr 0.003   ) | 0.1    (lr 0.001   )
+    adam       30     (lr 0.03    ) | 3      (lr 0.003   )
+    adamw      30     (lr 0.03    ) | 3      (lr 0.003   )
+    adabelief  30     (lr 0.03    ) | 1      (lr 0.001   )
+    lion       100    (lr 0.01    ) | 30     (lr 0.003   )
+[  29.6s] rule set: 33 seed variants + 12 valid, distinct children of 24 candidates
+[  45.1s] held-out evaluation done
+
+=== regression_fixed ===
+(A) seconds per rule evaluation (8 problems x 30 steps, flat parameters, validation at the end only): 0.108
+(B) ten tuned seeds on 12 held-out problems; log ratios; rule_sd = SD of seed means, problem_sd = SD of problem means, residual = seed x problem interaction SD
+    tuned by training_area    measured final_validation @30: rule_sd 0.028 range 0.073 | problem_sd 0.590 | residual 0.101 | paired SE 0.041 | pairs separated (Wilcoxon p<0.05) 4/45 | capped cells 0, floor-capped 0 | best nesterov -0.379, worst adabelief -0.306
+    tuned by training_area    measured training_area    @30: rule_sd 0.029 range 0.084 | problem_sd 0.444 | residual 0.053 | paired SE 0.022 | pairs separated (Wilcoxon p<0.05) 29/45 | capped cells 0, floor-capped 0 | best adabelief -0.456, worst sign_sgd -0.372
+    tuned by final_validation measured final_validation @30: rule_sd 0.010 range 0.030 | problem_sd 0.518 | residual 0.031 | paired SE 0.013 | pairs separated (Wilcoxon p<0.05) 1/45 | capped cells 0, floor-capped 0 | best momentum -0.380, worst adabelief -0.350
+    tuned by final_validation measured training_area    @30: rule_sd 0.052 range 0.177 | problem_sd 0.331 | residual 0.085 | paired SE 0.035 | pairs separated (Wilcoxon p<0.05) 32/45 | capped cells 0, floor-capped 0 | best sgd -0.382, worst adabelief -0.206
+    tuned by training_area    measured final_validation @90: rule_sd 0.125 range 0.346 | problem_sd 0.669 | residual 0.156 | pairs separated 22/45 | capped cells 0, floor-capped 0
+    area-tuned seeds, validation loss at 90 steps relative to 30 steps: geometric mean 1.136 ; cells where it rose by more than 1%: 0.62 ; cells above the initial value at 90 steps: 0.33
+(C) Spearman over 45 rules, meta-training problems, training area @30 vs final validation @30: 0.19 ; among the 22 rules with the best training area: -0.72
+(D) selection objective on the 8 meta-training problems @30 vs held-out final validation @30 (and held-out best validation), over 45 rules:
+    training_area    rho 0.29 (top half -0.59) ; rho with held-out best validation 0.49 ; split-half reliability 0.90 ; picks child16 of adam        -> held-out rank 38/45, regret 0.088
+    final_validation rho 0.88 (top half 0.80) ; rho with held-out best validation -0.15 ; split-half reliability 0.56 ; picks sgd x3                 -> held-out rank 6/45, regret 0.004
+    validation_area  rho 0.75 (top half 0.83) ; rho with held-out best validation 0.15 ; split-half reliability 0.91 ; picks child4 of adagrad      -> held-out rank 10/45, regret 0.006
+    best_validation  rho -0.13 (top half -0.78) ; rho with held-out best validation 0.74 ; split-half reliability 0.55 ; picks child6 of adam         -> held-out rank 36/45, regret 0.081
+(README check) area-tuned seeds on 40 held-out problems (seed 2000000) at 30 steps: geometric mean training-area ratio, final-validation ratio
+    adabelief  0.651 0.753
+    adam       0.657 0.741
+    adamw      0.657 0.740
+    rmsprop    0.668 0.703
+    adagrad    0.668 0.702
+    nesterov   0.684 0.697
+    lion       0.687 0.720
+    sgd        0.689 0.697
+    sign_sgd   0.702 0.717
+    momentum   1.059 1.096
+[  54.7s] wrote /tmp/claude-0/s/053510900313/scratchpad/audit/tasks/q3_regression_fixed.json

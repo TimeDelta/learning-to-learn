@@ -1,0 +1,4 @@
+part 1: 400 one-mutation children of the ten default seeds: identical 55 (14%), structure changed 249 (62%), constant changed 96 (24%)
+  children whose key-based structure_signature differs from the parent's: 249; distinct key-based signatures 236; distinct key-independent structures among structure-changed children 225
+  momentum seed through the bridge with first_hidden_key=1_000_000: repairs {}; canonical form equal True; structure_signature equal False; hidden keys [1000000] vs [5]
+  validity of 80 sampled children (20 s): constant changed: 17/17; structure changed: 34/49; identical: 14/14 | all: 65/80

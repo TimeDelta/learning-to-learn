@@ -1,0 +1,38 @@
+checkpoint /tmp/claude-0/s/053510900313/scratchpad/audit/vaestatic/g10_oracle_e100.pt | epochs 100 | args {'out': '/tmp/claude-0/s/053510900313/scratchpad/audit/vaestatic/g10_oracle_e100.pt', 'epochs': 100, 'ba
+active latent dims: 16 of 16
+log_alpha_g: [-0.61, -0.42, -0.6, -0.73, -0.63, -0.41, -0.56, -0.38, -0.59, -0.61, -0.54, -0.72, -0.51, -0.6, -0.66, -0.66]
+attribute-name embedding: rows=10 held_by_optimizer=False accumulated_grad_norm=None | norm of all other grads=0.000
+latent means: |mu| per active dim mean 1.63 | posterior std per active dim mean 0.000 (min 0.000 max 0.000)
+distance between latent means of two training graphs: min 7.16 median 11.24 | norm of posterior noise: mean 0.00
+
+minimum (forced) node count at inference: 9
+
+== teacher-forced decisions from the latent mean (threshold 0.5 / argmax) ==
+rule       nodes | stop wrong | types wrong | edges: true  missed  spurious | P(sample has exact node count) | P(sample has exact edge set) | E[spurious sampled edges]
+sgd           13 |          0 |     0 of 13 |           2       1         0 |                       3.80e-01 |                    1.56e-02 |    1.1
+sign_sgd      15 |          0 |     0 of 15 |           4       2         0 |                       4.76e-01 |                    1.06e-02 |    1.6
+momentum      17 |          1 |     3 of 17 |           8       5         0 |                       3.92e-01 |                    9.10e-07 |    3.4
+nesterov      20 |          0 |     5 of 20 |          12       5         2 |                       4.14e-01 |                    2.80e-10 |    8.1
+adagrad       26 |          1 |     6 of 26 |          18       9         5 |                       2.33e-01 |                    1.63e-17 |   16.0
+rmsprop       26 |          1 |     6 of 26 |          18      15         2 |                       2.43e-01 |                    9.22e-17 |   11.8
+adam          44 |          1 |    14 of 44 |          40      30         5 |                       8.88e-02 |                    5.59e-50 |   39.3
+adamw         45 |          1 |    16 of 45 |          42      34         7 |                       9.14e-02 |                    5.43e-56 |   41.7
+adabelief     45 |          1 |    15 of 45 |          42      36         4 |                       1.10e-01 |                    9.93e-52 |   37.2
+lion          20 |          0 |     2 of 20 |          12       6         2 |                       4.10e-01 |                    2.11e-10 |    7.5
+graphs with every thresholded decision right: stop 4, types 2, edges 0, all three 0 of 10
+mean edge probability on true edges / on non-edges, per graph: ['0.357/0.014', '0.509/0.016', '0.416/0.026', '0.465/0.046', '0.447/0.052', '0.367/0.039', '0.293/0.043', '0.266/0.044', '0.265/0.039', '0.475/0.04
+
+== free-running decode from the latent mean ==
+rule       | sampled x3: exact node count, exact types, exact edges, readable, same structure | thresholded: nodes(decoded/target) types_ok edges(missing/extra) readable same_structure distinct_gdn_rows
+sgd        |  1  1  0  3  0 | 13/13 True   1/ 0 True  False 13 of 13
+sign_sgd   |  2  2  0  2  0 | 15/15 True   2/ 0 True  False 15 of 15
+momentum   |  2  0  0  3  0 | 18/17 False  5/ 1 True  False 18 of 18
+nesterov   |  2  0  0  3  0 | 20/20 False  5/ 2 True  False 20 of 20
+adagrad    |  0  0  0  3  0 | 28/26 False  9/ 5 True  False 28 of 28
+rmsprop    |  1  0  0  3  0 | 27/26 False 15/ 2 True  False 27 of 27
+adam       |  0  0  0  0  0 | 214/44 False 30/797 True  False 214 of 214
+adamw      |  0  0  0  0  0 | 214/45 False 34/799 True  False 214 of 214
+adabelief  |  1  0  0  0  0 | 214/45 False 36/801 True  False 214 of 214
+lion       |  1  0  0  3  0 | 20/20 False  6/ 2 True  False 20 of 20
+same structure: sampled 0 of 30 decodes; thresholded 0 of 10 graphs; thresholded with exact nodes+types+edges 0 of 10
+distinct thresholded decodes (node types + edges) over the 10 training graphs: 10

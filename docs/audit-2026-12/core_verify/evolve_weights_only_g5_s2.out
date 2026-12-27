@@ -1,0 +1,20 @@
+arm=weights_only generations=5 random_seed=2 (499s)
+gen: valid/pop | 'structurally new' by structure_signature (evolve's own count) | of those, live shape of a seed | best meta-train area so far
+   0: 57/60  new  0  mislabelled  0  best -0.2866
+   1: 56/60  new  0  mislabelled  0  best -0.2982
+   2: 59/60  new  0  mislabelled  0  best -0.2983
+   3: 57/60  new  0  mislabelled  0  best -0.3039
+   4: 59/60  new  0  mislabelled  0  best -0.3074
+total rule evaluations: 300
+
+best rule after 5 generations:
+  n42 = 0.9*state_0 + 0.1*gradient
+  n44 = 0.9982*state_1 + 0.0007708*square(0.8376*gradient + -1*n42)
+  parameter_update = -0.02843*((n42 * reciprocal(1 + -0.8729*exp(-0.1054*step))) * reciprocal(1e-08 + sqrt((n44 * 0.9243*reciprocal(1 + -1*exp(-0.0009731*step))))))
+  next_state_0 = 0.8267*n42
+  next_state_1 = 0.8727*n44
+  structure_signature says new: False; live shape equals seed: adabelief
+  rule_complexity 33; live complexity 33
+  held-out  30 steps: area=0.6326 validation=0.7748 | adabelief area=0.6511, rule faster on 40/40 (p=1.82e-12) | adam area=0.6572, rule faster on 40/40 (p=1.82e-12)
+  held-out 150 steps: area=0.3009 validation=1.3110 | adabelief area=0.3256, rule faster on 31/40 (p=7.51e-06)
+exit 0

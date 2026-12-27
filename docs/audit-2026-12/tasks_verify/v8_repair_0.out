@@ -1,0 +1,6 @@
+variant 0, 36 tasks, noise variance 0.0987 [75s]
+  reference floor / initial loss: median 0.745, geometric mean 0.581, min 0.148, max 0.982
+  tasks with floor/initial above 0.5: 25 of 36 (69%) ; of these with IS effective sample size >= 100 (floor estimate reliable): 22
+  lower bound on P(a task has floor/initial > 0.5) = 0.61 -> P(all 12 held-out tasks below 0.5) <= 0.000
+  tasks above 0.5 (latent, observed, floor/initial, ESS): [(6, 1, 0.96, 82555), (4, 2, 0.66, 32169), (9, 4, 0.97, 4639), (7, 3, 0.98, 12024), (6, 4, 0.74, 5394), (9, 10, 0.87, 22), (9, 8, 0.85, 114), (9, 1, 0.92, 82988), (7, 5, 0.79, 1797), (4, 3, 0.74, 12402), (3, 3, 0.92, 15263), (8, 9, 0.71, 65), (4, 1, 0.77, 81639), (8, 6, 0.95, 750), (1, 2, 0.63, 43845), (6, 4, 0.7, 6245), (4, 2, 0.97, 31676), (9, 3, 0.87, 12643), (10, 4, 0.93, 4714), (9, 1, 0.83, 80110)]
+  floor/var(y): median 0.821 ; noise variance / var(y): median 0.130

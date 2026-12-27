@@ -1,0 +1,12 @@
+epoch  101 steps  1010 | stop 0.054 type 0.601 edge 0.123 | name tok  511 ce 0.000 | value tok  308 mse 0.373 | skips  68 | dims 16 | adj 0.853 attr 1.457 kl*b 1.7573 fit*w 1.798 | 3s
+epoch  110 steps  1100 | stop 0.051 type 0.586 edge 0.107 | name tok  512 ce 0.000 | value tok  308 mse 0.346 | skips  67 | dims 16 | adj 0.846 attr 1.411 kl*b 1.7529 fit*w 1.452 | 35s
+epoch  120 steps  1200 | stop 0.047 type 0.593 edge 0.105 | name tok  520 ce 0.000 | value tok  316 mse 0.313 | skips  67 | dims 16 | adj 0.832 attr 1.387 kl*b 1.7487 fit*w 1.123 | 75s
+epoch  130 steps  1300 | stop 0.076 type 0.572 edge 0.101 | name tok  547 ce 0.000 | value tok  338 mse 0.342 | skips  62 | dims 16 | adj 0.852 attr 1.385 kl*b 1.7453 fit*w 0.859 | 117s
+epoch  140 steps  1400 | stop 0.049 type 0.512 edge 0.129 | name tok  560 ce 0.000 | value tok  350 mse 0.238 | skips  61 | dims 16 | adj 0.847 attr 1.197 kl*b 1.7421 fit*w 0.666 | 148s
+epoch  150 steps  1500 | stop 0.058 type 0.488 edge 0.094 | name tok  569 ce 0.000 | value tok  354 mse 0.265 | skips  56 | dims 16 | adj 0.831 attr 1.193 kl*b 1.7395 fit*w 0.539 | 181s
+epoch  160 steps  1600 | stop 0.046 type 0.400 edge 0.104 | name tok  639 ce 0.000 | value tok  412 mse 0.319 | skips  44 | dims 16 | adj 0.811 attr 1.175 kl*b 1.7370 fit*w 0.418 | 217s
+epoch  170 steps  1700 | stop 0.036 type 0.350 edge 0.086 | name tok  646 ce 0.000 | value tok  418 mse 0.439 | skips  43 | dims 16 | adj 0.788 attr 1.322 kl*b 1.7348 fit*w 0.313 | 256s
+epoch  180 steps  1800 | stop 0.032 type 0.271 edge 0.092 | name tok  713 ce 0.000 | value tok  468 mse 0.314 | skips  26 | dims 16 | adj 0.789 attr 1.092 kl*b 1.7328 fit*w 0.212 | 296s
+epoch  190 steps  1900 | stop 0.025 type 0.204 edge 0.081 | name tok  728 ce 0.000 | value tok  480 mse 0.075 | skips  23 | dims 16 | adj 0.773 attr 0.714 kl*b 1.7310 fit*w 0.114 | 339s
+epoch  200 steps  2000 | stop 0.018 type 0.171 edge 0.081 | name tok  747 ce 0.000 | value tok  496 mse 0.056 | skips  20 | dims 16 | adj 0.759 attr 0.653 kl*b 1.7294 fit*w 0.015 | 369s
+saved /tmp/claude-0/s/053510900313/scratchpad/audit/vaestatic_verify/out/o10_e200.pt | 200 epochs = 2000 optimizer steps in total; this process 369 s | snapshot calls intercepted 0

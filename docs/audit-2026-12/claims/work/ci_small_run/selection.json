@@ -1,0 +1,1927 @@
+{
+ "selection_problem_set": "selection",
+ "selection_objective": "final_validation",
+ "score_field": "final_validation_log_ratio",
+ "fixed_weighting": {
+  "center": {
+   "teacher_student_streaming": {
+    "training_area_log_ratio": -0.3789436943841208,
+    "validation_area_log_ratio": -0.3690976107731282,
+    "final_training_log_ratio": null,
+    "final_validation_log_ratio": -0.4871775323232139
+   },
+   "least_squares": {
+    "training_area_log_ratio": -0.9636574186149384,
+    "validation_area_log_ratio": -1.5067921949120318,
+    "final_training_log_ratio": -2.5211633439824275,
+    "final_validation_log_ratio": -2.186914611015695
+   }
+  },
+  "scale": {
+   "teacher_student_streaming": {
+    "training_area_log_ratio": 0.026356077302701314,
+    "validation_area_log_ratio": 0.041275363966379285,
+    "final_training_log_ratio": null,
+    "final_validation_log_ratio": 0.07735558656073833
+   },
+   "least_squares": {
+    "training_area_log_ratio": 0.09839217356638796,
+    "validation_area_log_ratio": 0.28633516375959006,
+    "final_training_log_ratio": 0.9986074427879569,
+    "final_validation_log_ratio": 0.8640362228641923
+   }
+  }
+ },
+ "methods": {
+  "sgd": {
+   "method": "learning_rate_grid",
+   "seed_rule": "sgd",
+   "rule": "parameter_update = -0.30000000000000004*gradient",
+   "complexity": 1,
+   "is_structurally_new": false,
+   "hyperparameters": {
+    "learning_rate": 0.30000000000000004
+   },
+   "learning_rate_log10_offset_from_grid_tuning": 0.0,
+   "hyperparameter_positions_in_ranges": {},
+   "search_mode": null,
+   "candidate_count": 6,
+   "distinct_structure_count": 1,
+   "distinct_score_count_on_selection_problems": 6,
+   "selection_values": [
+    -1.0268387010735078,
+    1.5699040007538931,
+    3.4275698169307534,
+    4.057833555870811,
+    4.303890762985013,
+    4.3772445987106625
+   ],
+   "valid_on_selection_problems": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "valid_candidate_count": 6,
+   "no_candidate_valid": false,
+   "selected_candidate_index": 0,
+   "selected_selection_value": -1.0268387010735078
+  },
+  "sign_sgd": {
+   "method": "learning_rate_grid",
+   "seed_rule": "sign_sgd",
+   "rule": "parameter_update = -0.03*sign(gradient)",
+   "complexity": 3,
+   "is_structurally_new": false,
+   "hyperparameters": {
+    "learning_rate": 0.03
+   },
+   "learning_rate_log10_offset_from_grid_tuning": 0.47712125471966244,
+   "hyperparameter_positions_in_ranges": {},
+   "search_mode": null,
+   "candidate_count": 6,
+   "distinct_structure_count": 1,
+   "distinct_score_count_on_selection_problems": 6,
+   "selection_values": [
+    0.5206157745091772,
+    0.02515198918094108,
+    3.296853905096569,
+    4.040238595661556,
+    4.301566751116115,
+    4.37676728873517
+   ],
+   "valid_on_selection_problems": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "valid_candidate_count": 6,
+   "no_candidate_valid": false,
+   "selected_candidate_index": 1,
+   "selected_selection_value": 0.02515198918094108
+  },
+  "momentum": {
+   "method": "learning_rate_grid",
+   "seed_rule": "momentum",
+   "rule": "n5 = 0.9*state_0 + gradient\nparameter_update = -0.1*n5\nnext_state_0 = n5",
+   "complexity": 5,
+   "is_structurally_new": false,
+   "hyperparameters": {
+    "learning_rate": 0.1,
+    "momentum": 0.9
+   },
+   "learning_rate_log10_offset_from_grid_tuning": 0.0,
+   "hyperparameter_positions_in_ranges": {
+    "momentum": 0.7410234262651709
+   },
+   "search_mode": null,
+   "candidate_count": 8,
+   "distinct_structure_count": 1,
+   "distinct_score_count_on_selection_problems": 8,
+   "selection_values": [
+    -0.14343935937543,
+    2.277496363618094,
+    2.2122499465591754,
+    3.493664261841581,
+    4.124032484463521,
+    4.3163754997039705,
+    4.384907079934717,
+    4.4046037403489455
+   ],
+   "valid_on_selection_problems": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "valid_candidate_count": 8,
+   "no_candidate_valid": false,
+   "selected_candidate_index": 0,
+   "selected_selection_value": -0.14343935937543
+  },
+  "nesterov": {
+   "method": "learning_rate_grid",
+   "seed_rule": "nesterov",
+   "rule": "n6 = 0.9*state_0 + gradient\nparameter_update = -0.1*(gradient + 0.9*n6)\nnext_state_0 = n6",
+   "complexity": 8,
+   "is_structurally_new": false,
+   "hyperparameters": {
+    "learning_rate": 0.1,
+    "momentum": 0.9
+   },
+   "learning_rate_log10_offset_from_grid_tuning": 0.0,
+   "hyperparameter_positions_in_ranges": {
+    "momentum": 0.7410234262651709
+   },
+   "search_mode": null,
+   "candidate_count": 7,
+   "distinct_structure_count": 1,
+   "distinct_score_count_on_selection_problems": 7,
+   "selection_values": [
+    -1.6388956447297283,
+    1.71120716544675,
+    3.278871080810406,
+    4.047470512096366,
+    4.289534674686205,
+    4.376708633588533,
+    4.401856729039093
+   ],
+   "valid_on_selection_problems": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "valid_candidate_count": 7,
+   "no_candidate_valid": false,
+   "selected_candidate_index": 0,
+   "selected_selection_value": -1.6388956447297283
+  },
+  "adagrad": {
+   "method": "learning_rate_grid",
+   "seed_rule": "adagrad",
+   "rule": "n9 = state_1 + square(gradient)\nparameter_update = -0.1*gradient * reciprocal(1e-10 + sqrt(n9))\nnext_state_1 = n9",
+   "complexity": 14,
+   "is_structurally_new": false,
+   "hyperparameters": {
+    "learning_rate": 0.1,
+    "epsilon": 1e-10
+   },
+   "learning_rate_log10_offset_from_grid_tuning": 0.0,
+   "hyperparameter_positions_in_ranges": {
+    "epsilon": 0.0
+   },
+   "search_mode": null,
+   "candidate_count": 8,
+   "distinct_structure_count": 1,
+   "distinct_score_count_on_selection_problems": 8,
+   "selection_values": [
+    -0.7024359867266851,
+    -0.6739178193047137,
+    2.9384690982823005,
+    2.040705674252855,
+    3.717356036340484,
+    4.178355763801404,
+    4.342828624336629,
+    4.3904941708121745
+   ],
+   "valid_on_selection_problems": [
+    true,
+    true,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "valid_candidate_count": 7,
+   "no_candidate_valid": false,
+   "selected_candidate_index": 0,
+   "selected_selection_value": -0.7024359867266851
+  },
+  "rmsprop": {
+   "method": "learning_rate_grid",
+   "seed_rule": "rmsprop",
+   "rule": "n14 = 0.99*state_1 + 0.010000000000000009*square(gradient)\nparameter_update = -0.01*gradient * reciprocal(1e-08 + sqrt(n14))\nnext_state_1 = n14",
+   "complexity": 14,
+   "is_structurally_new": false,
+   "hyperparameters": {
+    "learning_rate": 0.01,
+    "decay": 0.99,
+    "epsilon": 1e-08
+   },
+   "learning_rate_log10_offset_from_grid_tuning": 0.0,
+   "hyperparameter_positions_in_ranges": {
+    "decay": 0.5406910566064481,
+    "epsilon": 0.22222222222222215
+   },
+   "search_mode": null,
+   "candidate_count": 6,
+   "distinct_structure_count": 1,
+   "distinct_score_count_on_selection_problems": 6,
+   "selection_values": [
+    -0.6939355669940279,
+    -0.6721082758886707,
+    2.9086707810071366,
+    2.031816502141514,
+    3.7148907760571674,
+    4.177527043873775
+   ],
+   "valid_on_selection_problems": [
+    true,
+    true,
+    false,
+    true,
+    true,
+    true
+   ],
+   "valid_candidate_count": 5,
+   "no_candidate_valid": false,
+   "selected_candidate_index": 0,
+   "selected_selection_value": -0.6939355669940279
+  },
+  "adam": {
+   "method": "learning_rate_grid",
+   "seed_rule": "adam",
+   "rule": "n18 = 0.9*state_0 + 0.09999999999999998*gradient\nn20 = 0.999*state_1 + 0.0010000000000000009*square(gradient)\nparameter_update = -0.03*n18 * reciprocal(1 + -1*exp(-0.10536051565782628*step)) * reciprocal(1e-08 + sqrt(n20 * reciprocal(1 + -1*exp(-0.0010005003335835344*step))))\nnext_state_0 = n18\nnext_state_1 = n20",
+   "complexity": 32,
+   "is_structurally_new": false,
+   "hyperparameters": {
+    "learning_rate": 0.03,
+    "beta1": 0.9,
+    "beta2": 0.999,
+    "epsilon": 1e-08
+   },
+   "learning_rate_log10_offset_from_grid_tuning": -0.5228787452803376,
+   "hyperparameter_positions_in_ranges": {
+    "beta1": 0.5117072191244583,
+    "beta2": 0.10034333188799388,
+    "epsilon": 0.22222222222222215
+   },
+   "search_mode": null,
+   "candidate_count": 9,
+   "distinct_structure_count": 1,
+   "distinct_score_count_on_selection_problems": 9,
+   "selection_values": [
+    0.7032057569687634,
+    0.9445967496840773,
+    0.05698548896533118,
+    3.337124198061623,
+    4.050286538710514,
+    4.304241031415963,
+    4.377614122744088,
+    4.403401826141318,
+    4.410780259398519
+   ],
+   "valid_on_selection_problems": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "valid_candidate_count": 9,
+   "no_candidate_valid": false,
+   "selected_candidate_index": 2,
+   "selected_selection_value": 0.05698548896533118
+  },
+  "adamw": {
+   "method": "learning_rate_grid",
+   "seed_rule": "adamw",
+   "rule": "n30 = 0.9*state_0 + 0.09999999999999998*gradient\nn32 = 0.999*state_1 + 0.0010000000000000009*square(gradient)\nparameter_update = -0.00030000000000000003*parameter + -0.03*n30 * reciprocal(1 + -1*exp(-0.10536051565782628*step)) * reciprocal(1e-08 + sqrt(n32 * reciprocal(1 + -1*exp(-0.0010005003335835344*step))))\nnext_state_0 = n30\nnext_state_1 = n32",
+   "complexity": 33,
+   "is_structurally_new": false,
+   "hyperparameters": {
+    "learning_rate": 0.03,
+    "weight_decay": 0.01,
+    "beta1": 0.9,
+    "beta2": 0.999,
+    "epsilon": 1e-08
+   },
+   "learning_rate_log10_offset_from_grid_tuning": -0.5228787452803376,
+   "hyperparameter_positions_in_ranges": {
+    "beta1": 0.5117072191244583,
+    "beta2": 0.10034333188799388,
+    "epsilon": 0.22222222222222215,
+    "weight_decay": 0.5
+   },
+   "search_mode": null,
+   "candidate_count": 9,
+   "distinct_structure_count": 1,
+   "distinct_score_count_on_selection_problems": 9,
+   "selection_values": [
+    0.695161028902086,
+    0.9463480096478303,
+    0.05459762136818691,
+    3.3373071253815056,
+    4.050287854390044,
+    4.304235135159565,
+    4.377611717350132,
+    4.403400542645999,
+    4.41078009035399
+   ],
+   "valid_on_selection_problems": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "valid_candidate_count": 9,
+   "no_candidate_valid": false,
+   "selected_candidate_index": 2,
+   "selected_selection_value": 0.05459762136818691
+  },
+  "adabelief": {
+   "method": "learning_rate_grid",
+   "seed_rule": "adabelief",
+   "rule": "n42 = 0.9*state_0 + 0.09999999999999998*gradient\nn44 = 1e-16 + 0.999*state_1 + 0.0010000000000000009*square(gradient + -1*n42)\nparameter_update = -0.03*n42 * reciprocal(1 + -1*exp(-0.10536051565782628*step)) * reciprocal(1e-16 + sqrt(n44 * reciprocal(1 + -1*exp(-0.0010005003335835344*step))))\nnext_state_0 = n42\nnext_state_1 = n44",
+   "complexity": 33,
+   "is_structurally_new": false,
+   "hyperparameters": {
+    "learning_rate": 0.03,
+    "beta1": 0.9,
+    "beta2": 0.999,
+    "epsilon": 1e-16
+   },
+   "learning_rate_log10_offset_from_grid_tuning": -0.5228787452803376,
+   "hyperparameter_positions_in_ranges": {
+    "beta1": 0.5117072191244583,
+    "beta2": 0.10034333188799388,
+    "epsilon": 0.22222222222222215
+   },
+   "search_mode": null,
+   "candidate_count": 9,
+   "distinct_structure_count": 1,
+   "distinct_score_count_on_selection_problems": 9,
+   "selection_values": [
+    0.9326774250511733,
+    0.41338845349628905,
+    0.07145569083655379,
+    3.125486975958357,
+    3.97784332223729,
+    4.2820698906623305,
+    4.37016971776527,
+    4.401162265051918,
+    4.410032926959203
+   ],
+   "valid_on_selection_problems": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "valid_candidate_count": 9,
+   "no_candidate_valid": false,
+   "selected_candidate_index": 2,
+   "selected_selection_value": 0.07145569083655379
+  },
+  "lion": {
+   "method": "learning_rate_grid",
+   "seed_rule": "lion",
+   "rule": "parameter_update = -0.01*sign(0.9*state_0 + 0.09999999999999998*gradient)\nnext_state_0 = 0.99*state_0 + 0.010000000000000009*gradient",
+   "complexity": 8,
+   "is_structurally_new": false,
+   "hyperparameters": {
+    "learning_rate": 0.01,
+    "beta1": 0.9,
+    "beta2": 0.99
+   },
+   "learning_rate_log10_offset_from_grid_tuning": 0.0,
+   "hyperparameter_positions_in_ranges": {
+    "beta1": 0.5117072191244583,
+    "beta2": 0.3705117131325855
+   },
+   "search_mode": null,
+   "candidate_count": 10,
+   "distinct_structure_count": 1,
+   "distinct_score_count_on_selection_problems": 10,
+   "selection_values": [
+    0.3933517251203993,
+    0.45428627864074156,
+    3.274155403061598,
+    4.032175089667903,
+    4.299100565709606,
+    4.375867378396974,
+    4.402879095117309,
+    4.410608654984969,
+    4.413312662369505,
+    4.414085054700195
+   ],
+   "valid_on_selection_problems": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "valid_candidate_count": 10,
+   "no_candidate_valid": false,
+   "selected_candidate_index": 0,
+   "selected_selection_value": 0.3933517251203993
+  },
+  "sgd_random_search": {
+   "method": "random_search",
+   "seed_rule": "sgd",
+   "rule": "parameter_update = -0.26934887318492123*gradient",
+   "complexity": 1,
+   "is_structurally_new": false,
+   "hyperparameters": {
+    "learning_rate": 0.26934887318492123
+   },
+   "learning_rate_log10_offset_from_grid_tuning": -0.0468060916952884,
+   "hyperparameter_positions_in_ranges": {},
+   "search_mode": null,
+   "candidate_count": 7,
+   "distinct_structure_count": 1,
+   "distinct_score_count_on_selection_problems": 7,
+   "selection_values": [
+    -1.0268387010735078,
+    -0.7588013215657321,
+    -1.328443883123551,
+    -0.7836844404222535,
+    -0.546280990117817,
+    1.0327467536969483,
+    1.5993727840153285
+   ],
+   "valid_on_selection_problems": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "valid_candidate_count": 7,
+   "no_candidate_valid": false,
+   "selected_candidate_index": 2,
+   "selected_selection_value": -1.328443883123551
+  },
+  "sign_sgd_random_search": {
+   "method": "random_search",
+   "seed_rule": "sign_sgd",
+   "rule": "parameter_update = -0.03247943069996099*sign(gradient)",
+   "complexity": 3,
+   "is_structurally_new": false,
+   "hyperparameters": {
+    "learning_rate": 0.03247943069996099
+   },
+   "learning_rate_log10_offset_from_grid_tuning": 0.5116084083144479,
+   "hyperparameter_positions_in_ranges": {},
+   "search_mode": null,
+   "candidate_count": 9,
+   "distinct_structure_count": 1,
+   "distinct_score_count_on_selection_problems": 9,
+   "selection_values": [
+    -0.22560404481530516,
+    0.4489829010304377,
+    0.03151651580300241,
+    0.5206157745091772,
+    -0.3494869709093791,
+    0.2742831267372591,
+    2.848681956758979,
+    3.0427416395021916,
+    3.2330076497186147
+   ],
+   "valid_on_selection_problems": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "valid_candidate_count": 9,
+   "no_candidate_valid": false,
+   "selected_candidate_index": 4,
+   "selected_selection_value": -0.3494869709093791
+  },
+  "momentum_random_search": {
+   "method": "random_search",
+   "seed_rule": "momentum",
+   "rule": "n5 = 0.9*state_0 + gradient\nparameter_update = -0.1*n5\nnext_state_0 = n5",
+   "complexity": 5,
+   "is_structurally_new": false,
+   "hyperparameters": {
+    "learning_rate": 0.1,
+    "momentum": 0.9
+   },
+   "learning_rate_log10_offset_from_grid_tuning": 0.0,
+   "hyperparameter_positions_in_ranges": {
+    "momentum": 0.7410234262651709
+   },
+   "search_mode": null,
+   "candidate_count": 8,
+   "distinct_structure_count": 1,
+   "distinct_score_count_on_selection_problems": 8,
+   "selection_values": [
+    -0.022814195853036068,
+    0.7615527443138957,
+    -0.14343935937543,
+    2.1982997167491813,
+    0.578486918752897,
+    2.9051675351893667,
+    0.2314847842439312,
+    3.393898146140936
+   ],
+   "valid_on_selection_problems": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "valid_candidate_count": 8,
+   "no_candidate_valid": false,
+   "selected_candidate_index": 2,
+   "selected_selection_value": -0.14343935937543
+  },
+  "nesterov_random_search": {
+   "method": "random_search",
+   "seed_rule": "nesterov",
+   "rule": "n6 = 0.9*state_0 + gradient\nparameter_update = -0.1*(gradient + 0.9*n6)\nnext_state_0 = n6",
+   "complexity": 8,
+   "is_structurally_new": false,
+   "hyperparameters": {
+    "learning_rate": 0.1,
+    "momentum": 0.9
+   },
+   "learning_rate_log10_offset_from_grid_tuning": 0.0,
+   "hyperparameter_positions_in_ranges": {
+    "momentum": 0.7410234262651709
+   },
+   "search_mode": null,
+   "candidate_count": 8,
+   "distinct_structure_count": 1,
+   "distinct_score_count_on_selection_problems": 8,
+   "selection_values": [
+    -1.3558320665764507,
+    -0.860095782779727,
+    -1.6388956447297283,
+    1.1169099804761051,
+    1.9643969766182965,
+    2.5194748721339373,
+    2.5324351135220953,
+    2.644698714758353
+   ],
+   "valid_on_selection_problems": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "valid_candidate_count": 8,
+   "no_candidate_valid": false,
+   "selected_candidate_index": 2,
+   "selected_selection_value": -1.6388956447297283
+  },
+  "adagrad_random_search": {
+   "method": "random_search",
+   "seed_rule": "adagrad",
+   "rule": "n9 = state_1 + square(gradient)\nparameter_update = -0.12055905910448249*gradient * reciprocal(3.3240263061866725e-07 + sqrt(n9))\nnext_state_1 = n9",
+   "complexity": 14,
+   "is_structurally_new": false,
+   "hyperparameters": {
+    "learning_rate": 0.12055905910448249,
+    "epsilon": 3.3240263061866725e-07
+   },
+   "learning_rate_log10_offset_from_grid_tuning": 0.08119984989610883,
+   "hyperparameter_positions_in_ranges": {
+    "epsilon": 0.3912960502346249
+   },
+   "search_mode": null,
+   "candidate_count": 8,
+   "distinct_structure_count": 1,
+   "distinct_score_count_on_selection_problems": 8,
+   "selection_values": [
+    1.1357540064046296,
+    0.31787822897600393,
+    -0.4639776220761114,
+    -0.7744398104210743,
+    -0.7024359867266851,
+    -0.5108673646798692,
+    -0.5028398078500516,
+    2.3947059494725904
+   ],
+   "valid_on_selection_problems": [
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "valid_candidate_count": 7,
+   "no_candidate_valid": false,
+   "selected_candidate_index": 3,
+   "selected_selection_value": -0.7744398104210743
+  },
+  "rmsprop_random_search": {
+   "method": "random_search",
+   "seed_rule": "rmsprop",
+   "rule": "n14 = 0.99*state_1 + 0.010000000000000009*square(gradient)\nparameter_update = -0.01*gradient * reciprocal(1e-08 + sqrt(n14))\nnext_state_1 = n14",
+   "complexity": 14,
+   "is_structurally_new": false,
+   "hyperparameters": {
+    "learning_rate": 0.01,
+    "decay": 0.99,
+    "epsilon": 1e-08
+   },
+   "learning_rate_log10_offset_from_grid_tuning": 0.0,
+   "hyperparameter_positions_in_ranges": {
+    "decay": 0.5406910566064481,
+    "epsilon": 0.22222222222222215
+   },
+   "search_mode": null,
+   "candidate_count": 9,
+   "distinct_structure_count": 1,
+   "distinct_score_count_on_selection_problems": 9,
+   "selection_values": [
+    -0.39335268362997344,
+    -0.6939355669940279,
+    1.058385769671792,
+    -0.4606385310690637,
+    1.7744620069803134,
+    -0.3907112807258206,
+    -0.14166035393147292,
+    1.8367525797930218,
+    3.537391829859577
+   ],
+   "valid_on_selection_problems": [
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true,
+    true,
+    true
+   ],
+   "valid_candidate_count": 8,
+   "no_candidate_valid": false,
+   "selected_candidate_index": 1,
+   "selected_selection_value": -0.6939355669940279
+  },
+  "adam_random_search": {
+   "method": "random_search",
+   "seed_rule": "adam",
+   "rule": "n18 = 0.7310196775603645*state_0 + 0.26898032243963554*gradient\nn20 = 0.8363373044048708*state_1 + 0.16366269559512925*square(gradient)\nparameter_update = -0.0521327461682442*n18 * reciprocal(1 + -1*exp(-0.3133149009074308*step)) * reciprocal(0.01846454277409565 + sqrt(n20 * reciprocal(1 + -1*exp(-0.17872327310274466*step))))\nnext_state_0 = n18\nnext_state_1 = n20",
+   "complexity": 32,
+   "is_structurally_new": false,
+   "hyperparameters": {
+    "learning_rate": 0.0521327461682442,
+    "beta1": 0.7310196775603645,
+    "beta2": 0.8363373044048708,
+    "epsilon": 0.01846454277409565
+   },
+   "learning_rate_log10_offset_from_grid_tuning": -0.28288939737679625,
+   "hyperparameter_positions_in_ranges": {
+    "beta1": 0.7315983062253606,
+    "beta2": 0.8383265651934164,
+    "epsilon": 0.9184820619953314
+   },
+   "search_mode": null,
+   "candidate_count": 10,
+   "distinct_structure_count": 1,
+   "distinct_score_count_on_selection_problems": 10,
+   "selection_values": [
+    -0.3673374639865714,
+    0.7032057569687634,
+    -0.2269826541039015,
+    -0.32636860973837767,
+    0.3664931430868734,
+    0.2619622221460599,
+    0.5339638244439412,
+    -0.0687539787810274,
+    0.17521669027953635,
+    1.9406102827179474
+   ],
+   "valid_on_selection_problems": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "valid_candidate_count": 10,
+   "no_candidate_valid": false,
+   "selected_candidate_index": 0,
+   "selected_selection_value": -0.3673374639865714
+  },
+  "adamw_random_search": {
+   "method": "random_search",
+   "seed_rule": "adamw",
+   "rule": "n30 = 0.5664960336045965*state_0 + 0.43350396639540345*gradient\nn32 = 0.9971701201369522*state_1 + 0.002829879863047835*square(gradient)\nparameter_update = -5.808294661312058e-06*parameter + -0.05179685191278685*n30 * reciprocal(1 + -1*exp(-0.5682852001191758*step)) * reciprocal(1.1102019087771169e-05 + sqrt(n32 * reciprocal(1 + -1*exp(-0.002833891543236966*step))))\nnext_state_0 = n30\nnext_state_1 = n32",
+   "complexity": 33,
+   "is_structurally_new": false,
+   "hyperparameters": {
+    "learning_rate": 0.05179685191278685,
+    "weight_decay": 0.00011213605550954711,
+    "beta1": 0.5664960336045965,
+    "beta2": 0.9971701201369522,
+    "epsilon": 1.1102019087771169e-05
+   },
+   "learning_rate_log10_offset_from_grid_tuning": -0.28569663481947427,
+   "hyperparameter_positions_in_ranges": {
+    "beta1": 0.837661174368979,
+    "beta2": 0.2509326648221363,
+    "epsilon": 0.560600218853524,
+    "weight_decay": 0.01243631882931447
+   },
+   "search_mode": null,
+   "candidate_count": 8,
+   "distinct_structure_count": 1,
+   "distinct_score_count_on_selection_problems": 8,
+   "selection_values": [
+    0.3347134500757596,
+    -0.7110046514039816,
+    2.3573330997223905,
+    -0.6717918861845732,
+    0.695161028902086,
+    0.27293365531470815,
+    4.433174030421149,
+    4.241121753568679
+   ],
+   "valid_on_selection_problems": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    false
+   ],
+   "valid_candidate_count": 6,
+   "no_candidate_valid": false,
+   "selected_candidate_index": 1,
+   "selected_selection_value": -0.7110046514039816
+  },
+  "adabelief_random_search": {
+   "method": "random_search",
+   "seed_rule": "adabelief",
+   "rule": "n42 = 0.18293619132634453*state_0 + 0.8170638086736555*gradient\nn44 = 2.349015988247549e-05 + 0.9990011228659418*state_1 + 0.000998877134058218*square(gradient + -1*n42)\nparameter_update = -0.036304920213384446*n42 * reciprocal(1 + -1*exp(-1.6986178682209727*step)) * reciprocal(2.349015988247549e-05 + sqrt(n44 * reciprocal(1 + -1*exp(-0.0009993763442834962*step))))\nnext_state_0 = n42\nnext_state_1 = n44",
+   "complexity": 33,
+   "is_structurally_new": false,
+   "hyperparameters": {
+    "learning_rate": 0.036304920213384446,
+    "beta1": 0.18293619132634453,
+    "beta2": 0.9990011228659418,
+    "epsilon": 2.349015988247549e-05
+   },
+   "learning_rate_log10_offset_from_grid_tuning": -0.4400345133462549,
+   "hyperparameter_positions_in_ranges": {
+    "beta1": 0.9785151867733981,
+    "beta2": 0.10018068906370707,
+    "epsilon": 0.8539381095973382
+   },
+   "search_mode": null,
+   "candidate_count": 6,
+   "distinct_structure_count": 1,
+   "distinct_score_count_on_selection_problems": 6,
+   "selection_values": [
+    -0.7929699894577986,
+    -0.44275034641976374,
+    0.9326774250511733,
+    0.6135785894731014,
+    0.11772317123222398,
+    0.6916978195784159
+   ],
+   "valid_on_selection_problems": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "valid_candidate_count": 6,
+   "no_candidate_valid": false,
+   "selected_candidate_index": 0,
+   "selected_selection_value": -0.7929699894577986
+  },
+  "lion_random_search": {
+   "method": "random_search",
+   "seed_rule": "lion",
+   "rule": "parameter_update = -0.01*sign(0.9*state_0 + 0.09999999999999998*gradient)\nnext_state_0 = 0.99*state_0 + 0.010000000000000009*gradient",
+   "complexity": 8,
+   "is_structurally_new": false,
+   "hyperparameters": {
+    "learning_rate": 0.01,
+    "beta1": 0.9,
+    "beta2": 0.99
+   },
+   "learning_rate_log10_offset_from_grid_tuning": 0.0,
+   "hyperparameter_positions_in_ranges": {
+    "beta1": 0.5117072191244583,
+    "beta2": 0.3705117131325855
+   },
+   "search_mode": null,
+   "candidate_count": 10,
+   "distinct_structure_count": 1,
+   "distinct_score_count_on_selection_problems": 10,
+   "selection_values": [
+    1.0258388218603844,
+    0.3933517251203993,
+    0.8838179789531643,
+    1.9467116889712661,
+    2.5601034204210382,
+    2.949505240376817,
+    2.963357899344026,
+    3.445061874532883,
+    3.6430196332456375,
+    3.884904870750111
+   ],
+   "valid_on_selection_problems": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "valid_candidate_count": 10,
+   "no_candidate_valid": false,
+   "selected_candidate_index": 1,
+   "selected_selection_value": 0.3933517251203993
+  },
+  "evolved": {
+   "method": "evolution",
+   "seed_rule": null,
+   "rule": "n6 = 0.9*state_0 + 1.054280184337719*gradient\nparameter_update = -0.1*(1.9579643329412362*gradient + 0.9*n6)\nnext_state_0 = n6",
+   "complexity": 8,
+   "is_structurally_new": false,
+   "hyperparameters": null,
+   "learning_rate_log10_offset_from_grid_tuning": null,
+   "hyperparameter_positions_in_ranges": null,
+   "search_mode": "structure_and_constants",
+   "candidate_count": 10,
+   "distinct_structure_count": 10,
+   "distinct_score_count_on_selection_problems": 10,
+   "selection_values": [
+    -1.0295790755580803,
+    -1.0220046927140825,
+    -1.1180595195882712,
+    -1.9367283696303086,
+    0.09807244272241633,
+    -0.40280827006959274,
+    -0.8277843222137279,
+    -1.6572916342997495,
+    -0.6049714060805476,
+    -0.5748146946727599
+   ],
+   "valid_on_selection_problems": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "valid_candidate_count": 10,
+   "no_candidate_valid": false,
+   "selected_candidate_index": 3,
+   "selected_selection_value": -1.9367283696303086
+  },
+  "constants_only": {
+   "method": "evolution",
+   "seed_rule": null,
+   "rule": "n6 = 0.7694576325429593*state_0 + gradient\nparameter_update = -0.1*(gradient + 0.9*n6)\nnext_state_0 = 1.0152756741223623*n6",
+   "complexity": 8,
+   "is_structurally_new": false,
+   "hyperparameters": null,
+   "learning_rate_log10_offset_from_grid_tuning": null,
+   "hyperparameter_positions_in_ranges": null,
+   "search_mode": "constants_only",
+   "candidate_count": 10,
+   "distinct_structure_count": 9,
+   "distinct_score_count_on_selection_problems": 10,
+   "selection_values": [
+    -0.8835382716490476,
+    0.153558257402016,
+    -1.7838593141309635,
+    -0.3880488161629937,
+    0.4626845583473378,
+    0.6578538855048774,
+    0.7032057569687634,
+    0.4206633465150479,
+    0.5179377694787376,
+    -1.0136452073480111
+   ],
+   "valid_on_selection_problems": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "valid_candidate_count": 10,
+   "no_candidate_valid": false,
+   "selected_candidate_index": 2,
+   "selected_selection_value": -1.7838593141309635
+  }
+ },
+ "best_tuned_seed": {
+  "rule": "nesterov",
+  "selection_value": -1.6388956447297283,
+  "valid_on_selection_problems": true,
+  "rules_considered": [
+   "sgd",
+   "sign_sgd",
+   "momentum",
+   "nesterov",
+   "adagrad",
+   "rmsprop",
+   "adam",
+   "adamw",
+   "adabelief",
+   "lion",
+   "sgd_random_search",
+   "sign_sgd_random_search",
+   "momentum_random_search",
+   "nesterov_random_search",
+   "adagrad_random_search",
+   "rmsprop_random_search",
+   "adam_random_search",
+   "adamw_random_search",
+   "adabelief_random_search",
+   "lion_random_search"
+  ],
+  "valid_rules": [
+   "sgd",
+   "sign_sgd",
+   "momentum",
+   "nesterov",
+   "adagrad",
+   "rmsprop",
+   "adam",
+   "adamw",
+   "adabelief",
+   "lion",
+   "sgd_random_search",
+   "sign_sgd_random_search",
+   "momentum_random_search",
+   "nesterov_random_search",
+   "adagrad_random_search",
+   "rmsprop_random_search",
+   "adam_random_search",
+   "adamw_random_search",
+   "adabelief_random_search",
+   "lion_random_search"
+  ]
+ },
+ "primary_candidate": {
+  "rule": "evolved",
+  "available": true,
+  "valid_on_selection_problems": true
+ },
+ "long_horizon_check": {
+  "steps": 8,
+  "families": [
+   "teacher_student_streaming",
+   "least_squares"
+  ],
+  "rules": {
+   "sgd": {
+    "valid": true,
+    "valid_by_family": {
+     "teacher_student_streaming": true,
+     "least_squares": true
+    },
+    "by_family": {
+     "teacher_student_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "least_squares": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "sign_sgd": {
+    "valid": true,
+    "valid_by_family": {
+     "teacher_student_streaming": true,
+     "least_squares": true
+    },
+    "by_family": {
+     "teacher_student_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "least_squares": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "momentum": {
+    "valid": true,
+    "valid_by_family": {
+     "teacher_student_streaming": true,
+     "least_squares": true
+    },
+    "by_family": {
+     "teacher_student_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "least_squares": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "nesterov": {
+    "valid": true,
+    "valid_by_family": {
+     "teacher_student_streaming": true,
+     "least_squares": true
+    },
+    "by_family": {
+     "teacher_student_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "least_squares": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "adagrad": {
+    "valid": true,
+    "valid_by_family": {
+     "teacher_student_streaming": true,
+     "least_squares": true
+    },
+    "by_family": {
+     "teacher_student_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "least_squares": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "rmsprop": {
+    "valid": true,
+    "valid_by_family": {
+     "teacher_student_streaming": true,
+     "least_squares": true
+    },
+    "by_family": {
+     "teacher_student_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "least_squares": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "adam": {
+    "valid": true,
+    "valid_by_family": {
+     "teacher_student_streaming": true,
+     "least_squares": true
+    },
+    "by_family": {
+     "teacher_student_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "least_squares": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "adamw": {
+    "valid": true,
+    "valid_by_family": {
+     "teacher_student_streaming": true,
+     "least_squares": true
+    },
+    "by_family": {
+     "teacher_student_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "least_squares": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "adabelief": {
+    "valid": true,
+    "valid_by_family": {
+     "teacher_student_streaming": true,
+     "least_squares": true
+    },
+    "by_family": {
+     "teacher_student_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "least_squares": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "lion": {
+    "valid": true,
+    "valid_by_family": {
+     "teacher_student_streaming": true,
+     "least_squares": true
+    },
+    "by_family": {
+     "teacher_student_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "least_squares": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "sgd_random_search": {
+    "valid": true,
+    "valid_by_family": {
+     "teacher_student_streaming": true,
+     "least_squares": true
+    },
+    "by_family": {
+     "teacher_student_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "least_squares": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "sign_sgd_random_search": {
+    "valid": true,
+    "valid_by_family": {
+     "teacher_student_streaming": true,
+     "least_squares": true
+    },
+    "by_family": {
+     "teacher_student_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "least_squares": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "momentum_random_search": {
+    "valid": true,
+    "valid_by_family": {
+     "teacher_student_streaming": true,
+     "least_squares": true
+    },
+    "by_family": {
+     "teacher_student_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "least_squares": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "nesterov_random_search": {
+    "valid": true,
+    "valid_by_family": {
+     "teacher_student_streaming": true,
+     "least_squares": true
+    },
+    "by_family": {
+     "teacher_student_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "least_squares": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "adagrad_random_search": {
+    "valid": true,
+    "valid_by_family": {
+     "teacher_student_streaming": true,
+     "least_squares": true
+    },
+    "by_family": {
+     "teacher_student_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "least_squares": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "rmsprop_random_search": {
+    "valid": true,
+    "valid_by_family": {
+     "teacher_student_streaming": true,
+     "least_squares": true
+    },
+    "by_family": {
+     "teacher_student_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "least_squares": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "adam_random_search": {
+    "valid": true,
+    "valid_by_family": {
+     "teacher_student_streaming": true,
+     "least_squares": true
+    },
+    "by_family": {
+     "teacher_student_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "least_squares": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "adamw_random_search": {
+    "valid": true,
+    "valid_by_family": {
+     "teacher_student_streaming": true,
+     "least_squares": true
+    },
+    "by_family": {
+     "teacher_student_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "least_squares": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "adabelief_random_search": {
+    "valid": true,
+    "valid_by_family": {
+     "teacher_student_streaming": true,
+     "least_squares": true
+    },
+    "by_family": {
+     "teacher_student_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "least_squares": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "lion_random_search": {
+    "valid": true,
+    "valid_by_family": {
+     "teacher_student_streaming": true,
+     "least_squares": true
+    },
+    "by_family": {
+     "teacher_student_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "least_squares": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "evolved": {
+    "valid": true,
+    "valid_by_family": {
+     "teacher_student_streaming": true,
+     "least_squares": true
+    },
+    "by_family": {
+     "teacher_student_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "least_squares": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "constants_only": {
+    "valid": true,
+    "valid_by_family": {
+     "teacher_student_streaming": true,
+     "least_squares": true
+    },
+    "by_family": {
+     "teacher_student_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "least_squares": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   }
+  },
+  "rules_not_valid": [],
+  "rules_not_valid_by_family": {
+   "teacher_student_streaming": [],
+   "least_squares": []
+  },
+  "problem_set": "selection"
+ },
+ "long_horizon_check_on_retuning_problems": {
+  "steps": 8,
+  "families": [
+   "mixture_classification_streaming",
+   "noisy_regression_full_batch"
+  ],
+  "rules": {
+   "sgd": {
+    "valid": true,
+    "valid_by_family": {
+     "mixture_classification_streaming": true,
+     "noisy_regression_full_batch": true
+    },
+    "by_family": {
+     "mixture_classification_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "noisy_regression_full_batch": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "sign_sgd": {
+    "valid": true,
+    "valid_by_family": {
+     "mixture_classification_streaming": true,
+     "noisy_regression_full_batch": true
+    },
+    "by_family": {
+     "mixture_classification_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "noisy_regression_full_batch": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "momentum": {
+    "valid": true,
+    "valid_by_family": {
+     "mixture_classification_streaming": true,
+     "noisy_regression_full_batch": true
+    },
+    "by_family": {
+     "mixture_classification_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "noisy_regression_full_batch": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "nesterov": {
+    "valid": true,
+    "valid_by_family": {
+     "mixture_classification_streaming": true,
+     "noisy_regression_full_batch": true
+    },
+    "by_family": {
+     "mixture_classification_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "noisy_regression_full_batch": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "adagrad": {
+    "valid": true,
+    "valid_by_family": {
+     "mixture_classification_streaming": true,
+     "noisy_regression_full_batch": true
+    },
+    "by_family": {
+     "mixture_classification_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "noisy_regression_full_batch": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "rmsprop": {
+    "valid": true,
+    "valid_by_family": {
+     "mixture_classification_streaming": true,
+     "noisy_regression_full_batch": true
+    },
+    "by_family": {
+     "mixture_classification_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "noisy_regression_full_batch": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "adam": {
+    "valid": true,
+    "valid_by_family": {
+     "mixture_classification_streaming": true,
+     "noisy_regression_full_batch": true
+    },
+    "by_family": {
+     "mixture_classification_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "noisy_regression_full_batch": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "adamw": {
+    "valid": true,
+    "valid_by_family": {
+     "mixture_classification_streaming": true,
+     "noisy_regression_full_batch": true
+    },
+    "by_family": {
+     "mixture_classification_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "noisy_regression_full_batch": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "adabelief": {
+    "valid": true,
+    "valid_by_family": {
+     "mixture_classification_streaming": true,
+     "noisy_regression_full_batch": true
+    },
+    "by_family": {
+     "mixture_classification_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "noisy_regression_full_batch": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "lion": {
+    "valid": true,
+    "valid_by_family": {
+     "mixture_classification_streaming": true,
+     "noisy_regression_full_batch": true
+    },
+    "by_family": {
+     "mixture_classification_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "noisy_regression_full_batch": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "sgd_random_search": {
+    "valid": true,
+    "valid_by_family": {
+     "mixture_classification_streaming": true,
+     "noisy_regression_full_batch": true
+    },
+    "by_family": {
+     "mixture_classification_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "noisy_regression_full_batch": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "sign_sgd_random_search": {
+    "valid": true,
+    "valid_by_family": {
+     "mixture_classification_streaming": true,
+     "noisy_regression_full_batch": true
+    },
+    "by_family": {
+     "mixture_classification_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "noisy_regression_full_batch": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "momentum_random_search": {
+    "valid": true,
+    "valid_by_family": {
+     "mixture_classification_streaming": true,
+     "noisy_regression_full_batch": true
+    },
+    "by_family": {
+     "mixture_classification_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "noisy_regression_full_batch": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "nesterov_random_search": {
+    "valid": true,
+    "valid_by_family": {
+     "mixture_classification_streaming": true,
+     "noisy_regression_full_batch": true
+    },
+    "by_family": {
+     "mixture_classification_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "noisy_regression_full_batch": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "adagrad_random_search": {
+    "valid": true,
+    "valid_by_family": {
+     "mixture_classification_streaming": true,
+     "noisy_regression_full_batch": true
+    },
+    "by_family": {
+     "mixture_classification_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "noisy_regression_full_batch": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "rmsprop_random_search": {
+    "valid": true,
+    "valid_by_family": {
+     "mixture_classification_streaming": true,
+     "noisy_regression_full_batch": true
+    },
+    "by_family": {
+     "mixture_classification_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "noisy_regression_full_batch": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "adam_random_search": {
+    "valid": true,
+    "valid_by_family": {
+     "mixture_classification_streaming": true,
+     "noisy_regression_full_batch": true
+    },
+    "by_family": {
+     "mixture_classification_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "noisy_regression_full_batch": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "adamw_random_search": {
+    "valid": true,
+    "valid_by_family": {
+     "mixture_classification_streaming": true,
+     "noisy_regression_full_batch": true
+    },
+    "by_family": {
+     "mixture_classification_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "noisy_regression_full_batch": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "adabelief_random_search": {
+    "valid": true,
+    "valid_by_family": {
+     "mixture_classification_streaming": true,
+     "noisy_regression_full_batch": true
+    },
+    "by_family": {
+     "mixture_classification_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "noisy_regression_full_batch": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "lion_random_search": {
+    "valid": true,
+    "valid_by_family": {
+     "mixture_classification_streaming": true,
+     "noisy_regression_full_batch": true
+    },
+    "by_family": {
+     "mixture_classification_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "noisy_regression_full_batch": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "evolved": {
+    "valid": true,
+    "valid_by_family": {
+     "mixture_classification_streaming": true,
+     "noisy_regression_full_batch": true
+    },
+    "by_family": {
+     "mixture_classification_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "noisy_regression_full_batch": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   },
+   "constants_only": {
+    "valid": true,
+    "valid_by_family": {
+     "mixture_classification_streaming": true,
+     "noisy_regression_full_batch": true
+    },
+    "by_family": {
+     "mixture_classification_streaming": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     },
+     "noisy_regression_full_batch": {
+      "problem_count": 2,
+      "diverged_problem_count": 0,
+      "problem_count_ending_above_initial_validation_loss": 0
+     }
+    }
+   }
+  },
+  "rules_not_valid": [],
+  "rules_not_valid_by_family": {
+   "mixture_classification_streaming": [],
+   "noisy_regression_full_batch": []
+  },
+  "problem_set": "retuning"
+ }
+}

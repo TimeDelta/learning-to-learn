@@ -1,0 +1,60 @@
+=== 1. graph_behavior_descriptor on the 26 legacy seed genomes
+distinct descriptors: 22 of 26 seeds
+   identical descriptor for: rmsprop, momentum_sgd, sgdw
+   identical descriptor for: ada_belief, yogi
+   identical descriptor for: rmsprop_norm, adagrad_norm
+   largest pairwise distance 0.3063 (lookahead_adam vs nesterov_sgd); median 0.1118
+   example descriptor (adam): (0.3969, 0.207, 1.0, 0.9801, 0.1905, 0.1429, 0.0952, 0.0952)
+
+=== 2. graph_behavior_descriptor on update-rule genomes (the search space that executes)
+   sgd        (0.0798, 0.01, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+   sign_sgd   (0.0997, 0.02, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+   momentum   (0.0997, 0.04, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+   nesterov   (0.1194, 0.0599, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+   adagrad    (0.1781, 0.0898, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+   rmsprop    (0.1781, 0.0898, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+   adam       (0.3095, 0.1974, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+   adamw      (0.3095, 0.207, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+   adabelief  (0.3095, 0.207, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+   lion       (0.1194, 0.0599, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+   components 4..8 (attribute count and node-type ratios) are zero for every rule: True
+   seed-rule pairs with identical descriptors: [('nesterov', 'lion'), ('adagrad', 'rmsprop'), ('adamw', 'adabelief')]
+   adam with every sqrt node turned into square (1 nodes) and all weights x100: descriptor unchanged -> True
+
+=== 3. NoveltyArchive with a population that does not change (elites that persist)
+   generation  0: mean novelty of the 30 persistent genomes 0.9516 (min 0.7729) | newcomer 0.8732 | archive 0 entries, 0 distinct
+   generation  1: mean novelty of the 30 persistent genomes 0.8341 (min 0.6900) | newcomer 0.7972 | archive 18 entries, 18 distinct
+   generation  5: mean novelty of the 30 persistent genomes 0.7128 (min 0.5220) | newcomer 0.7057 | archive 46 entries, 26 distinct
+   generation 10: mean novelty of the 30 persistent genomes 0.6110 (min 0.4160) | newcomer 0.6586 | archive 81 entries, 30 distinct
+   generation 20: mean novelty of the 30 persistent genomes 0.4712 (min 0.0792) | newcomer 0.5540 | archive 143 entries, 30 distinct
+   generation 40: mean novelty of the 30 persistent genomes 0.2653 (min 0.0000) | newcomer 0.4748 | archive 263 entries, 30 distinct
+   generation 60: mean novelty of the 30 persistent genomes 0.1315 (min 0.0000) | newcomer 0.4488 | archive 369 entries, 30 distinct
+
+=== 4. RelativeRankStagnation
+   a) leader 'A' improves every generation, others constant; species_elitism=0, max_stagnation=3
+      generation 0 fitness {'A': 5.0, 'B': 3.0, 'C': 2.0} -> stagnant: []
+      generation 1 fitness {'A': 6.0, 'B': 3.0, 'C': 2.0} -> stagnant: []
+      generation 2 fitness {'A': 7.0, 'B': 3.0, 'C': 2.0} -> stagnant: []
+      generation 3 fitness {'A': 8.0, 'B': 3.0, 'C': 2.0} -> stagnant: ['A', 'B', 'C']
+      generation 4 fitness {} -> stagnant: []
+      generation 5 fitness {} -> stagnant: []
+      generation 6 fitness {} -> stagnant: []
+      generation 7 fitness {} -> stagnant: []
+   b) 'B' improves by 0.5 per generation but the leader improves by 1.0; species_elitism=1, max_stagnation=3
+      generation 0 fitness {'A': 5.0, 'B': 3.0, 'C': 2.0} -> stagnant: []
+      generation 1 fitness {'A': 6.0, 'B': 3.5, 'C': 2.0} -> stagnant: []
+      generation 2 fitness {'A': 7.0, 'B': 4.0, 'C': 2.0} -> stagnant: []
+      generation 3 fitness {'A': 8.0, 'B': 4.5, 'C': 2.0} -> stagnant: ['B', 'C']
+      generation 4 fitness {'A': 9.0} -> stagnant: []
+      generation 5 fitness {'A': 10.0} -> stagnant: []
+      generation 6 fitness {'A': 11.0} -> stagnant: []
+      generation 7 fitness {'A': 12.0} -> stagnant: []
+   c) nobody improves; species_elitism=1, max_stagnation=3 (C survives when it is not in the top 1?)
+      generation 0 fitness {'A': 5.0, 'B': 3.0, 'C': 2.0} -> stagnant: []
+      generation 1 fitness {'A': 5.0, 'B': 3.0, 'C': 2.0} -> stagnant: []
+      generation 2 fitness {'A': 5.0, 'B': 3.0, 'C': 2.0} -> stagnant: []
+      generation 3 fitness {'A': 5.0, 'B': 3.0, 'C': 2.0} -> stagnant: ['B', 'C']
+      generation 4 fitness {'A': 5.0} -> stagnant: []
+      generation 5 fitness {'A': 5.0} -> stagnant: []
+      generation 6 fitness {'A': 5.0} -> stagnant: []
+      generation 7 fitness {'A': 5.0} -> stagnant: []

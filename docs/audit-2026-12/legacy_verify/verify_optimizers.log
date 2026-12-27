@@ -1,0 +1,30 @@
+[OK] ada_belief_backprop.py:AdaBeliefBackprop loss 2.2829 -> 2.1139
+[OK] adafactor_backprop.py:AdaFactorBackprop loss 3.7093 -> 2.5278
+[OK] adagrad_backprop.py:AdagradBackprop loss 2.9007 -> 0.6728
+[OK] adagrad_norm_backprop.py:AdaGradNormBackprop loss 5.3643 -> 1.8275
+[OK] adahessian_backprop.py:AdaHessianBackprop loss 5.3150 -> 2.9082
+[OK] adam_backprop.py:AdamBackprop loss 4.5251 -> 0.0130
+[OK] adamw_backprop.py:AdamWBackprop loss 2.7013 -> 2.5903
+[OK] adan_backprop.py:AdanBackprop loss 6.6192 -> 6.4789
+[OK] adanorm_backprop.py:AdaNormBackprop loss 3.3469 -> 1.5835
+[OK] ftrl_proximal_backprop.py:FTRLProximalBackprop loss 3.7931 -> 1.4133
+[OK] gradient_descent_backprop.py:BackpropGD loss 5.8180 -> 0.0004
+[OK] irprop_plus_backprop.py:IRPropPlusBackprop loss 8.3492 -> 0.0011
+[OK] lamb_backprop.py:LAMBBackprop loss 6.3394 -> 5.7849
+[OK] lion_backprop.py:LionBackprop loss 5.1439 -> 5.1262
+[OK] lookahead_adam_backprop.py:LookaheadAdamBackprop loss 4.1702 -> 4.0615
+[OK] lookahead_rmsprop_backprop.py:LookaheadRMSPropBackprop loss 7.5367 -> 7.0275
+[OK] momentum_sgd_backprop.py:MomentumSGDBackprop loss 5.0467 -> 0.1158
+[OK] nesterov_sgd_backprop.py:NesterovSGDBackprop loss 2.9636 -> 0.0012
+[OK] qhadam_backprop.py:QHAdamBackprop loss 6.6274 -> 5.3847
+[OK] radam_backprop.py:RAdamBackprop loss 5.6970 -> 5.5873
+[OK] rmsprop_backprop.py:RMSPropBackprop loss 3.6859 -> 3.1742
+[OK] rmsprop_norm_backprop.py:RMSPropNormBackprop loss 5.5522 -> 4.0963
+[OK] rprop_backprop.py:RPropBackprop loss 5.2353 -> 0.0233
+[OK] scaled_signsgd_backprop.py:ScaledSignSGDBackprop loss 4.4095 -> 3.5818
+[OK] sgdw_backprop.py:SGDWBackprop loss 4.9679 -> 0.0412
+[OK] yogi_backprop.py:YogiBackprop loss 5.2137 -> 0.0105
+
+Summary:
+  26 optimizers passed
+  0 optimizers failed

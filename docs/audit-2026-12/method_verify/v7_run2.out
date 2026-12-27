@@ -1,0 +1,11 @@
+run 2: grid-tuned AdaBelief factor 30.0 lr 0.03; my rebuilt genome has the seed's shape: True; meta area -0.547820 vs tuned seed -0.547820 (equal: True)
+   60 evaluations in 22s, valid 52; top 3 (meta area, meta final, lr, beta1, beta2):
+      -0.6025 -0.1524 lr=0.02424 beta1=0.791 beta2=0.9576
+      -0.5991 -0.1483 lr=0.01516 beta1=0.678 beta2=0.9962
+      -0.5990 -0.1538 lr=0.02247 beta1=0.779 beta2=0.9970
+   held-out 30 steps: grid-tuned AdaBelief area 0.6040 val 0.6627 | README evolved area 0.579
+      control    area 0.5867 val 0.6796 capped 0
+      control vs grid (area)             first lower on 40/40, mean log difference -0.0291, bootstrap 95% [-0.0356, -0.0235], Wilcoxon p = 1.82e-12
+   held-out 150 steps: grid-tuned AdaBelief area 0.3323 val 1.0975 | README evolved area 0.253
+      control    area 0.3142 val 1.0997 capped 0
+      control vs grid (area)             first lower on 32/40, mean log difference -0.0560, bootstrap 95% [-0.0777, -0.0357], Wilcoxon p = 2.92e-06

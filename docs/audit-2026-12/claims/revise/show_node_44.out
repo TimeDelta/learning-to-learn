@@ -1,0 +1,6 @@
+parameter_update: activation identity, aggregation sum, bias 0, response 1, inputs [('n53', -0.0308)]
+next_state_0: activation identity, aggregation sum, bias 0, response 1, inputs [('n42', 0.8741)]
+next_state_1: activation identity, aggregation sum, bias 0, response 1, inputs [('n44', 0.6356)]
+n44: activation identity, aggregation sum, bias 0, response 1, inputs [('state_1', 0.999), ('n43', 0.001)]
+n43: activation square, aggregation sum, bias 0, response 1, inputs [('gradient', 0.6145), ('n42', -1.0912)]
+rule: (no expression printer)

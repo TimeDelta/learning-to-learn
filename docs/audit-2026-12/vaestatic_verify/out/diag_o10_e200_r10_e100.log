@@ -1,0 +1,59 @@
+checkpoint o10_e200.pt | epoch 200 | optimizer steps 2000 | active dims 16 of 16
+latents: fixed codes | pair distance min 8.111 median 12.021 max 14.725 | posterior noise norm mean 0.000 | centroid norm 2.71
+minimum node count forced at inference: 9
+
+== per-decision probabilities from the graph's own latent (verifier's re-implementation of the structure pass) ==
+rule        nodes | stop wrong | types wrong | true edges missed spurious | mean p(true edge) / p(non-edge) | P(exact count) | P(exact edges)
+sgd            13 |          0 |     0 of 13 |          2      1        0 |          0.666 / 0.001 |       8.09e-01 |      3.25e-01
+sign_sgd       15 |          0 |     0 of 15 |          4      3        0 |          0.258 / 0.000 |       8.71e-01 |      7.67e-06
+momentum       17 |          0 |     0 of 17 |          8      5        0 |          0.387 / 0.004 |       7.13e-01 |      8.18e-07
+nesterov       20 |          0 |     0 of 20 |         12      7        1 |          0.390 / 0.008 |       7.71e-01 |      1.82e-10
+adagrad        26 |          0 |     0 of 26 |         18     14        1 |          0.297 / 0.009 |       5.40e-01 |      2.20e-15
+rmsprop        26 |          0 |     0 of 26 |         18     15        1 |          0.274 / 0.009 |       5.08e-01 |      1.10e-15
+adam           44 |          0 |     4 of 44 |         40     36        0 |          0.191 / 0.010 |       5.03e-01 |      3.36e-46
+adamw          45 |          1 |     4 of 45 |         42     37        0 |          0.186 / 0.010 |       3.42e-01 |      3.01e-50
+adabelief      45 |          0 |     4 of 45 |         42     36        1 |          0.246 / 0.013 |       5.12e-01 |      9.76e-44
+lion           20 |          0 |     0 of 20 |         12      7        0 |          0.452 / 0.004 |       7.01e-01 |      5.02e-08
+graphs with every thresholded decision right: stop 9, types 7, edges 0, all three 0 of 10
+sgd        nodes  13 (target 13) | types exact True  | true edges missed  1 of  2, spurious   0 | readable True  same structure False repairs 1 | own pass agrees True
+sign_sgd   nodes  15 (target 15) | types exact True  | true edges missed  3 of  4, spurious   0 | readable True  same structure False repairs 3 | own pass agrees True
+momentum   nodes  17 (target 17) | types exact True  | true edges missed  5 of  8, spurious   0 | readable True  same structure False repairs 3 | own pass agrees True
+nesterov   nodes  20 (target 20) | types exact True  | true edges missed  7 of 12, spurious   1 | readable True  same structure False repairs 6 | own pass agrees True
+adagrad    nodes  26 (target 26) | types exact True  | true edges missed 14 of 18, spurious   1 | readable True  same structure False repairs 8 | own pass agrees True
+rmsprop    nodes  26 (target 26) | types exact True  | true edges missed 15 of 18, spurious   1 | readable True  same structure False repairs 9 | own pass agrees True
+adam       nodes  44 (target 44) | types exact False | true edges missed 36 of 40, spurious   0 | readable True  same structure False repairs 23 | own pass agrees True
+adamw      nodes  44 (target 45) | types exact False | true edges missed 37 of 42, spurious   0 | readable True  same structure False repairs 22 | own pass agrees True
+adabelief  nodes  45 (target 45) | types exact False | true edges missed 36 of 42, spurious   1 | readable True  same structure False repairs 23 | own pass agrees True
+lion       nodes  20 (target 20) | types exact True  | true edges missed  7 of 12, spurious   0 | readable True  same structure False repairs 6 | own pass agrees True
+thresholded decodes over 10 rules: exact node count 9 (within two: 10) | exact types 7 | exact edges 0 | exact nodes+types+edges 0 | same structure 0 (with zero repairs 0) | distinct decoded structures 10 | node counts [13, 15, 17, 20, 26, 44, 45] | 1 s
+verifier's own structure-only pass: distinct structures 10 | node counts [13, 15, 17, 20, 26, 44, 45]
+checkpoint r10_e100.pt | epoch 100 | optimizer steps 1000 | active dims 13 of 16
+latents: encoder means | pair distance min 0.001 median 0.945 max 2.617 | posterior noise norm mean 2.376 | centroid norm 8.23
+pairs of training graphs whose latent means are closer than 0.02: [('nesterov', 'lion', 0.014), ('adagrad', 'rmsprop', 0.001), ('adam', 'adamw', 0.02), ('adamw', 'adabelief', 0.002)]
+minimum node count forced at inference: 9
+
+== per-decision probabilities from the graph's own latent (verifier's re-implementation of the structure pass) ==
+rule        nodes | stop wrong | types wrong | true edges missed spurious | mean p(true edge) / p(non-edge) | P(exact count) | P(exact edges)
+sgd            13 |          1 |     4 of 13 |          2      2        2 |          0.083 / 0.043 |       4.34e-02 |      6.06e-05
+sign_sgd       15 |          1 |     2 of 15 |          4      0        0 |          0.752 / 0.030 |       1.10e-01 |      1.02e-02
+momentum       17 |          1 |     2 of 17 |          8      4        0 |          0.490 / 0.032 |       3.10e-02 |      8.39e-07
+nesterov       20 |          1 |     2 of 20 |         12      4        2 |          0.583 / 0.037 |       1.29e-01 |      4.69e-09
+adagrad        26 |          1 |     7 of 26 |         18      9        7 |          0.502 / 0.043 |       5.20e-02 |      4.47e-17
+rmsprop        26 |          1 |     7 of 26 |         18      9        7 |          0.502 / 0.043 |       5.20e-02 |      4.47e-17
+adam           44 |          1 |    18 of 44 |         40     29        7 |          0.368 / 0.034 |       6.97e-03 |      2.18e-46
+adamw          45 |          1 |    18 of 45 |         42     31        7 |          0.361 / 0.035 |       7.10e-03 |      4.94e-51
+adabelief      45 |          1 |    17 of 45 |         42     34       10 |          0.339 / 0.036 |       7.10e-03 |      9.08e-52
+lion           20 |          1 |     2 of 20 |         12      4        2 |          0.590 / 0.036 |       1.29e-01 |      5.35e-09
+graphs with every thresholded decision right: stop 0, types 0, edges 1, all three 0 of 10
+sgd        nodes 222 (target 13) | types exact False | true edges missed  2 of  2, spurious 859 | readable True  same structure False repairs 213 | own pass agrees False
+sign_sgd   nodes 222 (target 15) | types exact False | true edges missed  0 of  4, spurious 855 | readable True  same structure False repairs 213 | own pass agrees False
+momentum   nodes 222 (target 17) | types exact False | true edges missed  4 of  8, spurious 855 | readable True  same structure False repairs 213 | own pass agrees False
+nesterov   nodes 222 (target 20) | types exact False | true edges missed  4 of 12, spurious 851 | readable True  same structure False repairs 213 | own pass agrees False
+adagrad    nodes 222 (target 26) | types exact False | true edges missed  9 of 18, spurious 850 | readable True  same structure False repairs 213 | own pass agrees False
+rmsprop    nodes 222 (target 26) | types exact False | true edges missed  9 of 18, spurious 850 | readable True  same structure False repairs 213 | own pass agrees False
+adam       nodes 222 (target 44) | types exact False | true edges missed 29 of 40, spurious 848 | readable True  same structure False repairs 213 | own pass agrees False
+adamw      nodes 222 (target 45) | types exact False | true edges missed 31 of 42, spurious 848 | readable True  same structure False repairs 213 | own pass agrees False
+adabelief  nodes 222 (target 45) | types exact False | true edges missed 34 of 42, spurious 851 | readable True  same structure False repairs 213 | own pass agrees False
+lion       nodes 222 (target 20) | types exact False | true edges missed  4 of 12, spurious 851 | readable True  same structure False repairs 213 | own pass agrees False
+thresholded decodes over 10 rules: exact node count 0 (within two: 0) | exact types 0 | exact edges 0 | exact nodes+types+edges 0 | same structure 0 (with zero repairs 0) | distinct decoded structures 4 | node counts [222] | 39 s
+verifier's own structure-only pass: distinct structures 5 | node counts [222]

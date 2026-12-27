@@ -1,0 +1,17 @@
+unmodified module: return code 0: 15 passed in 18.86s
+[ 0] NOT DETECTED  seed sign_sgd: sign removed (becomes sgd)
+[ 1] NOT DETECTED  seed lion: sign removed
+[ 2] NOT DETECTED  seed lion: momentum ignored (becomes sign_sgd)
+[ 3] NOT DETECTED  seed lion: stored momentum uses beta1 instead of beta2
+[ 4] NOT DETECTED  seed adabelief: not centered (becomes adam)
+[ 5] NOT DETECTED  seed adabelief: (gradient + first moment) instead of (gradient - first moment)
+[ 6] NOT DETECTED  seed adamw: weight decay 0.005 instead of 0.01
+[ 7] NOT DETECTED  seed adam: epsilon 1e-5 instead of 1e-8
+[ 8] NOT DETECTED  seed rmsprop: epsilon inside the square root's input instead of added to the root
+[ 9] NOT DETECTED  EXPONENT_CLAMP 2 instead of 30 (Adam bias correction wrong from step 19)
+[10] detected      seed adam: second-moment bias correction uses beta1   <- FAILED test_first_part.py::test_seed_rule_matches_the_torch_optimizer[adam]
+[11] NOT DETECTED  interpreter: node response ignored
+[12] NOT DETECTED  interpreter: constant node skips its activation
+[13] NOT DETECTED  interpreter: disabled connections are evaluated
+
+13 of 14 faults not detected by the 15 tests in scope

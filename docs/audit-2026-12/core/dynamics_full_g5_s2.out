@@ -1,0 +1,31 @@
+variant=full generations=5 random_seed=2 (70s)
+generation: valid/population | valid genomes with the live structure of a seed | of those, counted as 'structurally new' by structure_signature | top 30% by fitness with a seed's live structure | best area
+   0: 42/60  seed-structure 32  mislabelled-new  8  top30% seed-structure 18/18  best meta-train area -0.2791
+   1: 48/60  seed-structure 31  mislabelled-new 12  top30% seed-structure 18/18  best meta-train area -0.2791
+   2: 44/60  seed-structure 28  mislabelled-new 16  top30% seed-structure 14/18  best meta-train area -0.2791
+   3: 38/60  seed-structure 21  mislabelled-new 11  top30% seed-structure 11/18  best meta-train area -0.2875
+   4: 45/60  seed-structure 18  mislabelled-new 13  top30% seed-structure 10/18  best meta-train area -0.2875
+
+ancestor seed of the genomes, per generation (whole population | top 30% by fitness):
+   0: {'sgd/none': 6, 'sign_sgd': 6, 'momentum': 6, 'nesterov': 6, 'adagrad': 6, 'rmsprop': 6, 'adam': 6, 'adamw': 6, 'adabelief': 6, 'lion': 6} | {'lion': 5, 'nesterov': 4, 'sgd/none': 3, 'adamw': 2, 'rmsprop': 2, 'adabelief': 1, 'adam': 1}
+   1: {'lion': 19, 'nesterov': 12, 'adabelief': 10, 'sgd/none': 9, 'adamw': 4, 'rmsprop': 4, 'adam': 2} | {'sgd/none': 7, 'lion': 3, 'nesterov': 3, 'adabelief': 2, 'rmsprop': 2, 'adam': 1}
+   2: {'adabelief': 17, 'rmsprop': 12, 'adam': 9, 'sgd/none': 8, 'lion': 8, 'nesterov': 6} | {'rmsprop': 4, 'lion': 4, 'nesterov': 4, 'adabelief': 3, 'sgd/none': 2, 'adam': 1}
+   3: {'adabelief': 25, 'lion': 15, 'rmsprop': 11, 'nesterov': 5, 'adam': 4} | {'lion': 6, 'rmsprop': 5, 'adabelief': 4, 'nesterov': 2, 'adam': 1}
+   4: {'rmsprop': 21, 'lion': 18, 'adabelief': 9, 'adam': 6, 'nesterov': 6} | {'rmsprop': 8, 'lion': 7, 'adabelief': 1, 'adam': 1, 'nesterov': 1}
+
+returned rule:
+  n42 = 0.9161*state_0 + 0.1667*gradient
+  n44 = 0.999*state_1 + -0.001402*square(gradient + -1*n42)
+  parameter_update = -0.03527*tanh((n42 * 0.9729*reciprocal(1 + -0.8187*exp(-0.1054*step))) * reciprocal(1e-08 + min(sqrt((n44 * reciprocal(1 + -1*exp(-0.001001*step)))))))
+  next_state_0 = 0.472*n42
+  next_state_1 = n44
+  structure_signature says structurally new: True
+  live structure equals the seed: none (new live structure)
+  rule_complexity 33; complexity of the live part 33
+  meta-train area log ratio -0.2875 (best tuned seed -0.2791)
+
+held-out, 30 steps, 40 problems: geometric-mean training area ratio / validation ratio
+  returned   area=0.6553 validation=0.7188
+  adabelief  area=0.6511 validation=0.7531   returned faster on 23/40 (p=0.826)
+  adam       area=0.6572 validation=0.7405   returned faster on 29/40 (p=0.0165)
+  sgd        area=0.6890 validation=0.6975   returned faster on 37/40 (p=5.03e-09)

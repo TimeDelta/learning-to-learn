@@ -1,0 +1,32 @@
+[   0.1s] family teacher_stream: 8 meta-training and 12 held-out problems
+[  17.8s] tuned 10 seeds x 10 factors
+  tuned factor (learning rate) per seed, by training area | by final validation:
+    sgd        3      (lr 0.3     ) | 3      (lr 0.3     )
+    sign_sgd   3      (lr 0.03    ) | 3      (lr 0.03    )
+    momentum   10     (lr 0.1     ) | 10     (lr 0.1     )
+    nesterov   10     (lr 0.1     ) | 10     (lr 0.1     )
+    adagrad    10     (lr 0.1     ) | 10     (lr 0.1     )
+    rmsprop    1      (lr 0.01    ) | 1      (lr 0.01    )
+    adam       30     (lr 0.03    ) | 100    (lr 0.1     )
+    adamw      30     (lr 0.03    ) | 100    (lr 0.1     )
+    adabelief  30     (lr 0.03    ) | 100    (lr 0.1     )
+    lion       300    (lr 0.03    ) EDGE | 300    (lr 0.03    ) EDGE
+[  24.8s] rule set: 29 seed variants + 12 valid, distinct children of 24 candidates
+[  42.8s] held-out evaluation done
+
+=== teacher_stream ===
+(A) seconds per rule evaluation (8 problems x 30 steps, flat parameters, validation at the end only): 0.162
+(B) ten tuned seeds on 12 held-out problems; log ratios; rule_sd = SD of seed means, problem_sd = SD of problem means, residual = seed x problem interaction SD
+    tuned by training_area    measured final_validation @30: rule_sd 0.218 range 0.635 | problem_sd 0.754 | residual 0.281 | paired SE 0.115 | pairs separated (Wilcoxon p<0.05) 25/45 | capped cells 0, floor-capped 0 | best nesterov -2.092, worst sign_sgd -1.457
+    tuned by training_area    measured training_area    @30: rule_sd 0.070 range 0.207 | problem_sd 0.509 | residual 0.077 | paired SE 0.032 | pairs separated (Wilcoxon p<0.05) 24/45 | capped cells 0, floor-capped 0 | best nesterov -1.026, worst momentum -0.819
+    tuned by final_validation measured final_validation @30: rule_sd 0.225 range 0.635 | problem_sd 0.724 | residual 0.277 | paired SE 0.113 | pairs separated (Wilcoxon p<0.05) 25/45 | capped cells 0, floor-capped 0 | best nesterov -2.092, worst sign_sgd -1.457
+    tuned by final_validation measured training_area    @30: rule_sd 0.079 range 0.207 | problem_sd 0.516 | residual 0.093 | paired SE 0.038 | pairs separated (Wilcoxon p<0.05) 25/45 | capped cells 0, floor-capped 0 | best nesterov -1.026, worst momentum -0.819
+    tuned by training_area    measured final_validation @90: rule_sd 0.444 range 1.173 | problem_sd 0.911 | residual 0.357 | pairs separated 29/45 | capped cells 0, floor-capped 0
+    area-tuned seeds, validation loss at 90 steps relative to 30 steps: geometric mean 0.400 ; cells where it rose by more than 1%: 0.03 ; cells above the initial value at 90 steps: 0.00
+(C) Spearman over 41 rules, meta-training problems, training area @30 vs final validation @30: 0.85 ; among the 20 rules with the best training area: 0.48
+(D) selection objective on the 8 meta-training problems @30 vs held-out final validation @30 (and held-out best validation), over 41 rules:
+    training_area    rho 0.81 (top half 0.77) ; rho with held-out best validation 0.77 ; split-half reliability 0.94 ; picks child4 of adagrad      -> held-out rank 7/41, regret 0.227
+    final_validation rho 0.93 (top half 0.71) ; rho with held-out best validation 0.93 ; split-half reliability 0.92 ; picks child3 of nesterov     -> held-out rank 2/41, regret 0.047
+    validation_area  rho 0.81 (top half 0.76) ; rho with held-out best validation 0.77 ; split-half reliability 0.93 ; picks child4 of adagrad      -> held-out rank 7/41, regret 0.227
+    best_validation  rho 0.84 (top half 0.50) ; rho with held-out best validation 0.89 ; split-half reliability 0.94 ; picks nesterov x10           -> held-out rank 1/41, regret 0.000
+[  42.9s] wrote /tmp/claude-0/s/053510900313/scratchpad/audit/tasks/q3_teacher_stream.json

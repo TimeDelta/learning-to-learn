@@ -1,0 +1,71 @@
+# Versions with which the test suite passes and the results in the README were produced:
+# Python 3.12.3 on Linux x86-64, CPU build of torch. Written by `pip freeze` on 25 December 2026. On 26 December
+# 2026 the pins of mlflow, pandas and the 49 packages that only they pulled in were removed with the TorchScript
+# pipeline, the only code that imported mlflow or pandas.
+#
+#     pip install --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt -c constraints-py312-cpu.txt
+#
+# The file constrains versions and installs nothing by itself. On another platform or Python version install
+# requirements.txt without it.
+aiohappyeyeballs==2.7.1
+aiohttp==3.14.5
+aiosignal==1.4.0
+astropy==7.2.4
+astropy-iers-data==0.2026.12.21.0.35.56
+attrs==26.1.0
+black==23.9.1
+certifi==2026.11.20
+charset-normalizer==3.5.3
+click==8.5.1
+cloudpickle==3.1.3
+contourpy==1.3.3
+coverage==7.18.0
+cycler==0.12.1
+fbm==0.3.0
+filelock==4.6.1
+fonttools==4.69.1
+frozenlist==1.8.0
+fsspec==2026.9.0
+idna==3.22
+iniconfig==2.3.1
+isort==5.12.0
+Jinja2==3.1.6
+joblib==1.6.0
+kiwisolver==1.5.1
+MarkupSafe==3.0.3
+matplotlib==3.11.2
+mpmath==1.3.0
+multidict==7.3.0
+mypy_extensions==1.2.0
+narwhals==2.31.0
+networkx==3.7
+numpy==1.26.4
+packaging==26.4
+pathspec==1.1.1
+pillow==13.0.0
+platformdirs==4.16.0
+pluggy==1.7.0
+propcache==0.5.4
+psutil==7.2.2
+pyentrp==2.3.0
+pyerfa==2.0.1.5
+Pygments==2.21.1
+pyparsing==3.3.4
+pytest==9.2.0
+pytest-cov==7.1.0
+python-dateutil==2.9.0.post0
+PyYAML==6.0.5
+requests==2.34.2
+ruff==0.17.8
+scikit-learn==1.10.0
+scipy==1.17.1
+six==1.17.0
+sympy==1.14.0
+threadpoolctl==3.8.0
+torch==2.15.0+cpu
+torch-geometric==2.8.1
+tqdm==4.70.2
+typing_extensions==4.16.0
+urllib3==2.8.1
+xxhash==4.1.0
+yarl==1.25.1

@@ -1,0 +1,14 @@
+compatibility_threshold 3.0, 5 generations, random seed 0
+after evolve()'s own speciate call, before generation 0: species 1, sizes [60]
+generation 0: valid 46/60, structurally new 17, best training_area log ratio -0.2791 (complexity 33)
+generation 0: species 1 sizes [60] | seeds with at least one unmixed descendant: 10 | seeds present in any ancestry: 10
+generation 1: valid 37/60, structurally new 16, best training_area log ratio -0.2791 (complexity 33)
+generation 1: species 1 sizes [60] | seeds with at least one unmixed descendant: 6 | seeds present in any ancestry: 8
+generation 2: valid 32/60, structurally new 21, best training_area log ratio -0.2791 (complexity 33)
+generation 2: species 1 sizes [60] | seeds with at least one unmixed descendant: 2 | seeds present in any ancestry: 7
+generation 3: valid 40/60, structurally new 32, best training_area log ratio -0.2797 (complexity 33)
+generation 3: species 1 sizes [60] | seeds with at least one unmixed descendant: 1 | seeds present in any ancestry: 7
+generation 4: valid 43/60, structurally new 34, best training_area log ratio -0.2805 (complexity 33)
+generation 4: species 1 sizes [60] | seeds with at least one unmixed descendant: 0 | seeds present in any ancestry: 7
+done in 73s
+exit 0

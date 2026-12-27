@@ -1,0 +1,10 @@
+sum|update| of the rule / sum|update| of the grid-tuned AdaBelief seed, same gradients, mean over 10 held-out problems
+  step                                                  1      2      3      5     10     15     20     30   log-log slope over steps 2..30
+  tuned adam seed                                    0.90   0.89   0.89   0.90   0.91   0.90   0.90   0.89   -0.00
+  hand-written adabelief * sqrt(step), factor 30     1.00   1.41   1.73   2.24   3.16   3.87   4.47   5.48    0.50
+  weights-only, 10 gen, seed 0                       1.56   1.66   1.74   2.01   3.36   5.49   8.36  14.62    0.96
+  weights-only, 8 gen, seed 1                        0.61   0.83   0.93   1.18   2.10   3.52   5.32   8.72    1.02
+  weights-only, 5 gen, seed 2                        0.63   0.83   0.88   0.99   1.23   1.55   1.92   3.04    0.52
+  full config, 8 gen, seed 0                         1.09   1.12   1.11   1.11   1.13   1.16   1.19   1.28    0.07
+  full config, 8 gen, seed 1 (max node)              0.54   0.84   1.05   1.37   1.80   1.98   2.12   2.28    0.34
+  full config, 5 gen, seed 2 (tanh node)             0.59   0.68   0.63   0.73   0.68   0.70   0.71   0.64    0.01

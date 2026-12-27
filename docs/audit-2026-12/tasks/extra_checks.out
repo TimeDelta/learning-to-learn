@@ -1,0 +1,10 @@
+(a) tuned SGD vs tuned Adam on the 20 problems (each with its own best single learning rate for that horizon and criterion)
+    H=  30 tuned for and measured by final_validation: mean log ratio SGD -0.367, Adam -0.361, Adam - SGD = +0.007 (SD of paired difference 0.030, Adam better on 6/20, Wilcoxon p = 0.143) ; SD between problems 0.557
+    H=  30 tuned for and measured by training_area   : mean log ratio SGD -0.366, Adam -0.423, Adam - SGD = -0.057 (SD of paired difference 0.104, Adam better on 14/20, Wilcoxon p = 0.00944) ; SD between problems 0.463
+    H= 150 tuned for and measured by final_validation: mean log ratio SGD -0.368, Adam -0.363, Adam - SGD = +0.005 (SD of paired difference 0.027, Adam better on 7/20, Wilcoxon p = 0.123) ; SD between problems 0.561
+    H= 150 tuned for and measured by training_area   : mean log ratio SGD -0.447, Adam -1.196, Adam - SGD = -0.749 (SD of paired difference 0.541, Adam better on 20/20, Wilcoxon p = 1.91e-06) ; SD between problems 0.571
+    H=1000 tuned for and measured by final_validation: mean log ratio SGD -0.368, Adam -0.364, Adam - SGD = +0.004 (SD of paired difference 0.012, Adam better on 7/20, Wilcoxon p = 0.216) ; SD between problems 0.552
+    H=1000 tuned for and measured by training_area   : mean log ratio SGD -0.796, Adam -2.689, Adam - SGD = -1.893 (SD of paired difference 0.694, Adam better on 20/20, Wilcoxon p = 1.91e-06) ; SD between problems 0.863
+(b) canonical_log_distance(values of shape (3,), best_values of shape (1,)) returns shape (3, 3) (a per-element result would have shape (3,))
+    values (4,2), best (2,) -> (4, 2)
+(c) HurstTargetTimeSeriesTransformTask.random_init(num_samples=6) built in 7.7 s; inputs (4, 133, 7) outputs (4, 133, 7); features finite: True; num_output_features 7

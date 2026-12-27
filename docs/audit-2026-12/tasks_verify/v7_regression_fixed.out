@@ -1,0 +1,12 @@
+[  32s] regression_fixed tuned (meta seed 1000, held seed 2000000)
+[  76s] seed variants: 33 in the auditor-style set, 78 valid seed x factor variants
+seed variants only         n=33 | C 0.32 [top -0.58] | D area 0.47 [-0.48] pick rank 26 regret 0.076 (adabelief x30) | D final 0.82 [0.73] rank  5 regret 0.004 | D val-area 0.74 rank 12 | D best-val 0.00 [-0.63] rank 26 regret 0.076
+all valid seed x factor    n=78 | C 0.81 [top 0.06] | D area 0.86 [0.50] pick rank 34 regret 0.076 (adabelief x30) | D final 0.93 [0.65] rank  5 regret 0.004 | D val-area 0.87 rank 12 | D best-val 0.86 [0.10] rank 34 regret 0.076
+with children, seed 100    n=45 | C 0.35 [top -0.54] | D area 0.54 [-0.18] pick rank 36 regret 0.076 (adabelief x30) | D final 0.79 [0.59] rank 27 regret 0.048 | D val-area 0.75 rank 11 | D best-val 0.11 [-0.64] rank 36 regret 0.076
+with children, seed 101    n=40 | C 0.40 [top -0.55] | D area 0.54 [-0.37] pick rank 31 regret 0.080 (adabelief x30) | D final 0.85 [0.74] rank  7 regret 0.009 | D val-area 0.78 rank 15 | D best-val 0.06 [-0.67] rank 31 regret 0.080
+with children, seed 102    n=42 | C 0.42 [top -0.57] | D area 0.59 [-0.26] pick rank 30 regret 0.076 (adabelief x30) | D final 0.85 [0.73] rank  5 regret 0.004 | D val-area 0.80 rank 14 | D best-val 0.26 [-0.48] rank 10 regret 0.006
+with children, seed 103    n=43 | C 0.47 [top -0.25] | D area 0.57 [-0.07] pick rank 33 regret 0.076 (adabelief x30) | D final 0.84 [0.64] rank  5 regret 0.004 | D val-area 0.79 rank 17 | D best-val 0.19 [-0.58] rank 33 regret 0.076
+with children, seed 104    n=44 | C 0.36 [top -0.35] | D area 0.50 [-0.15] pick rank 35 regret 0.076 (adabelief x30) | D final 0.86 [0.76] rank  3 regret 0.002 | D val-area 0.75 rank 11 | D best-val -0.03 [-0.56] rank 35 regret 0.076
+with children, seed 105    n=45 | C 0.40 [top -0.39] | D area 0.54 [-0.31] pick rank 36 regret 0.078 (adabelief x30) | D final 0.84 [0.76] rank  4 regret 0.002 | D val-area 0.78 rank  4 | D best-val 0.04 [-0.58] rank 36 regret 0.078
+over 6 child draws: C 0.35..0.47 (mean 0.40) ; C top half -0.57..-0.25 (mean -0.44) ; D area 0.50..0.59 (mean 0.55) ; D final 0.79..0.86 (mean 0.84) ; D best-val -0.03..0.26 (mean 0.11) ; rank of the best-training-area rule 30..36 ; its regret 0.076..0.080
+[ 138s] done

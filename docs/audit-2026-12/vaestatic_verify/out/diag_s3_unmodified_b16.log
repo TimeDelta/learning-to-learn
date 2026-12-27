@@ -1,0 +1,45 @@
+checkpoint s3_unmodified_b16.pt | epoch 1000 | optimizer steps 1000 | active dims 9 of 16
+latents: encoder means | pair distance min 0.839 median 1.385 max 2.202 | posterior noise norm mean 0.835 | centroid norm 7.21
+pairs of training graphs whose latent means are closer than 0.02: []
+minimum node count forced at inference: 9
+
+== per-decision probabilities from the graph's own latent (verifier's re-implementation of the structure pass) ==
+rule        nodes | stop wrong | types wrong | true edges missed spurious | mean p(true edge) / p(non-edge) | P(exact count) | P(exact edges)
+sgd            13 |          0 |     0 of 13 |          2      0        0 |          0.807 / 0.001 |       8.34e-01 |      6.09e-01
+sign_sgd       15 |          0 |     0 of 15 |          4      0        0 |          0.804 / 0.002 |       6.84e-01 |      3.38e-01
+momentum       17 |          0 |     0 of 17 |          8      1        0 |          0.744 / 0.006 |       7.76e-01 |      3.06e-02
+graphs with every thresholded decision right: stop 3, types 3, edges 2, all three 2 of 3
+
+== free-running decode from the graph's own latent ==
+rule       | sampled x20: exact count, exact types, exact edges, readable, same structure | thresholded: nodes/target types_ok missing/extra readable same repairs | agrees with verifier's own greedy pass
+sgd        | 18 18 14 16 15 |  13/13 True   0/  0 True  True  {'second claim on an output slot made hidden': 2, 'missing state output added as constant zero': 2} | True | expected from probabilities: count 16.7, edges 12.2
+      node  8 target {'weight_sign': -1.0, 'weight_log10': -0.5228787452803375} decoded {'weight_log10': 0.55, 'weight_sign': 0.55}
+      node  9 target {'bias_sign': 0.0, 'bias_log10': 0.0, 'response': 1.0, 'output_slot': 0.0} decoded {'bias_log10': 0.22, 'bias_sign': 0.22, 'output_slot': 0.22, 'response': 0.22}
+      node 10 target {'bias_sign': 0.0, 'bias_log10': 0.0, 'response': 1.0, 'output_slot': 1.0} decoded {'bias_log10': 0.55, 'bias_sign': 0.55, 'output_slot': 0.55, 'response': 0.55}
+      node 11 target {'bias_sign': 0.0, 'bias_log10': 0.0, 'response': 1.0, 'output_slot': 2.0} decoded {'bias_log10': 0.55, 'bias_sign': 0.55, 'output_slot': 0.55, 'response': 0.55}
+      node 12 target {'bias_sign': 0.0, 'bias_log10': 0.0, 'response': 1.0, 'output_slot': 3.0} decoded {'bias_log10': 0.55, 'bias_sign': 0.55, 'output_slot': 0.55, 'response': 0.55}
+sign_sgd   | 13 13  7 18  0 |  15/15 True   0/  0 True  False {'second claim on an output slot made hidden': 3, 'missing state output added as constant zero': 2} | True | expected from probabilities: count 13.7, edges 6.8
+      node  8 target {'bias_sign': 0.0, 'bias_log10': 0.0, 'response': 1.0, 'output_slot': 1.0} decoded {'bias_log10': 0.55, 'bias_sign': 0.55, 'output_slot': 0.55, 'response': 0.55}
+      node  9 target {'bias_sign': 0.0, 'bias_log10': 0.0, 'response': 1.0, 'output_slot': 2.0} decoded {'bias_log10': 0.55, 'bias_sign': 0.55, 'output_slot': 0.55, 'response': 0.55}
+      node 10 target {'bias_sign': 0.0, 'bias_log10': 0.0, 'response': 1.0, 'output_slot': 3.0} decoded {'bias_log10': 0.55, 'bias_sign': 0.55, 'output_slot': 0.55, 'response': 0.55}
+      node 11 target {'weight_sign': 1.0, 'weight_log10': 0.0} decoded {'weight_log10': 0.55, 'weight_sign': 0.55}
+      node 12 target {'bias_sign': 0.0, 'bias_log10': 0.0, 'response': 1.0, 'output_slot': -1.0} decoded {'bias_log10': 0.22, 'bias_sign': 0.22, 'output_slot': 0.22, 'response': 0.22}
+      node 13 target {'weight_sign': -1.0, 'weight_log10': -2.0} decoded {'weight_log10': -1.02, 'weight_sign': -1.02}
+      node 14 target {'bias_sign': 0.0, 'bias_log10': 0.0, 'response': 1.0, 'output_slot': 0.0} decoded {'bias_log10': 0.35, 'bias_sign': 0.35, 'output_slot': 0.35, 'response': 0.35}
+momentum   | 16 16  0 20  0 |  17/17 True   1/  0 True  False {'second claim on an output slot made hidden': 3, 'missing state output added as constant zero': 2, 'weight node without a source or a target dropped': 1} | True | expected from probabilities: count 15.5, edges 0.6
+      node  8 target {'bias_sign': 0.0, 'bias_log10': 0.0, 'response': 1.0, 'output_slot': 2.0} decoded {'bias_log10': 0.55, 'bias_sign': 0.55, 'output_slot': 0.55, 'response': 0.55}
+      node  9 target {'bias_sign': 0.0, 'bias_log10': 0.0, 'response': 1.0, 'output_slot': 3.0} decoded {'bias_log10': 0.55, 'bias_sign': 0.55, 'output_slot': 0.55, 'response': 0.55}
+      node 10 target {'weight_sign': 1.0, 'weight_log10': -0.045757490560675115} decoded {'weight_log10': 0.55, 'weight_sign': 0.55}
+      node 11 target {'weight_sign': 1.0, 'weight_log10': 0.0} decoded {'weight_log10': 0.55, 'weight_sign': 0.55}
+      node 12 target {'bias_sign': 0.0, 'bias_log10': 0.0, 'response': 1.0, 'output_slot': -1.0} decoded {'bias_log10': -0.13, 'bias_sign': -0.13, 'output_slot': -0.13, 'response': -0.13}
+      node 13 target {'weight_sign': -1.0, 'weight_log10': -0.5228787452803376} decoded {'weight_log10': -0.41, 'weight_sign': -0.41}
+      node 14 target {'bias_sign': 0.0, 'bias_log10': 0.0, 'response': 1.0, 'output_slot': 0.0} decoded {'bias_log10': 0.29, 'bias_sign': 0.29, 'output_slot': 0.29, 'response': 0.29}
+      node 15 target {'weight_sign': 1.0, 'weight_log10': 0.0} decoded {'weight_log10': 0.55, 'weight_sign': 0.55}
+      node 16 target {'bias_sign': 0.0, 'bias_log10': 0.0, 'response': 1.0, 'output_slot': 1.0} decoded {'bias_log10': 0.55, 'bias_sign': 0.55, 'output_slot': 0.55, 'response': 0.55}
+same structure: sampled 15 of 60 decodes | thresholded 1 of 3 graphs (0 with zero bridge repairs) | thresholded with exact nodes+types+edges 2 of 3
+distinct thresholded decodes (node types + edges) over the 3 training graphs: 3
+decoded nodes with >= 2 attributes: 446 | of these, all attribute values bit-identical: 446
+
+real	0m9.317s
+user	0m4.587s
+sys	0m0.221s

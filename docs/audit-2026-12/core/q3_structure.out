@@ -1,0 +1,24 @@
+/home/user/.venvs/ltl/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+=== 1. node keys ===
+  hidden keys over the ten seeds: 52 keys, 52 distinct, range 4..55
+  first key handed out by genome_config.get_new_node_key after build_seed_genomes: 56
+  new hidden key in a child of sgd: 57; after a second build_seed_genomes, new hidden key in a child of lion: 56
+  -> unrelated nodes share a key: False
+  mutating the older child again raises AssertionError in get_new_node_key (AssertionError())
+
+=== 2. attributes learning_rate_connection_keys / seed_name on children ===
+  child made the way neat.DefaultReproduction.reproduce makes it (genome_type(key).configure_crossover): has learning_rate_connection_keys=False, has seed_name=False
+  scale_learning_rate(child, 0.1) leaves every weight unchanged (silent no-op): True
+  deepcopy+mutate children (generation 0 of evolve): 1000; learning-rate key deleted in 44, learning-rate edge disabled (split by add_node or flipped) in 52; scale_learning_rate raises KeyError for 44
+
+=== 3. crossover between two different seeds ===
+  90 ordered seed pairs: child identical to the fitter parent in 90, anything else in 0; connection keys shared between the two parents, summed over pairs: 0
+
+=== 4. speciation of generation 0 under neat-config-update-rules ===
+  genome.distance between default seeds: min 1.450 (sgd, momentum), max 3.500 (adamw, adabelief); compatibility_threshold = 3.0
+  the same with learning rates scaled by 0.01 or 300 (extremes of LEARNING_RATE_FACTORS): max 3.500
+  species formed from a generation-0 population built like evolve(): 2 (sizes [54, 6])
+
+=== 5. structural validity of mutated children (1 to 8 successive mutate() calls) ===
+  600 children: {'missing output node': 0, 'dangling connection endpoint': 0, 'connection into an input pin': 0, 'connection between two outputs': 0, 'interpreter raised': 0, 'wrong output shape': 0}

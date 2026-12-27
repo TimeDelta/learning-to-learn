@@ -1,0 +1,35 @@
+family regression_repaired1 meta-seed 1000 held-seed 2000000 child-seed 5 factors [30.0, 100.0, 300.0]
+[ 25.3s] tuned
+tuned factor by training area / by final validation:
+   sgd        x1       (lr 0.1     ) | x3       (lr 0.3     )
+   sign_sgd   x0.3     (lr 0.003   ) | x0.3     (lr 0.003   )
+   momentum   x10      (lr 0.1     ) | x10      (lr 0.1     )
+   nesterov   x10      (lr 0.1     ) | x10      (lr 0.1     )
+   adagrad    x1       (lr 0.01    ) | x10      (lr 0.1     )
+   rmsprop    x0.1     (lr 0.001   ) | x1       (lr 0.01    )
+   adam       x10      (lr 0.01    ) | x30      (lr 0.03    )
+   adamw      x10      (lr 0.01    ) | x30      (lr 0.03    )
+   adabelief  x10      (lr 0.01    ) | x30      (lr 0.03    )
+   lion       x100     (lr 0.01    ) | x30      (lr 0.003   )
+seeds at the last grid factor: by training area [] ; by final validation []
+[ 33.1s] rule set: 32 seed variants + 12 children
+[ 55.5s] held-out done
+
+(A) seconds per rule evaluation (8 problems x 30 steps, one vector, validation at the end): CPU 0.091 wall 0.184
+(B) ten tuned seeds on 12 held-out problems (log ratios)
+    tuned by training_area    measured final_validation @30: rule_sd 0.152 range 0.606 | problem_sd 1.147 | residual 0.183 | separated 21/45 | capped 0 floor-capped 0 | best nesterov -2.776 worst lion -2.170
+    tuned by training_area    measured training_area    @30: rule_sd 0.156 range 0.549 | problem_sd 0.678 | residual 0.162 | separated 26/45 | capped 0 floor-capped 0 | best nesterov -1.912 worst sign_sgd -1.363
+    tuned by final_validation measured final_validation @30: rule_sd 0.137 range 0.448 | problem_sd 1.182 | residual 0.206 | separated 15/45 | capped 0 floor-capped 0 | best nesterov -2.776 worst lion -2.327
+    tuned by final_validation measured training_area    @30: rule_sd 0.378 range 1.014 | problem_sd 0.660 | residual 0.372 | separated 30/45 | capped 0 floor-capped 0 | best nesterov -1.912 worst rmsprop -0.898
+    tuned by training_area    measured final_validation @90: rule_sd 0.195 range 0.581 | problem_sd 1.230 | residual 0.176 | separated 30/45 | capped 0 floor-capped 0
+    unclipped final-validation log ratio of area-tuned seeds: @30 min -4.29, 5% quantile -3.72, cells below -log(1000): 0, cells with loss exactly 0: 0 ; @90 min -4.45, 5% quantile -4.15, below -log(1000): 0, exactly 0: 0
+    ranking of seed means @30 with clip at -log(1000): ['nesterov', 'adabelief', 'adamw', 'adam', 'rmsprop', 'adagrad', 'momentum', 'sign_sgd', 'sgd', 'lion']
+    ranking of seed means @30 with floor log(1e-12)  : ['nesterov', 'adabelief', 'adamw', 'adam', 'rmsprop', 'adagrad', 'momentum', 'sign_sgd', 'sgd', 'lion'] ; Spearman between the two 1.00
+    area-tuned seeds, validation @90 / @30: geometric mean 0.795 ; cells rising by more than 1%: 0.07 ; cells above the initial value @90: 0.04 ; cells used 120 of 120
+(C) Spearman(training area, final validation) on meta-training problems over 44 rules: 0.68 ; best half by training area (22 rules): 0.38
+(D) objective on meta-training problems vs held-out final validation, 44 rules
+    training_area    rho 0.64 (top half 0.25) ; rho with held-out best validation 0.66 ; rho with the same objective held-out 0.85 ; split-half 0.76 ; picks nesterov x10           rank 1/44 regret 0.000
+    final_validation rho 0.94 (top half 0.77) ; rho with held-out best validation 0.92 ; rho with the same objective held-out 0.94 ; split-half 0.85 ; picks rmsprop x1             rank 2/44 regret 0.063
+    validation_area  rho 0.67 (top half 0.39) ; rho with held-out best validation 0.68 ; rho with the same objective held-out 0.87 ; split-half 0.75 ; picks nesterov x10           rank 1/44 regret 0.000
+    best_validation  rho 0.90 (top half 0.69) ; rho with held-out best validation 0.97 ; rho with the same objective held-out 0.97 ; split-half 0.88 ; picks adabelief x30          rank 5/44 regret 0.100
+[ 55.8s] wrote /tmp/claude-0/s/053510900313/scratchpad/audit/tasks_verify/v6_regression_repaired1.json

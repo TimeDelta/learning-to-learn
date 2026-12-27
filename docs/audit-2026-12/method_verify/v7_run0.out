@@ -1,0 +1,32 @@
+run 0: grid-tuned AdaBelief factor 30.0 lr 0.03; my rebuilt genome has the seed's shape: True; meta area -0.279055 vs tuned seed -0.279055 (equal: True)
+   60 evaluations in 49s, valid 53; top 3 (meta area, meta final, lr, beta1, beta2):
+      -0.3014 -0.1684 lr=0.01516 beta1=0.678 beta2=0.9962
+      -0.2990 -0.1419 lr=0.02424 beta1=0.791 beta2=0.9576
+      -0.2979 -0.1520 lr=0.02247 beta1=0.779 beta2=0.9970
+   auditor's 240-evaluation setting lr=0.04024 beta1=0.6987 beta2=0.5706 eps=6.59e-08: my meta area -0.3284 (auditor -0.3284), meta final -0.0309 valid True
+   held-out 30 steps: grid-tuned AdaBelief area 0.6511 val 0.7531 | README evolved area 0.595
+      control    area 0.6385 val 0.7503 capped 0
+      evolved    area 0.5954 val 0.8945 capped 0
+      auditor240 area 0.6095 val 0.8345 capped 0
+      control vs grid (area)             first lower on 36/40, mean log difference -0.0196, bootstrap 95% [-0.0252, -0.0141], Wilcoxon p = 1.63e-07
+      evolved vs control (area)          first lower on 28/40, mean log difference -0.0699, bootstrap 95% [-0.1056, -0.0335], Wilcoxon p = 0.000891
+      evolved vs control (validation)    first lower on  2/40, mean log difference +0.1758, bootstrap 95% [+0.1361, +0.2157], Wilcoxon p = 7.82e-11
+      share of grid->evolved area gap closed by control: 22%
+      evolved vs auditor240 (area)       first lower on 30/40, mean log difference -0.0233, bootstrap 95% [-0.0479, +0.0002], Wilcoxon p = 0.0321
+      evolved vs auditor240 (validation) first lower on  8/40, mean log difference +0.0694, bootstrap 95% [+0.0385, +0.1004], Wilcoxon p = 5.08e-05
+      share of grid->evolved area gap closed by auditor240: 74%
+      auditor240 vs grid (area)          first lower on 29/40, mean log difference -0.0661, bootstrap 95% [-0.0897, -0.0431], Wilcoxon p = 7.51e-06
+      evolved vs grid (area)             first lower on 32/40, mean log difference -0.0895, bootstrap 95% [-0.1247, -0.0552], Wilcoxon p = 1.95e-05
+   held-out 150 steps: grid-tuned AdaBelief area 0.3256 val 1.3631 | README evolved area 0.233
+      control    area 0.3471 val 1.2037 capped 0
+      evolved    area 0.2331 val 1.3016 capped 0
+      auditor240 area 0.2578 val 1.3259 capped 0
+      control vs grid (area)             first lower on 13/40, mean log difference +0.0639, bootstrap 95% [+0.0348, +0.0939], Wilcoxon p = 0.000206
+      evolved vs control (area)          first lower on 39/40, mean log difference -0.3982, bootstrap 95% [-0.4574, -0.3378], Wilcoxon p = 3.64e-12
+      evolved vs control (validation)    first lower on 13/40, mean log difference +0.0782, bootstrap 95% [-0.0172, +0.1721], Wilcoxon p = 0.0703
+      share of grid->evolved area gap closed by control: -19%
+      evolved vs auditor240 (area)       first lower on 36/40, mean log difference -0.1009, bootstrap 95% [-0.1369, -0.0674], Wilcoxon p = 7.28e-08
+      evolved vs auditor240 (validation) first lower on 21/40, mean log difference -0.0185, bootstrap 95% [-0.0749, +0.0329], Wilcoxon p = 0.527
+      share of grid->evolved area gap closed by auditor240: 70%
+      auditor240 vs grid (area)          first lower on 38/40, mean log difference -0.2334, bootstrap 95% [-0.2773, -0.1910], Wilcoxon p = 1.27e-11
+      evolved vs grid (area)             first lower on 40/40, mean log difference -0.3343, bootstrap 95% [-0.3803, -0.2866], Wilcoxon p = 1.82e-12

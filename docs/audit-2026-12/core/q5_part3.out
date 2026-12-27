@@ -1,0 +1,15 @@
+[28] NOT DETECTED  activation exp without the clamp
+[29] NOT DETECTED  scale_learning_rate scales every connection
+[30] NOT DETECTED  scale_learning_rate: adamw weight-decay edge is not a learning-rate edge
+[31] NOT DETECTED  rule_complexity counts disabled edges
+[32] NOT DETECTED  rule_complexity ignores hidden nodes
+[33] NOT DETECTED  required_node_keys follows disabled connections
+[34] NOT DETECTED  build_seed_genomes does not move the node counter past the seed keys
+[35] NOT DETECTED  seeds share hidden node keys (each seed restarts its counter)
+[36] NOT DETECTED  describe_update_rule drops the node bias
+[37] NOT DETECTED  weight mutation ignores weight_min_value / weight_max_value
+[38] NOT DETECTED  weight mutation flips the sign half of the time
+[39] NOT DETECTED  weight mutation is additive N(0, 0.35) (the problem the class exists to avoid)
+[40] NOT DETECTED  weight mutation never changes a weight
+
+13 of 13 faults not detected by the 15 tests in scope

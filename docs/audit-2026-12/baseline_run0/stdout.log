@@ -1,0 +1,34 @@
+
+Evolved rule (structurally new: True):
+n42 = 0.8421*state_0 + 0.0397*gradient
+n44 = max(0.9991*state_1, 0.000209*square(-0.003262 + 1.093*gradient + -0.478*n42 + 1.188*max(0.8697*gradient)))
+n50 = 1.464*n44 * 0.9569*reciprocal(0.9969 + -1.891*exp(max(-0.001643*step)))
+parameter_update = -0.01566*(-0.00209 + 0.792*(0.8901*n42 * 0.8276*reciprocal(1.014)) * 0.672*reciprocal(1e-08 + 0.9053*sqrt(0.2947*n50 + -0.3651*n50)))
+next_state_0 = 0.9575*n42
+next_state_1 = 0.7238*n44
+
+held_out_30_steps: geometric means of (mean training loss / initial training loss) and of (final validation loss / initial validation loss)
+  evolved    area=0.5954 validation=0.8945 complexity=38
+  adabelief  area=0.6511 validation=0.7531 complexity=33  evolved faster on 32/40 (p=1.95e-05), lower validation on 2/40 (p=3.77e-10)
+  adam       area=0.6572 validation=0.7405 complexity=32  evolved faster on 32/40 (p=1.43e-05), lower validation on 2/40 (p=1e-10)
+  adamw      area=0.6574 validation=0.7401 complexity=33  evolved faster on 32/40 (p=1.43e-05), lower validation on 2/40 (p=1e-10)
+  rmsprop    area=0.6679 validation=0.7030 complexity=14  evolved faster on 28/40 (p=0.000108), lower validation on 3/40 (p=1.27e-10)
+  adagrad    area=0.6681 validation=0.7019 complexity=14  evolved faster on 28/40 (p=0.000108), lower validation on 2/40 (p=7.82e-11)
+  nesterov   area=0.6839 validation=0.6969 complexity= 8  evolved faster on 30/40 (p=1.22e-05), lower validation on 2/40 (p=1e-10)
+  lion       area=0.6865 validation=0.7202 complexity= 8  evolved faster on 36/40 (p=1.94e-09), lower validation on 5/40 (p=1.58e-08)
+  sgd        area=0.6890 validation=0.6975 complexity= 1  evolved faster on 32/40 (p=2.04e-06), lower validation on 2/40 (p=9.75e-10)
+  sign_sgd   area=0.7017 validation=0.7171 complexity= 3  evolved faster on 37/40 (p=6e-11), lower validation on 6/40 (p=3.14e-07)
+  momentum   area=1.0590 validation=1.0961 complexity= 5  evolved faster on 38/40 (p=1.82e-11), lower validation on 3/40 (p=1.86e-06)
+
+held_out_150_steps: geometric means of (mean training loss / initial training loss) and of (final validation loss / initial validation loss)
+  evolved    area=0.2331 validation=1.3016 complexity=38
+  adabelief  area=0.3256 validation=1.3631 complexity=33  evolved faster on 40/40 (p=1.82e-12), lower validation on 22/40 (p=0.295)
+  adam       area=0.3425 validation=1.3243 complexity=32  evolved faster on 40/40 (p=1.82e-12), lower validation on 19/40 (p=0.879)
+  adamw      area=0.3444 validation=1.3057 complexity=33  evolved faster on 40/40 (p=1.82e-12), lower validation on 19/40 (p=0.973)
+  lion       area=0.4707 validation=1.0748 complexity= 8  evolved faster on 40/40 (p=1.82e-12), lower validation on 10/40 (p=0.000379)
+  rmsprop    area=0.5524 validation=0.7996 complexity=14  evolved faster on 40/40 (p=1.82e-12), lower validation on 1/40 (p=1.27e-10)
+  adagrad    area=0.5559 validation=0.7901 complexity=14  evolved faster on 40/40 (p=1.82e-12), lower validation on 1/40 (p=1.27e-10)
+  nesterov   area=0.5878 validation=0.8359 complexity= 8  evolved faster on 40/40 (p=1.82e-12), lower validation on 4/40 (p=5.06e-08)
+  sign_sgd   area=0.6027 validation=0.7618 complexity= 3  evolved faster on 40/40 (p=1.82e-12), lower validation on 2/40 (p=1.82e-11)
+  sgd        area=0.6352 validation=0.7202 complexity= 1  evolved faster on 40/40 (p=1.82e-12), lower validation on 1/40 (p=3.46e-11)
+  momentum   area=1.4494 validation=2.5094 complexity= 5  evolved faster on 40/40 (p=1.82e-12), lower validation on 13/40 (p=0.314)

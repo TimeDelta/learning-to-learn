@@ -1,0 +1,18 @@
+built: tuning 88 s, scoring 139 s
+rules 300 valid 160 | train 240 test 60 | LOG_RATIO_CAP 6.9078
+ridge reference exactly as the script computes it: Spearman on test = 0.3430  (README: 0.34)
+test rules: valid 25, invalid 35, area exactly at the cap 14, area >= 0 34
+  area log ratio of valid test rules: min -0.720 median -0.560 max -0.038
+  area log ratio of invalid test rules: min -0.213 median 2.808 max 6.908
+  all train rules: valid 135/240, at cap 34
+ridge Spearman: all test 0.343 (n=60); valid-only 0.128 (n=25); invalid-only 0.545 (n=35)
+Spearman of the 0/1 indicator 'rule is invalid' with the actual area, all test rules: 0.852
+Spearman of the 0/1 indicator 'area at the cap' with the actual area, all test rules: 0.738
+ridge AUC for invalid-versus-valid on test: 0.585
+head target sign*log1p(exp(area)): valid rules in [0.396, 0.674]; at-cap rules 6.909; share of the target's variance (test) that is between valid and invalid groups: 0.362
+share of the RANK variance of the actual area that is between valid and invalid groups: 0.716
+bootstrap 95% interval of the ridge Spearman (resampling the 60 test rules): [0.113, 0.533]
+Fisher interval for rho=0.31, n=60: [0.053, 0.528]
+ridge Spearman over 20 random 80/20 splits: all rules mean 0.218 sd 0.069 min 0.083 max 0.374; valid-only mean 0.045 sd 0.214
+held-out rules whose structure (constants ignored) also occurs among training rules: 10/60; equal to a training rule at 1 decimal of log10: 2/60
+distinct structures among all 300 rules: 256

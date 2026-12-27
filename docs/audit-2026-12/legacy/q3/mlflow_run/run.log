@@ -1,0 +1,96 @@
+/home/user/.venvs/ltl/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+/home/user/.venvs/ltl/lib/python3.12/site-packages/torch/jit/_script.py:1491: FutureWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+  warnings.warn(
+2026-12-25 04:50:45 [INFO] genome: setting compatibility_disjoint_coefficient to 1.0
+2026-12-25 04:50:45 [INFO] genome: setting compatibility_weight_coefficient to 0.5
+2026-12-25 04:50:45 [INFO] genome: setting attribute_add_prob to 0.03
+2026-12-25 04:50:45 [INFO] genome: setting attribute_delete_prob to 0.03
+2026-12-25 04:50:45 [INFO] genome: setting conn_add_prob to 0.5
+2026-12-25 04:50:45 [INFO] genome: setting conn_delete_prob to 0.05
+2026-12-25 04:50:45 [INFO] genome: setting node_add_prob to 0.2
+2026-12-25 04:50:45 [INFO] genome: setting node_delete_prob to 0.02
+2026-12-25 04:50:45 [INFO] genome: setting single_structural_mutation to False
+2026-12-25 04:50:45 [INFO] genome: setting structural_mutation_surer to default
+2026-12-25 04:50:45 [INFO] genome: setting num_inputs to 3
+2026-12-25 04:50:45 [INFO] genome: setting num_outputs to 1
+2026-12-25 04:50:45 [INFO] genome: setting node_type_default to random
+2026-12-25 04:50:45 [INFO] genome: setting node_type_options to ['aten::add', 'aten::sub', 'aten::mul', 'aten::div', 'aten::pow', 'aten::matmul', 'aten::transpose', 'aten::max', 'aten::min', 'aten::sum', 'aten::len', 'aten::grad', 'prim::Constant', 'prim::ListConstruct', 'prim::DictConstruct', 'prim::Loop', 'prim::GetAttr', 'prim::SetAttr', 'prim::min', 'tensor']
+2026-12-25 04:50:45 [INFO] genome: setting node_type_mutate_rate to 0.01
+2026-12-25 04:50:45 [INFO] genome: setting attribute_add_prob_default to 1.0
+2026-12-25 04:50:45 [INFO] genome: setting attribute_add_prob_init_mean to 0.0
+2026-12-25 04:50:45 [INFO] genome: setting attribute_add_prob_init_stdev to 1.0
+2026-12-25 04:50:45 [INFO] genome: setting attribute_add_prob_init_type to gaussian
+2026-12-25 04:50:45 [INFO] genome: setting attribute_add_prob_replace_rate to 0.03
+2026-12-25 04:50:45 [INFO] genome: setting attribute_add_prob_mutate_rate to 0.03
+2026-12-25 04:50:45 [INFO] genome: setting attribute_add_prob_mutate_power to 0.5
+2026-12-25 04:50:45 [INFO] genome: setting attribute_add_prob_max_value to 1000.0
+2026-12-25 04:50:45 [INFO] genome: setting attribute_add_prob_min_value to -1000.0
+2026-12-25 04:50:45 [INFO] genome: setting attribute_delete_prob_default to 1.0
+2026-12-25 04:50:45 [INFO] genome: setting attribute_delete_prob_init_mean to 0.0
+2026-12-25 04:50:45 [INFO] genome: setting attribute_delete_prob_init_stdev to 1.0
+2026-12-25 04:50:45 [INFO] genome: setting attribute_delete_prob_init_type to gaussian
+2026-12-25 04:50:45 [INFO] genome: setting attribute_delete_prob_replace_rate to 0.03
+2026-12-25 04:50:45 [INFO] genome: setting attribute_delete_prob_mutate_rate to 0.03
+2026-12-25 04:50:45 [INFO] genome: setting attribute_delete_prob_mutate_power to 0.5
+2026-12-25 04:50:45 [INFO] genome: setting attribute_delete_prob_max_value to 1000.0
+2026-12-25 04:50:45 [INFO] genome: setting attribute_delete_prob_min_value to -1000.0
+2026-12-25 04:50:45 [INFO] genome: setting enabled_default to True
+2026-12-25 04:50:45 [INFO] genome: setting enabled_mutate_rate to 0.01
+2026-12-25 04:50:45 [INFO] genome: setting enabled_rate_to_true_add to 0.0
+2026-12-25 04:50:45 [INFO] genome: setting enabled_rate_to_false_add to 0.0
+2026-12-25 04:50:45 [INFO] __main__: Loading NEAT config (neat-config) completed in 0.002s (pop_size=50, overrides=7, test_mode=1, trainer_batch_cap=256)
+2026-12-25 04:50:45 [INFO] tasks:   Calculating Task Features
+2026-12-25 04:50:45 [INFO] tasks:     Training Data Inputs
+2026-12-25 04:50:45 [INFO] tasks:     Training Data Outputs
+2026-12-25 04:50:45 [INFO] tasks:     Validation Data Inputs
+2026-12-25 04:50:45 [INFO] tasks:     Validation Data Outputs
+2026-12-25 04:50:45 [INFO] population: Validator task configured: samples=64 inputs=2 outputs=2
+2026-12-25 04:50:45 [INFO] __main__: Constructing GuidedPopulation completed in 0.130s (initial_pop=50)
+/home/user/.venvs/ltl/lib/python3.12/site-packages/torch/jit/_serialization.py:176: FutureWarning: `torch.jit.load` is deprecated. Please switch to `torch.export`.
+  warnings.warn(
+/home/user/.venvs/ltl/lib/python3.12/site-packages/torch/jit/_serialization.py:89: FutureWarning: `torch.jit.save` is deprecated. Please switch to `torch.export`.
+  warnings.warn(
+2026-12-25 04:50:46 [INFO] __main__: Loading TorchScript seed optimizers completed in 0.294s (assigned=26 unique_seeds=26)
+2026-12-25 04:50:46 [INFO] __main__: Initial speciation pass completed in 0.053s (species=7)
+2026/12/25 04:50:46 INFO mlflow.agent.hint: Load the `mlflow-trace-instrumentation` skill at /home/user/.venvs/ltl/lib/python3.12/site-packages/mlflow/assistant/skills/mlflow-trace-instrumentation/SKILL.md before writing any tracing code; it ships with this MLflow install. Set MLFLOW_DISABLE_AGENT_HINT=1 to silence this.
+/home/user/learning-to-learn/main.py:422: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+  self._run_name = run_name or f"evolution_{datetime.utcnow().isoformat(timespec='seconds')}"
+Traceback (most recent call last):
+  File "/tmp/claude-0/s/053510900313/scratchpad/audit/legacy/q6/fast_main.py", line 91, in <module>
+    runpy.run_path(REPO + "/main.py", run_name="__main__")
+  File "<frozen runpy>", line 286, in run_path
+  File "<frozen runpy>", line 98, in _run_module_code
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/user/learning-to-learn/main.py", line 963, in <module>
+    with run_context as mlflow_run:
+  File "/home/user/learning-to-learn/main.py", line 434, in __enter__
+    self._mlflow.set_experiment(self._experiment_name)
+  File "/home/user/.venvs/ltl/lib/python3.12/site-packages/mlflow/tracking/fluent.py", line 206, in set_experiment
+    client = TrackingServiceClient(_resolve_tracking_uri())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/.venvs/ltl/lib/python3.12/site-packages/mlflow/tracking/_tracking_service/client.py", line 104, in __init__
+    self.store
+  File "/home/user/.venvs/ltl/lib/python3.12/site-packages/mlflow/tracking/_tracking_service/client.py", line 110, in store
+    return utils._get_store(self.tracking_uri)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/.venvs/ltl/lib/python3.12/site-packages/mlflow/tracking/_tracking_service/utils.py", line 284, in _get_store
+    return _tracking_store_registry.get_store(store_uri, artifact_uri)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/.venvs/ltl/lib/python3.12/site-packages/mlflow/tracking/_tracking_service/registry.py", line 70, in get_store
+    return self._get_store_with_resolved_uri(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/.venvs/ltl/lib/python3.12/site-packages/mlflow/tracking/_tracking_service/registry.py", line 92, in _get_store_with_resolved_uri
+    store = builder(store_uri=resolved_store_uri, artifact_uri=artifact_uri)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/.venvs/ltl/lib/python3.12/site-packages/mlflow/tracking/_tracking_service/utils.py", line 187, in _get_file_store
+    return FileStore(store_uri, store_uri)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/.venvs/ltl/lib/python3.12/site-packages/mlflow/store/tracking/file_store.py", line 256, in __init__
+    raise MlflowException(
+mlflow.exceptions.MlflowException: The filesystem tracking backend (e.g., './mlruns') is in maintenance mode and will not receive further updates. Please migrate to a database backend (e.g., 'sqlite:///mlflow.db') to access the latest MLflow features. The `mlflow migrate-filestore` tool migrates your existing data losslessly. See https://mlflow.org/docs/latest/self-hosting/migrate-from-file-store for migration guidance. If the filesystem backend is required for your workflow, set `MLFLOW_ALLOW_FILE_STORE=true` to opt out of this exception.
+2026-12-25 04:50:47 [INFO] population: [invalid-offspring] No penalized guided offspring recorded.
+
+real	0m7.308s
+user	0m5.956s
+sys	0m0.265s

@@ -1,0 +1,20 @@
+  adam * sqrt(step)        best factor     30: meta-train area log ratio -0.3047   (tuned adabelief seed: -0.2791)
+  adabelief * sqrt(step)   best factor     30: meta-train area log ratio -0.3253   (tuned adabelief seed: -0.2791)
+  adam * step              best factor     10: meta-train area log ratio -0.2828   (tuned adabelief seed: -0.2791)
+  adabelief * step         best factor      3: meta-train area log ratio -0.2592   (tuned adabelief seed: -0.2791)
+held-out, 30 steps, 40 problems:
+  adabelief (tuned seed)                   area=0.6511 validation=0.7531
+  adam (tuned seed)                        area=0.6572 validation=0.7405   faster than tuned adabelief on 12/40 (p=2.64e-05)
+  adam * sqrt(step) (factor 30.0)          area=0.6233 validation=0.8518   faster than tuned adabelief on 30/40 (p=0.000538)
+  adabelief * sqrt(step) (factor 30.0)     area=0.6178 validation=0.8703   faster than tuned adabelief on 29/40 (p=0.000755)
+  adam * step (factor 10.0)                area=0.6611 validation=0.9054   faster than tuned adabelief on 19/40 (p=0.9)
+  adabelief * step (factor 3.0)            area=0.6948 validation=0.7940   faster than tuned adabelief on 9/40 (p=2.84e-05)
+  weights-only evolution, 10 gen, seed 0   area=0.6079 validation=0.8590   faster than tuned adabelief on 29/40 (p=8.15e-06)
+held-out, 150 steps, 40 problems:
+  adabelief (tuned seed)                   area=0.3256 validation=1.3631
+  adam (tuned seed)                        area=0.3425 validation=1.3243   faster than tuned adabelief on 2/40 (p=1.27e-11)
+  adam * sqrt(step) (factor 30.0)          area=0.2780 validation=1.3029   faster than tuned adabelief on 35/40 (p=6.91e-06)
+  adabelief * sqrt(step) (factor 30.0)     area=0.2747 validation=1.2793   faster than tuned adabelief on 36/40 (p=4.77e-07)
+  adam * step (factor 10.0)                area=0.9229 validation=1.7566   faster than tuned adabelief on 0/40 (p=1.82e-12)
+  adabelief * step (factor 3.0)            area=0.3617 validation=1.1244   faster than tuned adabelief on 11/40 (p=0.00057)
+  weights-only evolution, 10 gen, seed 0   area=0.2639 validation=1.1945   faster than tuned adabelief on 37/40 (p=3.46e-11)

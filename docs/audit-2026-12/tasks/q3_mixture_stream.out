@@ -1,0 +1,32 @@
+[   0.0s] family mixture_stream: 8 meta-training and 12 held-out problems
+[  20.1s] tuned 10 seeds x 10 factors
+  tuned factor (learning rate) per seed, by training area | by final validation:
+    sgd        10     (lr 1       ) | 10     (lr 1       )
+    sign_sgd   3      (lr 0.03    ) | 3      (lr 0.03    )
+    momentum   30     (lr 0.3     ) | 10     (lr 0.1     )
+    nesterov   30     (lr 0.3     ) | 10     (lr 0.1     )
+    adagrad    10     (lr 0.1     ) | 10     (lr 0.1     )
+    rmsprop    1      (lr 0.01    ) | 1      (lr 0.01    )
+    adam       30     (lr 0.03    ) | 30     (lr 0.03    )
+    adamw      30     (lr 0.03    ) | 30     (lr 0.03    )
+    adabelief  30     (lr 0.03    ) | 30     (lr 0.03    )
+    lion       300    (lr 0.03    ) EDGE | 300    (lr 0.03    ) EDGE
+[  28.4s] rule set: 29 seed variants + 12 valid, distinct children of 24 candidates
+[  56.6s] held-out evaluation done
+
+=== mixture_stream ===
+(A) seconds per rule evaluation (8 problems x 30 steps, flat parameters, validation at the end only): 0.213
+(B) ten tuned seeds on 12 held-out problems; log ratios; rule_sd = SD of seed means, problem_sd = SD of problem means, residual = seed x problem interaction SD
+    tuned by training_area    measured final_validation @30: rule_sd 0.071 range 0.244 | problem_sd 0.426 | residual 0.092 | paired SE 0.038 | pairs separated (Wilcoxon p<0.05) 29/45 | capped cells 0, floor-capped 0 | best adagrad -1.237, worst momentum -0.993
+    tuned by training_area    measured training_area    @30: rule_sd 0.056 range 0.200 | problem_sd 0.310 | residual 0.036 | paired SE 0.015 | pairs separated (Wilcoxon p<0.05) 29/45 | capped cells 0, floor-capped 0 | best adagrad -0.958, worst momentum -0.758
+    tuned by final_validation measured final_validation @30: rule_sd 0.038 range 0.114 | problem_sd 0.456 | residual 0.050 | paired SE 0.020 | pairs separated (Wilcoxon p<0.05) 25/45 | capped cells 0, floor-capped 0 | best adagrad -1.237, worst sign_sgd -1.124
+    tuned by final_validation measured training_area    @30: rule_sd 0.090 range 0.287 | problem_sd 0.302 | residual 0.044 | paired SE 0.018 | pairs separated (Wilcoxon p<0.05) 33/45 | capped cells 0, floor-capped 0 | best adagrad -0.958, worst momentum -0.671
+    tuned by training_area    measured final_validation @90: rule_sd 0.052 range 0.161 | problem_sd 0.481 | residual 0.070 | pairs separated 18/45 | capped cells 0, floor-capped 0
+    area-tuned seeds, validation loss at 90 steps relative to 30 steps: geometric mean 0.883 ; cells where it rose by more than 1%: 0.07 ; cells above the initial value at 90 steps: 0.00
+(C) Spearman over 41 rules, meta-training problems, training area @30 vs final validation @30: 0.58 ; among the 20 rules with the best training area: 0.37
+(D) selection objective on the 8 meta-training problems @30 vs held-out final validation @30 (and held-out best validation), over 41 rules:
+    training_area    rho 0.46 (top half 0.31) ; rho with held-out best validation 0.74 ; split-half reliability 0.93 ; picks adagrad x10            -> held-out rank 2/41, regret 0.005 ; rho with held-out error rate 0.32 (picked 0.145, best 0.145)
+    final_validation rho 0.91 (top half 0.89) ; rho with held-out best validation 0.90 ; split-half reliability 0.86 ; picks adagrad x10            -> held-out rank 2/41, regret 0.005 ; rho with held-out error rate 0.76 (picked 0.145, best 0.145)
+    validation_area  rho 0.48 (top half 0.33) ; rho with held-out best validation 0.75 ; split-half reliability 0.94 ; picks adagrad x10            -> held-out rank 2/41, regret 0.005 ; rho with held-out error rate 0.34 (picked 0.145, best 0.145)
+    best_validation  rho 0.73 (top half 0.55) ; rho with held-out best validation 0.98 ; split-half reliability 0.86 ; picks rmsprop x1             -> held-out rank 3/41, regret 0.010 ; rho with held-out error rate 0.55 (picked 0.146, best 0.145)
+[  56.9s] wrote /tmp/claude-0/s/053510900313/scratchpad/audit/tasks/q3_mixture_stream.json

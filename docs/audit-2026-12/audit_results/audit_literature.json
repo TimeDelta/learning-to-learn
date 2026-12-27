@@ -1,0 +1,777 @@
+{
+ "result": {
+  "recommendations": [
+   {
+    "id": "R1",
+    "topic": "Topic 1: meta-objective",
+    "recommendation": "Make generalization the quantity that selection optimizes. The search already Pareto-ranks final validation loss, training-loss area and rule complexity, but `--selection-objective` in `evolve_update_rules.py` defaults to `training_area`, and that setting decides the learning-rate tuning of the seeds, the Pareto tie-break and which rule is returned. Change the default to `final_validation` (the validation split of each problem during the search, and the meta-validation problems of R2 for choosing the returned rule), keep training-loss area as a secondary objective, and print training and validation results side by side for every rule and horizon. Do this together with R3: the code comment above `SELECTION_OBJECTIVES` says that on `RegressionTask` every tuned rule reaches the same validation floor within 30 steps, so validation loss cannot separate rules until the benchmark changes.",
+    "rationale": "The README's main finding (evolved rules are faster on training-loss area in runs 0 and 2 but worse on validation, with validation loss above its initial value at 150 steps) is what a training-loss selection objective is expected to produce. The symbolic searches closest to this project score candidates on held-out data: Bello et al. reward the controller with validation accuracy after a short proxy run, so that the search also favours generalization (Sec. 2 and 4.2), and Chen et al. use validation accuracy or perplexity as evolutionary fitness (Sec. 2.2). Andrychowicz et al. train on the summed loss along the trajectory (Sec. 2) but pick the optimizer by final validation loss and report on freshly sampled problems (Sec. 3). VeLO, whose meta-objective is training loss at the end of training (Sec. 3.3), matches the best baseline trial on training loss for ResNet-50 yet generalizes worse (App. F.3), and the same paper notes that a final-validation-loss meta-objective would encourage generalization (Sec. 2). DeepOBS states the principle and recommends reporting training and test loss and accuracy together (Sec. 2.2).",
+    "citation_keys": [
+     "bello2017",
+     "chen2023_fitness",
+     "andrychowicz2016",
+     "metz2022",
+     "schneider2019"
+    ]
+   },
+   {
+    "id": "R2",
+    "topic": "Topic 1: overfitting to proxy tasks",
+    "recommendation": "Add a meta-validation stage between the search and the held-out test. (a) Use three disjoint problem sets: the search problems that produce fitness, a new meta-validation set (other seeds and, after R3, other task families, larger models and longer horizons), and the 40 held-out problems, which are used once for the final report. (b) At the end of a run, re-score the final Pareto front (or the top 20 candidates by search fitness) and all tuned baselines on the meta-validation set and return the best rule there, instead of the best-so-far rule on the search problems. (c) Log the meta-validation score of the current best candidate every generation and stop, or roll back, when search fitness keeps improving while the meta-validation score gets worse. (d) Use a funnel: only candidates that beat the best tuned baseline on meta-validation at 30 steps are re-run at 150 or more steps and on larger problems.",
+    "rationale": "In `evolve()` the returned rule is the best of about 2400 evaluations on 8 problems, so its search score is biased upward and nothing checks transfer before the final comparison. Chen et al. define meta-overfitting as search fitness that keeps growing while a meta-validation metric declines, and select programs through a funnel of progressively larger meta-validation tasks in which only programs that beat the baseline move on (Sec. 2.3). AutoML-Zero picks among the candidates of its independent searches on separate tasks T_select (class pairs held out from the search), which it likens to model selection with a validation set, and reserves the CIFAR-10 test set for the final report (Sec. 3 and 4.2). Bello et al. re-run dozens of their top optimizers for 300 epochs on a larger network to find those that still do well far beyond the 5-epoch proxy (Sec. 5.1). Andrychowicz et al. use early stopping and choose the optimizer by final validation loss before testing on fresh problems (Sec. 3). AlgoPerf adds randomized held-out workloads that play the role of a test set (Sec. 4.3.1).",
+    "citation_keys": [
+     "chen2023_funnel",
+     "real2020_proxy",
+     "bello2017_long_runs",
+     "andrychowicz2016",
+     "dahl2023_heldout"
+    ]
+   },
+   {
+    "id": "R3",
+    "topic": "Topic 1: benchmark breadth",
+    "recommendation": "Replace the single-family benchmark with a small suite used for search, meta-validation and test. Include (i) more than 8 meta-training problems drawn from several families: the existing noisy regression, classification with cross-entropy, the repository's `HurstTargetTimeSeriesTransformTask`, ill-conditioned quadratics, and small networks of different widths and depths; (ii) minibatch training with gradient noise in addition to full batch; (iii) several horizons; (iv) at least one task family that is never used in search or meta-validation and at least one small real-data problem, both reserved for the final test. Report results per family as well as in aggregate.",
+    "rationale": "The README concludes that `RegressionTask` with the current models does not separate optimizers by generalization, and every result so far is full-batch, at 30 or 150 steps, on that one family. Wichrowska et al. observe that earlier learned optimizers did not generalize beyond the problem they were meta-trained on, and respond by meta-training on an ensemble of small problems chosen to cover common loss-landscape and gradient-noise properties (Sec. 4.1). In TaskSet, where lists of hyperparameter configurations are learned from tasks, more than 100 training tasks were needed for near-optimal performance on held-out tasks (Sec. 5.2), and generalization is tested by splitting the data into disjoint task types (Sec. 5.3). Dahl et al. caution that conclusions drawn from synthetic problems and small workloads do not always carry over to larger ones (Sec. 3.1), which is the standing caveat for any claim made on this benchmark.",
+    "citation_keys": [
+     "wichrowska2017",
+     "metz2020",
+     "dahl2023_synthetic"
+    ]
+   },
+   {
+    "id": "R4",
+    "topic": "Topic 1: baseline tuning budget",
+    "recommendation": "Give the baselines the same search budget and the same selection protocol as evolution. Replace the 10-point `LEARNING_RATE_FACTORS` grid by: (a) a constants-only search for every seed rule, for example the same NEAT loop started from that seed alone with structural mutation switched off (`conn_add_prob`, `conn_delete_prob`, `node_add_prob`, `node_delete_prob`, `enabled_mutate_rate` and the activation and aggregation mutation rates set to 0), so that only the numeric constants of the rule (connection weights and node biases) change, with the 2400 evaluations that one evolution run uses; (b) a random-search baseline over rule structures with the same budget; (c) retuning for every horizon and objective that is reported; (d) a statement of search spaces and budgets in the README and a comparison at two or three budgets, for example 10, 100 and 2400 evaluations per baseline. Select the tuned baselines on the same meta-validation set as the evolved rule (R2).",
+    "rationale": "Each seed currently gets 10 evaluations (100 for the ten seeds) against 2400 for evolution, evolution can change every constant of a rule while tuning rescales one, and the README notes that seeds tuned at 30 steps are not retuned for 150. AutoML-Zero tunes its hand-designed baselines with the same total compute that went into discovering and tuning the evolved algorithm (Sec. 4.2). Chen et al. compare against AdamW tuned by constants-only mutation inside the same evolution and against random search, both given 4x more compute (Sec. 2.2). Choi et al. show that the hyperparameter search space can decide optimizer rankings and argue that, as tuning effort grows, a more general optimizer should never underperform one it can approximate (abstract). DeepOBS requires the same budget for all methods, in particular when they have different numbers of hyperparameters (Sec. 2.4); Dahl et al. show that a search space that does not match the tuning budget weakens a baseline (Sec. 2.3.2); Andrychowicz et al. tune each baseline's learning rate separately for each problem (Sec. 3).",
+    "citation_keys": [
+     "real2020",
+     "chen2023_baselines",
+     "choi2019",
+     "schneider2019_budget",
+     "dahl2023_searchspace",
+     "andrychowicz2016_tuning"
+    ]
+   },
+   {
+    "id": "R5",
+    "topic": "Topic 1: objective shape and horizon",
+    "recommendation": "Change the training-speed objective and stop evaluating at one fixed horizon. In `run_rule_on_problem` the area term is log(mean of the raw training losses / initial loss), an arithmetic mean in which the first, largest losses weigh most. Replace it by the mean over steps of log(loss_t / loss_0), or by a per-task loss normalized to [0, 1]; report final training loss as a separate quantity; and draw the number of steps for each evaluation from a long-tailed distribution (for example between 30 and several hundred) instead of always 30, so that a rule cannot specialize to a 30-step budget.",
+    "rationale": "Wichrowska et al. meta-train on the average log function value because it better encourages exact convergence and precise step-size adjustment (Sec. 4.2), and draw both the number of unrolls and the steps per unroll from a heavy-tailed distribution so that the optimizer generalizes to long runs (Sec. 4.4). VeLO found that targeting final loss gives lower final losses than targeting average loss, at the price of non-monotone behaviour at intermediate times (Sec. 3.3), which argues for reporting both. TaskSet normalizes each task's loss between its value at initialization and the best value reached by any optimizer before averaging over the training curve (Sec. 3.3). In the README the evolved rules of runs 0 and 2, and tuned Adam, AdamW and AdaBelief, end with validation loss above its initial value at 150 steps, which a 30-step objective cannot see.",
+    "citation_keys": [
+     "wichrowska2017_logloss",
+     "wichrowska2017_horizon",
+     "metz2022_finalloss",
+     "metz2020_normalize"
+    ]
+   },
+   {
+    "id": "R6",
+    "topic": "Topic 1 and 3: replication and uncertainty",
+    "recommendation": "Treat one evolution run as one sample and collect more samples. Run at least 6, preferably 10 or more, independent searches per configuration; re-evaluate the returned rule and every tuned baseline under several model initializations per held-out problem (an `EvaluationProblem` currently fixes one); report mean and standard deviation or an interval across runs for every headline number; and estimate the variability of the baseline-tuning protocol by bootstrapping over tuning trials. Do not present an interval computed from three runs without saying that it is too narrow.",
+    "rationale": "In the README run 1 reverses the training-area result of runs 0 and 2, which three samples cannot resolve; a two-sided sign or signed-rank test across runs cannot reach p < 0.05 with fewer than six runs (2 x (1/2)^5 = 0.0625, 2 x (1/2)^6 = 0.031; my arithmetic). Chen et al. report the mean and standard error of five evolutionary searches and state that the high variance of search fitness makes repeats necessary (Sec. 2.2). Schmidt et al. repeat the selected setting of every optimizer with ten seeds to report means and standard deviations (Sec. 2.3) and conclude that different optimizers show performance distributions similar to one method that is re-tuned or re-run with other seeds (Sec. 5). TaskSet averages its scores over 5 random initializations of the task parameters (Sec. 3.3). Choi et al. bootstrap over tuning trials to attach uncertainties to the tuning protocol itself (App. C). Agarwal et al. find that with 3 runs bootstrap confidence intervals underestimate the true 95% intervals (Fig. 6).",
+    "citation_keys": [
+     "chen2023_baselines",
+     "schmidt2021",
+     "choi2019_bootstrap",
+     "agarwal2021_3runs"
+    ]
+   },
+   {
+    "id": "R7",
+    "topic": "Topic 2: measuring reconstruction",
+    "recommendation": "Before changing the model, fix how reconstruction is measured and locate the failing decisions. In `scripts/evaluate_latent_guidance.py`: (a) add a deterministic decode (stop when the stop probability exceeds 0.5, keep an edge when its probability exceeds the threshold already used in training mode, no fallback edges, no repairs) and report exact-structure match from the posterior mean; (b) next to it report the D-VAE protocol, several latent samples per graph and several stochastic decodes per sample, as the proportion of decodes identical to the input; (c) for the same graphs report teacher-forced per-decision accuracy for node count, node type, edges, attribute names and attribute values, and the product over decisions of the probability given to the correct choice; (d) report validity of decodes from the prior separately; (e) use free-running exact match on held-out graphs, not training loss or ELBO, as the model-selection and go/no-go number.",
+    "rationale": "From reading the code, not from running it: `decode_latents` calls `model.eval()` and decodes each latent once, and in eval mode `GraphDecoder` draws the stop decision and every candidate edge with `torch.bernoulli`, whereas in training mode the node count follows the target and edges are thresholded. The reported 0 of 10 is therefore one stochastic sample per graph. The n(n-1)/2 candidate edges of an n-node graph are drawn independently given the latent (apart from the edge caps), so an exact match needs every draw to come out right: for 30 nodes (a plausible size once every connection is a node; I did not measure it) that is 435 draws, and a 0.98 probability of the right outcome per draw gives an exact match in about 0.015% of decodes (my arithmetic). The memorization failure may therefore lie in the decode protocol as much as in training; this is a hypothesis that the diagnostics above would confirm or refute. D-VAE measures reconstruction by encoding stochastically, decoding stochastically and counting exact matches, reports 99.96% for its own decoder and 99.85% for a GraphRNN-style decoder on neural architectures (Table 1), and states that reconstruction accuracy matters more than uniqueness because embeddings must map back to their structures after latent-space optimization (Sec. 4.1). GraphVAE decodes by node-wise and edge-wise argmax at test time (Sec. 3.2) and found no strong correlation between ELBO and validity (Sec. 4.2).",
+    "citation_keys": [
+     "zhang2019_recon",
+     "simonovsky2018_elbo"
+    ]
+   },
+   {
+    "id": "R8",
+    "topic": "Topic 2: decoder design",
+    "recommendation": "Rebuild the structural decoder so that every decision is conditioned on the decisions already made, and train it by feeding the ground truth. Options, simplest first: (A) a node-record sequence decoder: one record per computing node in a canonical topological order (node type, bias sign and exponent, response, output slot, and for every earlier node a connected bit with weight sign and exponent), with the previous ground-truth record as GRU input during training and the model's own record at inference; this removes weight nodes from the graph and extends the string baseline (node type plus adjacency column per node) that D-VAE reports at 99.98% reconstruction. (B) Keep the node and edge recurrences but feed `node_rnn` the previous node's type and adjacency column, feed `edge_rnn` the actual previous edge (ground truth in training, the model's own decision at inference) instead of its own probability, and compute each edge probability from the hidden states of both endpoints. (C) For graphs this small, a one-shot decoder that outputs all node types and the upper-triangular adjacency at once and is decoded by argmax, which has no train/inference mismatch and, with a canonical node order, needs no graph matching in the loss.",
+    "rationale": "Code reading of `GraphDecoder` in `search_space_compression.py`: `node_rnn` is `nn.GRUCell(input_size=0, ...)`, so the type and stop decision of node t depend only on the latent vector and t; `edge_rnn` receives its own previous probability in both training and evaluation; and the edge head sees the new node's state unrolled for i steps but never the state of candidate source node i. Ground-truth feedback, the usual meaning of teacher forcing, exists only in the attribute-name RNN. GraphRNN feeds each sampled edge into the next step of its edge-level RNN and updates the graph-level state with the adjacency vector just produced (Fig. 1, Sec. 2.3), with ground truth in training and its own predictions at inference (App. A.1). D-VAE predicts a node's type from the current graph state and each incoming edge from both nodes' hidden states, and conditions later steps on the sampled results (Sec. 3.2, 3.3). Its string baseline, a GRU over records of node type plus adjacency column, reaches 99.98% (App. J, Table 1); D-VAE notes that one DAG can have several such strings because the topological order is not unique (App. J), hence the canonical order, and reports that its own computation-aware encoder predicts performance better (Table 2: RMSE 0.384 against 0.478) and found better architectures in Bayesian optimization (Sec. 4.2, 4.3), so option A is a fix for reconstruction, not for fitness prediction. GraphVAE, which needs approximate graph matching only because it imposes no node order (Sec. 3.3), and CR-LSO, which the README cites as the source of the ICNN fitness head, decode small graphs in one shot.",
+    "citation_keys": [
+     "zhang2019_decoder",
+     "you2018",
+     "simonovsky2018_oneshot",
+     "rao2022_decoder"
+    ]
+   },
+   {
+    "id": "R9",
+    "topic": "Topic 2: KL weight and posterior collapse",
+    "recommendation": "Make 'reproduce 10 training graphs' a required test and reach it in stages. First train with the KL weight at 0 and with latent-dimension pruning and the fitness head switched off (a plain autoencoder) until deterministic decoding returns all 10 graphs. Then anneal the KL weight from 0 to a small value while tracking exact-match reconstruction, KL per latent dimension and the number of active latent dimensions, and raise it only as far as reconstruction stays near 100%. Once the decoder consumes its own previous decisions (R8), also check that it does not ignore the latent vector, by decoding with the latent replaced by a prior sample, and if it does, drop a fraction of the fed-back decisions during training.",
+    "rationale": "Bowman et al. describe the failure in which the decoder ignores the encoder and the KL term goes to zero, and counter it with KL cost annealing, which starts training as a plain autoencoder, and with replacing a fraction of the conditioning tokens (Sec. 3.1). D-VAE reports that a KL weight of 1 gave poor reconstruction and used 0.005 (App. K). The evaluation script's default is 0.01, but other defaults in the repository are much larger (`OnlineTrainer.train` defaults to `kl_weight=10.0` and `StagedBetaSchedule` to a target of 0.15), so check which value the guided search actually uses. The README lists one latent size, one KL weight and at most 200 epochs as untested settings; a KL-free run separates a decoding or optimization defect from a regularization effect, and the model's pruning of latent dimensions (`graph_latent_mask`) and its fitness loss are two further pressures on the latent code that a memorization test should exclude.",
+    "citation_keys": [
+     "bowman2016_collapse",
+     "bowman2016_anneal",
+     "zhang2019_kl"
+    ]
+   },
+   {
+    "id": "R10",
+    "topic": "Topic 2: exposure bias",
+    "recommendation": "Add scheduled sampling only where the decoder consumes its own previous outputs: today the attribute-name RNN, and after R8 the node and edge recurrences. During training, replace the ground-truth previous decision by the model's own sampled decision with a probability that rises over training, drawing the coin independently for every decision. Treat it as a second-line measure and judge it by the free-running exact-match metric of R7. If a gap between teacher-forced and free-running accuracy remains, compare hidden-state statistics in the two modes before trying adversarial matching of the two.",
+    "rationale": "Bengio et al. trace the train/inference discrepancy to early mistakes that are fed back and amplified in states never seen during training, and propose a curriculum from fully guided inputs to mostly self-generated ones (Sec. 1, 2.4); they flip the coin for every token and report much worse results when flipping once per sequence (footnote 2). Lamb et al. point out that scheduled sampling is a biased estimator and instead match the network's dynamics between teacher-forced and sampling modes, having observed that hidden states diverge between the two (Sec. 1). In the current code scheduled sampling at the node and edge level would change nothing, because those recurrences do not take previous outputs as inputs (R8), so it cannot be the first fix.",
+    "citation_keys": [
+     "bengio2015",
+     "lamb2016"
+    ]
+   },
+   {
+    "id": "R11",
+    "topic": "Topic 2: validity by construction",
+    "recommendation": "Remove the need for repairs by making invalid structures unrepresentable. (a) Mask the decoder's choices with the rules that `graph_to_genome` now repairs: the input pins are fixed and need not be decoded; a weight node has exactly one source and one target; computing nodes connect only through weight nodes; no parallel connections; each output slot is claimed once; and stopping is allowed only after the `parameter_update` slot is claimed. (b) Drop the autoregressive attribute-name decoder: in this search space the attribute names are a fixed function of node type (two for weight nodes, four for computing nodes), so only values need decoding. (c) Better, adopt the node-record representation of R8, in which a connection is an attribute of its target node and these constraints cannot be violated. (d) Track the mean number of repairs per decode (19.4 and 15.4 in the README) with a target of zero.",
+    "rationale": "The Grammar VAE tracks the parse state on a stack and masks the decoder so that only valid production rules can be selected, which makes every decoded sequence syntactically valid (Sec. 3.1); in its optimization experiment the fraction of valid decodes was 0.99 against 0.86 for a character VAE on expressions and 0.31 against 0.17 on molecules (Table 2), the latter showing that syntactic masks do not give semantic validity. D-VAE gets acyclicity by construction because edges always point to the newest node (Sec. 3.2). Here `update_rule_graph.py` already guarantees that every acyclic graph executes, so structural masks are enough for a decode to be readable as a rule; whether it is a useful optimizer then depends on reconstruction quality (R7 to R9), since the code counts a rule as valid only if it lowers validation loss on average.",
+    "citation_keys": [
+     "kusner2017_mask",
+     "zhang2019_decoder"
+    ]
+   },
+   {
+    "id": "R12",
+    "topic": "Topic 2: invalid decodes in latent-space search",
+    "recommendation": "Gate and constrain the latent-guided search. (a) Do not feed decoded proposals into the search until held-out exact-match reconstruction is high (for example above 95%) and decoded proposals are valid at least as often as one-mutation children (72 of 100 in the README); until then keep mutation as the proposal operator and use the latent model, if at all, only to rank mutated children, and only if its fitness head beats the six-feature ridge baseline on held-out rules (0.31 against 0.34 today). (b) When decoding is used: keep latent moves close to the encodings of evaluated rules; drop decodes that are invalid or that duplicate an evaluated rule without charging them to the evaluation budget, and report how many were dropped; when the surrogate needs a label for an invalid decode, use the worst fitness observed among valid rules instead of a constant such as the +/-10^6 penalty that the README describes for the older guided pipeline; increase the step size or noise only until the decode differs from its parent. (c) Retrain the VAE periodically on the evaluated rules with rank-based weights.",
+    "rationale": "Tripp et al. observe that optimizing outside the feasible region of the latent space yields low-quality or invalid outputs and that every latent-space optimization method known to them restricts the search to near that region (Sec. 3); they discard suggested points that are invalid or already in the training set without counting them toward the budget (App. C.3), and retrain the generative model periodically on the queried points with a rank-based weight (abstract, Sec. 4). Kusner et al. assign invalid decodes the worst value observed in the training data (Sec. 4.3). CR-LSO names duplicate and invalid decodes as the two problems of latent-space search (Sec. II-B) and enlarges step size and noise until the decoded architecture is new (Algorithm 2). Chen et al. report that their search could not make progress until invalid programs were filtered out (Sec. 2.2). The README describes a latent tether, a fixed penalty for invalid decodes and a per-generation refresh of the autoencoder in the older guided pipeline; what is proposed here on top of those is the gate, the budget accounting, a penalty on the scale of real fitness values (my inference from Kusner et al.) and the rank weighting. With 0 of 300 decoded proposals valid, every evaluation spent on a decode is currently taken from mutation, which yields 72% valid children.",
+    "citation_keys": [
+     "tripp2020_feasible",
+     "tripp2020_discard",
+     "kusner2017_worst",
+     "rao2022_invalid",
+     "chen2023_invalid"
+    ]
+   },
+   {
+    "id": "R13",
+    "topic": "Topic 3: tests and multiplicity",
+    "recommendation": "Keep the paired Wilcoxon signed-rank test of the evolved rule against each tuned baseline over the held-out problems, and add the following. (a) Apply Holm's step-down correction to the whole family that is reported: ten baselines x two objectives x two horizons is 40 tests per run; alternatively name one primary objective and horizon in advance, correct over its ten tests and label the rest exploratory. Report adjusted p-values and the direction of each difference in `compare_on_held_out`. (b) Use problems as the sample unit for claims about one rule: fix one held-out problem set shared by all runs (`held_out_problems` is now seeded with `2_000_000 + random_seed`, so each run has its own 40 problems and differences between runs mix search randomness with problem sampling), average each rule's per-problem log-ratio over model initializations, and test each run's rule separately. (c) Use runs as the sample unit for claims about the search procedure: compute one effect per run (the mean per-problem log-ratio difference against each baseline) and test or bootstrap across runs (R6, R14). (d) Do not base the pairwise decisions on a mean-rank post-hoc test such as Nemenyi's.",
+    "rationale": "Dem\u0161ar recommends the Wilcoxon signed-ranks test for two methods over multiple data sets (abstract); when a new method is compared with existing ones he advises comparing against the control only rather than all pairs, with step-down procedures such as Holm's, which is more powerful than Bonferroni-Dunn and needs no additional assumptions (Sec. 3.2.2); and he locates the variance in the differences over independent data sets, with repeated sampling on one data set serving only to estimate its score (Sec. 3). Dem\u0161ar applies these corrections to a statistic built from mean ranks; Benavoli et al. show that mean-rank decisions for a pair depend on which other algorithms are in the pool, and recommend the Wilcoxon signed-rank or sign test for each pair, still with control of the family-wise error (abstract, Sec. 1). Holm's original paper could not be fetched, so the procedure is cited through Dem\u0161ar's description. With 40 tests Holm's thresholds at the 5% level run from 0.05/40 = 0.00125 for the smallest p-value to 0.05 for the largest, and a p-value of 0.039 or 0.044, as the README quotes for some comparisons, can be rejected only at the last step, after every other hypothesis in the family (my arithmetic; the same holds for a family of ten). For the single claim that the evolved rule beats every baseline it suffices that the largest of the ten p-values is below 0.05 (the standard intersection-union argument, which is not taken from the sources read), but claims about individual baselines, objectives and horizons need the correction. Across three runs the smallest two-sided p-value of a sign or signed-rank test is 2 x (1/2)^3 = 0.25, so no across-run test can be significant yet.",
+    "citation_keys": [
+     "demsar2006",
+     "demsar2006_control",
+     "demsar2006_holm",
+     "demsar2006_unit",
+     "benavoli2016",
+     "holm1979"
+    ]
+   },
+   {
+    "id": "R14",
+    "topic": "Topic 3: summary statistics and intervals",
+    "recommendation": "Report effect sizes with intervals next to the tests. For each baseline, objective and horizon give: (a) the geometric-mean ratio evolved/baseline (the exponential of the mean per-problem log-ratio difference) and the interquartile mean of the per-problem differences, each with a 95% bootstrap interval, resampling problems when there is one run and resampling runs within problems (stratified) once all runs share the held-out set (R13); (b) the fraction of problems on which the evolved rule is better, with an interval; (c) a performance profile adapted from time-to-result to loss: for every rule, the fraction of held-out problems on which its loss is within a factor tau of the best rule on that problem, plotted against tau; (d) the number of diverged runs as a separate count, because divergence is now folded into the means through the log-ratio cap of log(1000). State next to every interval how many independent searches it rests on.",
+    "rationale": "Agarwal et al. argue for interval estimates from stratified bootstrap instead of point estimates, note that the mean is easily dominated by a few outlier tasks while the median has high variability and is unaffected by what happens on nearly half of the tasks, and recommend the interquartile mean, performance profiles and the probability of improvement (Sec. 1, 4); they warn that with 3 runs bootstrap intervals are too narrow (Fig. 6) and describe bootstrapping over tasks when only one or two runs per task exist (App. A.5). Dahl et al. aggregate over workloads with performance profiles, the fraction of workloads on which a method is within a given ratio of the best (Sec. 4.5.1). TaskSet normalizes per-task losses before averaging so that tasks are commensurable (Sec. 3.3); the project's per-problem log-ratios serve the same purpose and should be kept.",
+    "citation_keys": [
+     "agarwal2021",
+     "agarwal2021_3runs",
+     "dahl2023_profile",
+     "metz2020_normalize"
+    ]
+   }
+  ],
+  "references": [
+   {
+    "key": "bello2017",
+    "authors": "Irwan Bello, Barret Zoph, Vijay Vasudevan, Quoc V. Le",
+    "year": "2017",
+    "title": "Neural Optimizer Search with Reinforcement Learning",
+    "venue": "ICML 2017 (Proceedings of the 34th International Conference on Machine Learning, PMLR 70); arXiv v2 quoted",
+    "url": "https://arxiv.org/pdf/1709.07417v2",
+    "identifier": "arXiv:1709.07417",
+    "direct_quote": "In our work, we use the accuracy on the validation set as the reward signal, thereby implicitly searching for optimizers that can help generalization as well.",
+    "quote_location": "Section 2 (Related Work), PDF p. 2",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "bello2017_long_runs",
+    "authors": "Irwan Bello, Barret Zoph, Vijay Vasudevan, Quoc V. Le",
+    "year": "2017",
+    "title": "Neural Optimizer Search with Reinforcement Learning",
+    "venue": "ICML 2017 (Proceedings of the 34th International Conference on Machine Learning, PMLR 70); arXiv v2 quoted",
+    "url": "https://arxiv.org/pdf/1709.07417v2",
+    "identifier": "arXiv:1709.07417",
+    "direct_quote": "To filter optimizers that do well when run for many more epochs, we run dozens of our top optimizers for 300 epochs on the Wide ResNet architecture (Zagoruyko & Komodakis, 2016).",
+    "quote_location": "Section 5.1 (Discovered optimizers), PDF p. 5",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "chen2023_fitness",
+    "authors": "Xiangning Chen, Chen Liang, Da Huang, Esteban Real, Kaiyuan Wang, Yao Liu, Hieu Pham, Xuanyi Dong, Thang Luong, Cho-Jui Hsieh, Yifeng Lu, Quoc V. Le",
+    "year": "2023",
+    "title": "Symbolic Discovery of Optimization Algorithms",
+    "venue": "NeurIPS 2023 (listed in the NeurIPS proceedings); arXiv v4 quoted",
+    "url": "https://arxiv.org/pdf/2302.06675v4",
+    "identifier": "arXiv:2302.06675",
+    "direct_quote": "We use the accuracy or perplexity on the validation set as the fitness.",
+    "quote_location": "Section 2.2 (Efficient Search Techniques), paragraph 'Proxy tasks and search cost', PDF p. 5",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "chen2023_funnel",
+    "authors": "Xiangning Chen, Chen Liang, Da Huang, Esteban Real, Kaiyuan Wang, Yao Liu, Hieu Pham, Xuanyi Dong, Thang Luong, Cho-Jui Hsieh, Yifeng Lu, Quoc V. Le",
+    "year": "2023",
+    "title": "Symbolic Discovery of Optimization Algorithms",
+    "venue": "NeurIPS 2023 (listed in the NeurIPS proceedings); arXiv v4 quoted",
+    "url": "https://arxiv.org/pdf/2302.06675v4",
+    "identifier": "arXiv:2302.06675",
+    "direct_quote": "To mitigate the generalization gap, we collect promising programs based on search fitness and add an extra selection step using a series of meta-validation tasks to select those generalize better.",
+    "quote_location": "Section 2.3 (Generalization: Program Selection and Simplification), paragraph 'Funnel selection', PDF p. 6",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "chen2023_baselines",
+    "authors": "Xiangning Chen, Chen Liang, Da Huang, Esteban Real, Kaiyuan Wang, Yao Liu, Hieu Pham, Xuanyi Dong, Thang Luong, Cho-Jui Hsieh, Yifeng Lu, Quoc V. Le",
+    "year": "2023",
+    "title": "Symbolic Discovery of Optimization Algorithms",
+    "venue": "NeurIPS 2023 (listed in the NeurIPS proceedings); arXiv v4 quoted",
+    "url": "https://arxiv.org/pdf/2302.06675v4",
+    "identifier": "arXiv:2302.06675",
+    "direct_quote": "Figure 2 (Left) displays the mean and standard error of five evolutionary search experiments. We run hyperparameter tuning based on AdamW by only allowing mutations of constants in the evolution, and run random search by sampling random programs, both with 4x more compute.",
+    "quote_location": "Section 2.2 (Efficient Search Techniques), PDF p. 5",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "chen2023_invalid",
+    "authors": "Xiangning Chen, Chen Liang, Da Huang, Esteban Real, Kaiyuan Wang, Yao Liu, Hieu Pham, Xuanyi Dong, Thang Luong, Cho-Jui Hsieh, Yifeng Lu, Quoc V. Le",
+    "year": "2023",
+    "title": "Symbolic Discovery of Optimization Algorithms",
+    "venue": "NeurIPS 2023 (listed in the NeurIPS proceedings); arXiv v4 quoted",
+    "url": "https://arxiv.org/pdf/2302.06675v4",
+    "identifier": "arXiv:2302.06675",
+    "direct_quote": "Preliminary experiments have shown that the search process can become overwhelmed with invalid programs and cannot make progress without filtering out invalid programs.",
+    "quote_location": "Section 2.2 (Efficient Search Techniques), paragraph 'Pruning through abstract execution', PDF p. 5",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "real2020",
+    "authors": "Esteban Real, Chen Liang, David R. So, Quoc V. Le",
+    "year": "2020",
+    "title": "AutoML-Zero: Evolving Machine Learning Algorithms From Scratch",
+    "venue": "ICML 2020 (Proceedings of the 37th International Conference on Machine Learning, PMLR 119); arXiv v2 quoted",
+    "url": "https://arxiv.org/pdf/2003.03384v2",
+    "identifier": "arXiv:2003.03384",
+    "direct_quote": "For comparison, we tune two hand-designed baselines, one linear and one nonlinear, using the same total compute that went into discovering and tuning the evolved algorithm.",
+    "quote_location": "Section 4.2 (Searching with Minimal Human Input), PDF p. 7",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "real2020_proxy",
+    "authors": "Esteban Real, Chen Liang, David R. So, Quoc V. Le",
+    "year": "2020",
+    "title": "AutoML-Zero: Evolving Machine Learning Algorithms From Scratch",
+    "venue": "ICML 2020 (Proceedings of the 37th International Conference on Machine Learning, PMLR 119); arXiv v2 quoted",
+    "url": "https://arxiv.org/pdf/2003.03384v2",
+    "identifier": "arXiv:2003.03384",
+    "direct_quote": "To make sure the improvement is not specific to the small proxy tasks, we select the best algorithm for a final evaluation on binary classification with the original CIFAR-10 data.",
+    "quote_location": "Section 4.2 (Searching with Minimal Human Input), PDF p. 6",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "andrychowicz2016",
+    "authors": "Marcin Andrychowicz, Misha Denil, Sergio Gomez, Matthew W. Hoffman, David Pfau, Tom Schaul, Brendan Shillingford, Nando de Freitas",
+    "year": "2016",
+    "title": "Learning to learn by gradient descent by gradient descent",
+    "venue": "NIPS 2016 (Conference on Neural Information Processing Systems); arXiv v2 quoted",
+    "url": "https://arxiv.org/pdf/1606.04474v2",
+    "identifier": "arXiv:1606.04474",
+    "direct_quote": "We pick the best optimizer (according to the final validation loss) and report its average performance on a number of freshly sampled test problems.",
+    "quote_location": "Section 3 (Experiments), PDF p. 5",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "andrychowicz2016_tuning",
+    "authors": "Marcin Andrychowicz, Misha Denil, Sergio Gomez, Matthew W. Hoffman, David Pfau, Tom Schaul, Brendan Shillingford, Nando de Freitas",
+    "year": "2016",
+    "title": "Learning to learn by gradient descent by gradient descent",
+    "venue": "NIPS 2016 (Conference on Neural Information Processing Systems); arXiv v2 quoted",
+    "url": "https://arxiv.org/pdf/1606.04474v2",
+    "identifier": "arXiv:1606.04474",
+    "direct_quote": "For each of these optimizer and each problem we tuned the learning rate, and report results with the rate that gives the best final error for each problem.",
+    "quote_location": "Section 3 (Experiments), PDF p. 5; 'optimizer' is singular in the original",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "wichrowska2017",
+    "authors": "Olga Wichrowska, Niru Maheswaranathan, Matthew W. Hoffman, Sergio Gomez Colmenarejo, Misha Denil, Nando de Freitas, Jascha Sohl-Dickstein",
+    "year": "2017",
+    "title": "Learned Optimizers that Scale and Generalize",
+    "venue": "ICML 2017 (Proceedings of the 34th International Conference on Machine Learning, PMLR 70); arXiv v4 quoted",
+    "url": "https://arxiv.org/pdf/1703.04813v4",
+    "identifier": "arXiv:1703.04813",
+    "direct_quote": "Previous learned optimizers have failed to generalize beyond the problem on which they were meta-trained. In order to address this, we meta-train the optimizer on an ensemble of small problems, which have been chosen to capture many commonly encountered properties of loss landscapes and stochastic gradients.",
+    "quote_location": "Section 4.1 (Meta-training set), PDF p. 5",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "wichrowska2017_logloss",
+    "authors": "Olga Wichrowska, Niru Maheswaranathan, Matthew W. Hoffman, Sergio Gomez Colmenarejo, Misha Denil, Nando de Freitas, Jascha Sohl-Dickstein",
+    "year": "2017",
+    "title": "Learned Optimizers that Scale and Generalize",
+    "venue": "ICML 2017 (Proceedings of the 34th International Conference on Machine Learning, PMLR 70); arXiv v4 quoted",
+    "url": "https://arxiv.org/pdf/1703.04813v4",
+    "identifier": "arXiv:1703.04813",
+    "direct_quote": "Minimizing the average log function value, rather than the average function value, better encourages exact convergence to minima and precise dynamic adjustment of learning rate based on gradient history (Figure 6).",
+    "quote_location": "Section 4.2 (Meta-objective), PDF p. 6",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "wichrowska2017_horizon",
+    "authors": "Olga Wichrowska, Niru Maheswaranathan, Matthew W. Hoffman, Sergio Gomez Colmenarejo, Misha Denil, Nando de Freitas, Jascha Sohl-Dickstein",
+    "year": "2017",
+    "title": "Learned Optimizers that Scale and Generalize",
+    "venue": "ICML 2017 (Proceedings of the 34th International Conference on Machine Learning, PMLR 70); arXiv v4 quoted",
+    "url": "https://arxiv.org/pdf/1703.04813v4",
+    "identifier": "arXiv:1703.04813",
+    "direct_quote": "In order to encourage the learned optimizer to generalize to long training runs, both the number of partial unrollings, and the number of optimization steps within each partial unroll, was drawn from a heavy tailed exponential distribution.",
+    "quote_location": "Section 4.4 (Heavy-tailed distribution over training steps), PDF p. 6",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "metz2020",
+    "authors": "Luke Metz, Niru Maheswaranathan, Ruoxi Sun, C. Daniel Freeman, Ben Poole, Jascha Sohl-Dickstein",
+    "year": "2020",
+    "title": "Using a thousand optimization tasks to learn hyperparameter search strategies",
+    "venue": "arXiv preprint (cs.LG), 2020; v3 quoted",
+    "url": "https://arxiv.org/pdf/2002.11887v3",
+    "identifier": "arXiv:2002.11887",
+    "direct_quote": "For learned algorithms to be generally useful, some amount of generalization to unseen task families is required. To test this, we split our data into disjoint task types.",
+    "quote_location": "Section 5.3 (Generalization to different types of problem), PDF p. 6",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "metz2020_normalize",
+    "authors": "Luke Metz, Niru Maheswaranathan, Ruoxi Sun, C. Daniel Freeman, Ben Poole, Jascha Sohl-Dickstein",
+    "year": "2020",
+    "title": "Using a thousand optimization tasks to learn hyperparameter search strategies",
+    "venue": "arXiv preprint (cs.LG), 2020; v3 quoted",
+    "url": "https://arxiv.org/pdf/2002.11887v3",
+    "identifier": "arXiv:2002.11887",
+    "direct_quote": "To remedy this we normalize the loss values for all tasks linearly between 0 and 1 where 1 is validation loss at initialization and zero is the lowest validation loss achieved by any tested optimizer.",
+    "quote_location": "Section 3.3 (Scoring an optimizer by averaging over tasks), PDF p. 4",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "metz2022",
+    "authors": "Luke Metz, James Harrison, C. Daniel Freeman, Amil Merchant, Lucas Beyer, James Bradbury, Naman Agrawal, Ben Poole, Igor Mordatch, Adam Roberts, Jascha Sohl-Dickstein",
+    "year": "2022",
+    "title": "VeLO: Training Versatile Learned Optimizers by Scaling Up",
+    "venue": "arXiv preprint (cs.LG), 2022; v1 quoted",
+    "url": "https://arxiv.org/pdf/2211.09760v1",
+    "identifier": "arXiv:2211.09760",
+    "direct_quote": "We find VeLO minimizes training loss as effectively as the best of the 20 random trials, though it doesn\u2019t generalize as well on the validation set of data.",
+    "quote_location": "Appendix F.3 (MLCommons Tasks), paragraph 'ResNet50 on ImageNet', PDF p. 55",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "metz2022_finalloss",
+    "authors": "Luke Metz, James Harrison, C. Daniel Freeman, Amil Merchant, Lucas Beyer, James Bradbury, Naman Agrawal, Ben Poole, Igor Mordatch, Adam Roberts, Jascha Sohl-Dickstein",
+    "year": "2022",
+    "title": "VeLO: Training Versatile Learned Optimizers by Scaling Up",
+    "venue": "arXiv preprint (cs.LG), 2022; v1 quoted",
+    "url": "https://arxiv.org/pdf/2211.09760v1",
+    "identifier": "arXiv:2211.09760",
+    "direct_quote": "Empirically, we found that targeting final loss yields optimizers which train models to lower loss values than would be possible by targeting average loss as is done in most previous work [Metz et al., 2020a].",
+    "quote_location": "Section 3.3 (Meta-Training), paragraph 'Meta-objective', PDF p. 7",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "choi2019",
+    "authors": "Dami Choi, Christopher J. Shallue, Zachary Nado, Jaehoon Lee, Chris J. Maddison, George E. Dahl",
+    "year": "2019",
+    "title": "On Empirical Comparisons of Optimizers for Deep Learning",
+    "venue": "arXiv preprint (cs.LG), 2019; v3 (June 2020) quoted",
+    "url": "https://arxiv.org/pdf/1910.05446v3",
+    "identifier": "arXiv:1910.05446",
+    "direct_quote": "Our findings suggest that the hyperparameter search space may be the single most important factor explaining the rankings obtained by recent empirical comparisons in the literature.",
+    "quote_location": "Abstract, PDF p. 1",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "choi2019_bootstrap",
+    "authors": "Dami Choi, Christopher J. Shallue, Zachary Nado, Jaehoon Lee, Chris J. Maddison, George E. Dahl",
+    "year": "2019",
+    "title": "On Empirical Comparisons of Optimizers for Deep Learning",
+    "venue": "arXiv preprint (cs.LG), 2019; v3 (June 2020) quoted",
+    "url": "https://arxiv.org/pdf/1910.05446v3",
+    "identifier": "arXiv:1910.05446",
+    "direct_quote": "We used the following bootstrap procedure to estimate means and uncertainties of our tuning protocol. We ran N > K trials, with N depending on the workload. Then, for each bootstrap sample, we resampled the dataset of N trials with replacement and computed our statistic on the first K trials of the resampled dataset.",
+    "quote_location": "Appendix C, PDF p. 14",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "schmidt2021",
+    "authors": "Robin M. Schmidt, Frank Schneider, Philipp Hennig",
+    "year": "2021",
+    "title": "Descending through a Crowded Valley - Benchmarking Deep Learning Optimizers",
+    "venue": "ICML 2021 (Proceedings of the 38th International Conference on Machine Learning, PMLR 139); arXiv v6 quoted",
+    "url": "https://arxiv.org/pdf/2007.01547v6",
+    "identifier": "arXiv:2007.01547",
+    "direct_quote": "We use a single seed for tuning, but for all configurations repeat the best setting with ten different seeds. This allows us to report standard deviations in addition to means, assessing stability.",
+    "quote_location": "Section 2.3 (Tuning), PDF p. 4",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "schneider2019",
+    "authors": "Frank Schneider, Lukas Balles, Philipp Hennig",
+    "year": "2019",
+    "title": "DeepOBS: A Deep Learning Optimizer Benchmark Suite",
+    "venue": "ICLR 2019; arXiv v1 quoted",
+    "url": "https://arxiv.org/pdf/1903.05499v1",
+    "identifier": "arXiv:1903.05499",
+    "direct_quote": "The optimizers\u2019 immediate objective is training loss, but the users\u2019 interest is in generalization performance, as estimated on a held-out test set.",
+    "quote_location": "Section 2.2 (Choice of performance metric), PDF p. 4",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "schneider2019_budget",
+    "authors": "Frank Schneider, Lukas Balles, Philipp Hennig",
+    "year": "2019",
+    "title": "DeepOBS: A Deep Learning Optimizer Benchmark Suite",
+    "venue": "ICLR 2019; arXiv v1 quoted",
+    "url": "https://arxiv.org/pdf/1903.05499v1",
+    "identifier": "arXiv:1903.05499",
+    "direct_quote": "When using different hyperparameter tuning methods, it is necessary to allocate the same computational budget for all methods in particular when comparing optimization methods of varying number of hyperparameters.",
+    "quote_location": "Section 2.4 (Hyperparameter tuning), PDF p. 5",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "dahl2023_heldout",
+    "authors": "George E. Dahl, Frank Schneider, Zachary Nado, Naman Agarwal, Chandramouli Shama Sastry, Philipp Hennig, Sourabh Medapati, Runa Eschenhagen, Priya Kasimbeg, Daniel Suo, Juhan Bae, Justin Gilmer, Abel L. Peirson, Bilal Khan, Rohan Anil, Mike Rabbat, Shankar Krishnan, Daniel Snider, Ehsan Amid, Kongtao Chen, Chris J. Maddison, Rakshith Vasudev, Michal Badura, Ankush Garg, Peter Mattson",
+    "year": "2023",
+    "title": "Benchmarking Neural Network Training Algorithms",
+    "venue": "arXiv preprint (cs.LG), 2023; v2 (June 2025) quoted",
+    "url": "https://arxiv.org/pdf/2306.07179v2",
+    "identifier": "arXiv:2306.07179",
+    "direct_quote": "The random held-out workloads function similarly to a held-out test set, discouraging training algorithms that overfit to the fixed workloads.",
+    "quote_location": "Section 4.3.1 (Fixed and Randomized Workloads), PDF p. 32",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "dahl2023_searchspace",
+    "authors": "George E. Dahl, Frank Schneider, Zachary Nado, Naman Agarwal, Chandramouli Shama Sastry, Philipp Hennig, Sourabh Medapati, Runa Eschenhagen, Priya Kasimbeg, Daniel Suo, Juhan Bae, Justin Gilmer, Abel L. Peirson, Bilal Khan, Rohan Anil, Mike Rabbat, Shankar Krishnan, Daniel Snider, Ehsan Amid, Kongtao Chen, Chris J. Maddison, Rakshith Vasudev, Michal Badura, Ankush Garg, Peter Mattson",
+    "year": "2023",
+    "title": "Benchmarking Neural Network Training Algorithms",
+    "venue": "arXiv preprint (cs.LG), 2023; v2 (June 2025) quoted",
+    "url": "https://arxiv.org/pdf/2306.07179v2",
+    "identifier": "arXiv:2306.07179",
+    "direct_quote": "Our experiment here shows that even if we consider two very reasonable search spaces, merely neglecting to select a search space that matches the tuning budget could subtly weaken a baseline and befuddle a comparison between training algorithms.",
+    "quote_location": "Section 2.3.2 (Training Algorithms With Different Hyperparameter Search Spaces), PDF p. 18",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "dahl2023_profile",
+    "authors": "George E. Dahl, Frank Schneider, Zachary Nado, Naman Agarwal, Chandramouli Shama Sastry, Philipp Hennig, Sourabh Medapati, Runa Eschenhagen, Priya Kasimbeg, Daniel Suo, Juhan Bae, Justin Gilmer, Abel L. Peirson, Bilal Khan, Rohan Anil, Mike Rabbat, Shankar Krishnan, Daniel Snider, Ehsan Amid, Kongtao Chen, Chris J. Maddison, Rakshith Vasudev, Michal Badura, Ankush Garg, Peter Mattson",
+    "year": "2023",
+    "title": "Benchmarking Neural Network Training Algorithms",
+    "venue": "arXiv preprint (cs.LG), 2023; v2 (June 2025) quoted",
+    "url": "https://arxiv.org/pdf/2306.07179v2",
+    "identifier": "arXiv:2306.07179",
+    "direct_quote": "Specifically, a performance profile is a plot of the fraction of workloads where a given method is within some ratio of the best per-workload training time.",
+    "quote_location": "Section 4.5.1 (Aggregation Using Performance Profiles), PDF p. 36",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "dahl2023_synthetic",
+    "authors": "George E. Dahl, Frank Schneider, Zachary Nado, Naman Agarwal, Chandramouli Shama Sastry, Philipp Hennig, Sourabh Medapati, Runa Eschenhagen, Priya Kasimbeg, Daniel Suo, Juhan Bae, Justin Gilmer, Abel L. Peirson, Bilal Khan, Rohan Anil, Mike Rabbat, Shankar Krishnan, Daniel Snider, Ehsan Amid, Kongtao Chen, Chris J. Maddison, Rakshith Vasudev, Michal Badura, Ankush Garg, Peter Mattson",
+    "year": "2023",
+    "title": "Benchmarking Neural Network Training Algorithms",
+    "venue": "arXiv preprint (cs.LG), 2023; v2 (June 2025) quoted",
+    "url": "https://arxiv.org/pdf/2306.07179v2",
+    "identifier": "arXiv:2306.07179",
+    "direct_quote": "Synthetic problems and smaller workloads are useful for rapid experimentation, and thus helpful to researchers. However, conclusions drawn from these problems do not always generalize to larger workloads (e.g., larger models and/or datasets).",
+    "quote_location": "Section 3.1, PDF p. 22",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "zhang2019_decoder",
+    "authors": "Muhan Zhang, Shali Jiang, Zhicheng Cui, Roman Garnett, Yixin Chen",
+    "year": "2019",
+    "title": "D-VAE: A Variational Autoencoder for Directed Acyclic Graphs",
+    "venue": "NeurIPS 2019 (33rd Conference on Neural Information Processing Systems); arXiv v4 quoted",
+    "url": "https://arxiv.org/pdf/1904.11088v4",
+    "identifier": "arXiv:1904.11088",
+    "direct_quote": "For every new node, we first predict its node type based on the current graph state, and then sequentially predict whether each existing node has a directed edge to it based on the existing and current nodes\u2019 hidden states. Figure 3 illustrates this process. Since edges always point to new nodes, the generated graph is guaranteed to be acyclic.",
+    "quote_location": "Section 3.2 (Decoding), PDF p. 5",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "zhang2019_recon",
+    "authors": "Muhan Zhang, Shali Jiang, Zhicheng Cui, Roman Garnett, Yixin Chen",
+    "year": "2019",
+    "title": "D-VAE: A Variational Autoencoder for Directed Acyclic Graphs",
+    "venue": "NeurIPS 2019 (33rd Conference on Neural Information Processing Systems); arXiv v4 quoted",
+    "url": "https://arxiv.org/pdf/1904.11088v4",
+    "identifier": "arXiv:1904.11088",
+    "direct_quote": "To estimate the reconstruction accuracy, we sample z 10 times for each G, and decode each z 10 times too. Then we report the average proportion of the 100 decoded DAGs that are identical to the input.",
+    "quote_location": "Section 4.1 (Reconstruction accuracy, prior validity, uniqueness and novelty), PDF p. 7",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "zhang2019_kl",
+    "authors": "Muhan Zhang, Shali Jiang, Zhicheng Cui, Roman Garnett, Yixin Chen",
+    "year": "2019",
+    "title": "D-VAE: A Variational Autoencoder for Directed Acyclic Graphs",
+    "venue": "NeurIPS 2019 (33rd Conference on Neural Information Processing Systems); arXiv v4 quoted",
+    "url": "https://arxiv.org/pdf/1904.11088v4",
+    "identifier": "arXiv:1904.11088",
+    "direct_quote": "In the original VAE framework, \u03b1 is set to 1. However, we found that it led to poor reconstruction accuracies, similar to the findings of previous work [3, 10, 17]. Following the implementation of Jin et al. [17], we set \u03b1 = 0.005.",
+    "quote_location": "Appendix K (VAE Training Details), PDF p. 21",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "you2018",
+    "authors": "Jiaxuan You, Rex Ying, Xiang Ren, William L. Hamilton, Jure Leskovec",
+    "year": "2018",
+    "title": "GraphRNN: Generating Realistic Graphs with Deep Auto-regressive Models",
+    "venue": "ICML 2018 (Proceedings of the 35th International Conference on Machine Learning, PMLR 80); arXiv v3 quoted",
+    "url": "https://arxiv.org/pdf/1802.08773v3",
+    "identifier": "arXiv:1802.08773",
+    "direct_quote": "During training time, teacher forcing is used for both graph-level and edge-level RNNs, i.e., we use the groud truth rather than the model\u2019s own prediction during training. At inference time, the model uses its own preditions at each time steps to generate a graph.",
+    "quote_location": "Appendix A.1 (Implementation Details of GraphRNN), PDF p. 10; the spellings 'groud' and 'preditions' are in the original",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "simonovsky2018_oneshot",
+    "authors": "Martin Simonovsky, Nikos Komodakis",
+    "year": "2018",
+    "title": "GraphVAE: Towards Generation of Small Graphs Using Variational Autoencoders",
+    "venue": "arXiv preprint (cs.LG), 2018; v1 quoted (a later conference version was not checked)",
+    "url": "https://arxiv.org/pdf/1802.03480v1",
+    "identifier": "arXiv:1802.03480",
+    "direct_quote": "In this work, we propose to sidestep these hurdles by having the decoder output a probabilistic fully-connected graph of a predefined maximum size directly at once.",
+    "quote_location": "Section 1 (Introduction), PDF p. 1",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "simonovsky2018_elbo",
+    "authors": "Martin Simonovsky, Nikos Komodakis",
+    "year": "2018",
+    "title": "GraphVAE: Towards Generation of Small Graphs Using Variational Autoencoders",
+    "venue": "arXiv preprint (cs.LG), 2018; v1 quoted (a later conference version was not checked)",
+    "url": "https://arxiv.org/pdf/1802.03480v1",
+    "identifier": "arXiv:1802.03480",
+    "direct_quote": "However, there seems to be no strong correlation between ELBO and Valid, which makes model selection somewhat difficult.",
+    "quote_location": "Section 4.2 (QM9 Dataset), PDF p. 6",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "bengio2015",
+    "authors": "Samy Bengio, Oriol Vinyals, Navdeep Jaitly, Noam Shazeer",
+    "year": "2015",
+    "title": "Scheduled Sampling for Sequence Prediction with Recurrent Neural Networks",
+    "venue": "NIPS 2015 (listed in the NeurIPS proceedings for 2015); arXiv v3 quoted",
+    "url": "https://arxiv.org/pdf/1506.03099v3",
+    "identifier": "arXiv:1506.03099",
+    "direct_quote": "We propose a curriculum learning strategy to gently change the training process from a fully guided scheme using the true previous token, towards a less guided scheme which mostly uses the generated token instead.",
+    "quote_location": "Abstract, PDF p. 1",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "lamb2016",
+    "authors": "Alex Lamb, Anirudh Goyal, Ying Zhang, Saizheng Zhang, Aaron Courville, Yoshua Bengio",
+    "year": "2016",
+    "title": "Professor Forcing: A New Algorithm for Training Recurrent Networks",
+    "venue": "NIPS 2016 (Conference on Neural Information Processing Systems); arXiv v1 quoted",
+    "url": "https://arxiv.org/pdf/1610.09038v1",
+    "identifier": "arXiv:1610.09038",
+    "direct_quote": "However, as remarked by Husz\u00e1r (2015), scheduled sampling yields a biased estimator, in that even as the number of examples and the capacity go to infinity, this procedure may not converge to the correct model.",
+    "quote_location": "Section 1 (Introduction), PDF p. 2",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "bowman2016_collapse",
+    "authors": "Samuel R. Bowman, Luke Vilnis, Oriol Vinyals, Andrew M. Dai, Rafal Jozefowicz, Samy Bengio",
+    "year": "2016",
+    "title": "Generating Sentences from a Continuous Space",
+    "venue": "CoNLL 2016 (SIGNLL Conference on Computational Natural Language Learning); arXiv v4 quoted",
+    "url": "https://arxiv.org/pdf/1511.06349v4",
+    "identifier": "arXiv:1511.06349",
+    "direct_quote": "Once this has happened, the decoder ignores the encoder and little to no gradient signal passes between the two, yielding an undesirable stable equilibrium with the kl cost term at zero.",
+    "quote_location": "Section 3.1 (Optimization challenges), PDF p. 3; 'kl' is set in small capitals in the PDF and is lower case in its text layer",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "bowman2016_anneal",
+    "authors": "Samuel R. Bowman, Luke Vilnis, Oriol Vinyals, Andrew M. Dai, Rafal Jozefowicz, Samy Bengio",
+    "year": "2016",
+    "title": "Generating Sentences from a Continuous Space",
+    "venue": "CoNLL 2016 (SIGNLL Conference on Computational Natural Language Learning); arXiv v4 quoted",
+    "url": "https://arxiv.org/pdf/1511.06349v4",
+    "identifier": "arXiv:1511.06349",
+    "direct_quote": "We increase this weight until it reaches 1, at which point the weighted cost function is equivalent to the true variational lower bound. In this setting, we do not optimize the proper lower bound on the training data likelihood during the early stages of training, but we nonetheless see improvements on the value of that bound at convergence. This can be thought of as annealing from a vanilla autoencoder to a vae.",
+    "quote_location": "Section 3.1 (Optimization challenges), paragraph on KL cost annealing, PDF p. 4; 'vae' is set in small capitals in the PDF and is lower case in its text layer",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "kusner2017_mask",
+    "authors": "Matt J. Kusner, Brooks Paige, Jos\u00e9 Miguel Hern\u00e1ndez-Lobato",
+    "year": "2017",
+    "title": "Grammar Variational Autoencoder",
+    "venue": "ICML 2017 (Proceedings of the 34th International Conference on Machine Learning, PMLR 70, pp. 1945-1954); arXiv v1 quoted",
+    "url": "https://arxiv.org/pdf/1703.01925v1",
+    "identifier": "arXiv:1703.01925",
+    "direct_quote": "Crucially we construct the decoder so that at any time while we are decoding this sequence the decoder will only be allowed to select a subset of production rules that are \u2018valid\u2019. This will cause the decoder to only produce valid parse sequences from the grammar.",
+    "quote_location": "Section 3.1 (An illustrative example), PDF p. 3",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "kusner2017_worst",
+    "authors": "Matt J. Kusner, Brooks Paige, Jos\u00e9 Miguel Hern\u00e1ndez-Lobato",
+    "year": "2017",
+    "title": "Grammar Variational Autoencoder",
+    "venue": "ICML 2017 (Proceedings of the 34th International Conference on Machine Learning, PMLR 70, pp. 1945-1954); arXiv v1 quoted",
+    "url": "https://arxiv.org/pdf/1703.01925v1",
+    "identifier": "arXiv:1703.01925",
+    "direct_quote": "Note that some of the new sequences will be invalid and consequently, it will not be possible to obtain their corresponding property estimate. In this case we fix the property to be equal to the worst value observed in the original training data.",
+    "quote_location": "Section 4.3 (Bayesian optimization), PDF p. 7",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "rao2022_decoder",
+    "authors": "Xuan Rao, Bo Zhao, Derong Liu",
+    "year": "2022",
+    "title": "CR-LSO: Convex Neural Architecture Optimization in the Latent Space of Graph Variational Autoencoder with Input Convex Neural Networks",
+    "venue": "arXiv preprint, v2 (April 2025) quoted; the manuscript is typeset for IEEE Transactions on Emerging Topics in Computational Intelligence",
+    "url": "https://arxiv.org/pdf/2211.05950v2",
+    "identifier": "arXiv:2211.05950",
+    "direct_quote": "Inspired by [40], an MLP-based probabilistic graph decoder is introduced in G-VAE to generate the entire graph at once. This method is effective if the generated graphs are small, e.g., the cell-based neural architectures.",
+    "quote_location": "Section III-C (decoder), PDF p. 4",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "rao2022_invalid",
+    "authors": "Xuan Rao, Bo Zhao, Derong Liu",
+    "year": "2022",
+    "title": "CR-LSO: Convex Neural Architecture Optimization in the Latent Space of Graph Variational Autoencoder with Input Convex Neural Networks",
+    "venue": "arXiv preprint, v2 (April 2025) quoted; the manuscript is typeset for IEEE Transactions on Emerging Topics in Computational Intelligence",
+    "url": "https://arxiv.org/pdf/2211.05950v2",
+    "identifier": "arXiv:2211.05950",
+    "direct_quote": "While LSO-based NAS is able to derive architectures beyond the training data, potential problems may occur. First, similar embeddings may correspond to identical architectures. Second, it may yield invalid architectures that fall outside the predefined search space.",
+    "quote_location": "Section II-B, PDF p. 3",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "tripp2020_feasible",
+    "authors": "Austin Tripp, Erik Daxberger, Jos\u00e9 Miguel Hern\u00e1ndez-Lobato",
+    "year": "2020",
+    "title": "Sample-Efficient Optimization in the Latent Space of Deep Generative Models via Weighted Retraining",
+    "venue": "NeurIPS 2020 (34th Conference on Neural Information Processing Systems); arXiv v2 quoted",
+    "url": "https://arxiv.org/pdf/2006.09191v2",
+    "identifier": "arXiv:2006.09191",
+    "direct_quote": "it has been widely observed that optimizing outside of the feasible region tends to give poor results, yielding samples that are low-quality, or even invalid (e.g. invalid molecular strings, non-grammatical sentences); therefore all LSO methods known to us employ some sort of measure to restrict the optimization to near or within the feasible region",
+    "quote_location": "Section 3 (Failure Modes of Latent Space Optimization), PDF p. 3; the quote is the middle part of one sentence",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "tripp2020_discard",
+    "authors": "Austin Tripp, Erik Daxberger, Jos\u00e9 Miguel Hern\u00e1ndez-Lobato",
+    "year": "2020",
+    "title": "Sample-Efficient Optimization in the Latent Space of Deep Generative Models via Weighted Retraining",
+    "venue": "NeurIPS 2020 (34th Conference on Neural Information Processing Systems); arXiv v2 quoted",
+    "url": "https://arxiv.org/pdf/2006.09191v2",
+    "identifier": "arXiv:2006.09191",
+    "direct_quote": "Since our goal is to synthesize entities with the desired properties that are both a) syntactically valid and b) novel, we discard any suggested data points which are either a) invalid or b) contained in the training data set (i.e., they are not counted towards the evaluation budget and thus not shown in any of the plots).",
+    "quote_location": "Appendix C.3 (Evaluation Metrics), PDF p. 21",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "demsar2006",
+    "authors": "Janez Dem\u0161ar",
+    "year": "2006",
+    "title": "Statistical Comparisons of Classifiers over Multiple Data Sets",
+    "venue": "Journal of Machine Learning Research 7, pp. 1-30",
+    "url": "https://www.jmlr.org/papers/volume7/demsar06a/demsar06a.pdf",
+    "identifier": "JMLR 7:1-30, paper id demsar06a (no DOI or arXiv id found)",
+    "direct_quote": "Based on that, we recommend a set of simple, yet safe and robust non-parametric tests for statistical comparisons of classifiers: the Wilcoxon signed ranks test for comparison of two classifiers and the Friedman test with the corresponding post-hoc tests for comparison of more classifiers over multiple data sets.",
+    "quote_location": "Abstract, p. 1",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "demsar2006_control",
+    "authors": "Janez Dem\u0161ar",
+    "year": "2006",
+    "title": "Statistical Comparisons of Classifiers over Multiple Data Sets",
+    "venue": "Journal of Machine Learning Research 7, pp. 1-30",
+    "url": "https://www.jmlr.org/papers/volume7/demsar06a/demsar06a.pdf",
+    "identifier": "JMLR 7:1-30, paper id demsar06a (no DOI or arXiv id found)",
+    "direct_quote": "We thus should not make pairwise comparisons when we in fact only test whether a newly proposed method is better than the existing ones.",
+    "quote_location": "Section 3.2.2 (Friedman Test, post-hoc tests), p. 12",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "demsar2006_holm",
+    "authors": "Janez Dem\u0161ar",
+    "year": "2006",
+    "title": "Statistical Comparisons of Classifiers over Multiple Data Sets",
+    "venue": "Journal of Machine Learning Research 7, pp. 1-30",
+    "url": "https://www.jmlr.org/papers/volume7/demsar06a/demsar06a.pdf",
+    "identifier": "JMLR 7:1-30, paper id demsar06a (no DOI or arXiv id found)",
+    "direct_quote": "Holm\u2019s procedure is more powerful than the Bonferroni-Dunn\u2019s and makes no additional assumptions about the hypotheses tested.",
+    "quote_location": "Section 3.2.2 (Friedman Test, post-hoc tests), p. 13",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "demsar2006_unit",
+    "authors": "Janez Dem\u0161ar",
+    "year": "2006",
+    "title": "Statistical Comparisons of Classifiers over Multiple Data Sets",
+    "venue": "Journal of Machine Learning Research 7, pp. 1-30",
+    "url": "https://www.jmlr.org/papers/volume7/demsar06a/demsar06a.pdf",
+    "identifier": "JMLR 7:1-30, paper id demsar06a (no DOI or arXiv id found)",
+    "direct_quote": "In our task, multiple resampling from each data set is used only to assess the performance score and not its variance. The sources of the variance are the differences in performance over (independent) data sets and not on (usually dependent) samples, so the elevated Type 1 error is not an issue.",
+    "quote_location": "Section 3 (opening text before Section 3.1), p. 5",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "benavoli2016",
+    "authors": "Alessio Benavoli, Giorgio Corani, Francesca Mangili",
+    "year": "2016",
+    "title": "Should We Really Use Post-Hoc Tests Based on Mean-Ranks?",
+    "venue": "Journal of Machine Learning Research 17, pp. 1-10",
+    "url": "https://www.jmlr.org/papers/volume17/benavoli16a/benavoli16a.pdf",
+    "identifier": "JMLR 17:1-10, paper id benavoli16a (no DOI or arXiv id found)",
+    "direct_quote": "To avoid theses issues, we instead recommend to perform the pairwise comparisons of the post-hoc analysis using the Wilcoxon signed-rank test or the sign test. The decisions of such tests do not depend on the pool of algorithms included in the initial experiment. It is understood that, regardless the specific test adopted for the pairwise comparisons, it is necessary to control the family-wise type I error.",
+    "quote_location": "Section 1 (Introduction), p. 2; the spelling 'theses' is in the original",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "agarwal2021",
+    "authors": "Rishabh Agarwal, Max Schwarzer, Pablo Samuel Castro, Aaron Courville, Marc G. Bellemare",
+    "year": "2021",
+    "title": "Deep Reinforcement Learning at the Edge of the Statistical Precipice",
+    "venue": "NeurIPS 2021 (35th Conference on Neural Information Processing Systems); arXiv v4 quoted",
+    "url": "https://arxiv.org/pdf/2108.13264v4",
+    "identifier": "arXiv:2108.13264",
+    "direct_quote": "Specifically, we argue for reporting aggregate performance measures using interval estimates via stratified bootstrap confidence intervals, as opposed to point estimates. Among prevalent aggregate measures, mean can be easily dominated by performance on a few outlier tasks, while median has high variability and zero performance on nearly half of the tasks does not change it.",
+    "quote_location": "Section 1 (Introduction), PDF p. 2",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "agarwal2021_3runs",
+    "authors": "Rishabh Agarwal, Max Schwarzer, Pablo Samuel Castro, Aaron Courville, Marc G. Bellemare",
+    "year": "2021",
+    "title": "Deep Reinforcement Learning at the Edge of the Statistical Precipice",
+    "venue": "NeurIPS 2021 (35th Conference on Neural Information Processing Systems); arXiv v4 quoted",
+    "url": "https://arxiv.org/pdf/2108.13264v4",
+    "identifier": "arXiv:2108.13264",
+    "direct_quote": "We also note that with 3 runs, bootstrap CIs underestimate the true 95% CIs and might require a larger nominal coverage rate to achieve true 95% coverage.",
+    "quote_location": "Caption of Figure 6, PDF p. 6",
+    "quote_seen_on_fetched_page": true
+   },
+   {
+    "key": "holm1979",
+    "authors": "Sture Holm",
+    "year": "1979",
+    "title": "A Simple Sequentially Rejective Multiple Test Procedure",
+    "venue": "Scandinavian Journal of Statistics 6(2), pp. 65-70 (bibliographic details from search results; the article itself could not be fetched)",
+    "url": "https://www.jstor.org/stable/4615733",
+    "identifier": "JSTOR stable 4615733 (no DOI confirmed)",
+    "direct_quote": "",
+    "quote_location": "",
+    "quote_seen_on_fetched_page": false
+   }
+  ],
+  "not_examined": "Not read: Holm (1979), \"A Simple Sequentially Rejective Multiple Test Procedure\", Scandinavian Journal of Statistics 6(2):65-70. The JSTOR page (https://www.jstor.org/stable/4615733) returned only a JavaScript shell, a mirror at www.ime.usp.br returned HTTP 403 (not retried), the Semantic Scholar API returned 429, and a web search found no other accessible copy. Only an index record was seen and nothing from it is quoted. The entry is included with an empty quote and quote_seen_on_fetched_page false; Holm's procedure is supported through Dem\u0161ar (2006), Sec. 3.2.2.\n\nRead by targeted search rather than cover to cover: VeLO (appendices other than F.3), Dahl et al. (outside Sections 2.3, 3.1 and 4.3 to 4.5), the TaskSet appendix, D-VAE appendices other than J, K and M.1, and the experiment sections of CR-LSO and of Tripp et al.\n\nNot checked: the published versions (NeurIPS, ICML/PMLR, ICLR, CoNLL, IEEE) against the arXiv versions that are quoted; the conference version of GraphVAE (the publisher page returned 503 and the dblp API returned a bot challenge, which was not bypassed), so GraphVAE is cited as an arXiv preprint.\n\nCited inside the papers read but not fetched: Sivaprasad et al. (2020, cited by Schmidt et al.), Husz\u00e1r (2015, cited by Lamb et al.), Jin et al. (reference [17] of D-VAE, the source of its KL weight 0.005), Garcia and Herrera (2008, cited by Benavoli et al.), Hochberg (1988, cited by Dem\u0161ar), Dolan and Mor\u00e9 (2002, performance profiles, cited by TaskSet).\n\nNotes on the evidence. Every non-empty quote was matched as an exact string (after collapsing whitespace) against the text layer of the PDF fetched from the listed URL, and the stated page is the PDF page on which it was found; words set in small capitals appear in lower case in that text layer and original misspellings are kept. A paper quoted for more than one recommendation appears once per quoted passage, under keys that share the author-year prefix (50 entries for 24 works). Statements about the project come from reading its README and source files (evolve_update_rules.py, search_space_compression.py, update_rule_vae_bridge.py, scripts/evaluate_latent_guidance.py, neat-config-update-rules), not from running them. Arithmetic marked \"my arithmetic\", the decode-protocol hypothesis in R7, the intersection-union remark in R13 and the penalty-scale inference in R12 are mine and are not results from any source. No fact in this report comes from stored memory. No fetched page contained text addressed to an AI system; the scan covered the extracted text of all 23 fetched PDFs and the metadata pages. Working files (fetched PDFs, extracted text, verification scripts) are under /tmp/claude-0/s/053510900313/scratchpad/papers and /tmp/claude-0/s/053510900313/scratchpad/scripts; nothing in the repository was changed.",
+  "suspicious_instruction_phrases": []
+ }
+}

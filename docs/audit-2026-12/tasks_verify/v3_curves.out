@@ -1,0 +1,4 @@
+[  3.2s] equivalence over 55 (rule, problem, lr) runs of 30 steps: largest |difference| of a log ratio: sgd 1.16e-07 adam 2.68e-05 ; divergence status differs in 0
+[ 96.9s] sgd: 20 problems x 23 learning rates x 1000 steps
+[178.7s] adam: 20 problems x 24 learning rates x 1000 steps
+saved /tmp/claude-0/s/053510900313/scratchpad/audit/tasks_verify/v3_curves.npz

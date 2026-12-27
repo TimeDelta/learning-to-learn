@@ -1,0 +1,51 @@
+
+sgd: nodes 13/13 types_ok=True edges missing/extra=0/0 | readable=True same_structure=True
+   bridge repairs: {'second claim on an output slot made hidden': 2, 'missing state output added as constant zero': 2}
+   node  8  embedding-group 0  target {'weight_log10': -1.0, 'weight_sign': -1.0}
+            decoded {'weight_log10': 0.61, 'weight_sign': 0.61} extra names ['pin_role', 'pin_slot_index']
+   node  9  embedding-group 1  target {'bias_log10': 0.0, 'bias_sign': 0.0, 'output_slot': 0.0, 'response': 1.0}
+            decoded {'bias_log10': 0.14, 'bias_sign': 0.14, 'output_slot': 0.14, 'response': 0.14}
+   node 10  embedding-group 0  target {'bias_log10': 0.0, 'bias_sign': 0.0, 'output_slot': 1.0, 'response': 1.0}
+            decoded {'bias_log10': 0.61, 'bias_sign': 0.61, 'output_slot': 0.61, 'response': 0.61}
+   node 11  embedding-group 0  target {'bias_log10': 0.0, 'bias_sign': 0.0, 'output_slot': 2.0, 'response': 1.0}
+            decoded {'bias_log10': 0.61, 'bias_sign': 0.61, 'output_slot': 0.61, 'response': 0.61}
+   node 12  embedding-group 0  target {'bias_log10': 0.0, 'bias_sign': 0.0, 'output_slot': 3.0, 'response': 1.0}
+            decoded {'bias_log10': 0.61, 'bias_sign': 0.61, 'output_slot': 0.61, 'response': 0.61}
+
+sign_sgd: nodes 15/15 types_ok=True edges missing/extra=0/0 | readable=True same_structure=False
+   bridge repairs: {'second claim on an output slot made hidden': 3, 'missing state output added as constant zero': 2}
+   node  8  embedding-group 0  target {'bias_log10': 0.0, 'bias_sign': 0.0, 'output_slot': 1.0, 'response': 1.0}
+            decoded {'bias_log10': 0.61, 'bias_sign': 0.61, 'output_slot': 0.61, 'response': 0.61} extra names ['pin_role', 'pin_slot_index']
+   node  9  embedding-group 0  target {'bias_log10': 0.0, 'bias_sign': 0.0, 'output_slot': 2.0, 'response': 1.0}
+            decoded {'bias_log10': 0.61, 'bias_sign': 0.61, 'output_slot': 0.61, 'response': 0.61}
+   node 10  embedding-group 0  target {'bias_log10': 0.0, 'bias_sign': 0.0, 'output_slot': 3.0, 'response': 1.0}
+            decoded {'bias_log10': 0.61, 'bias_sign': 0.61, 'output_slot': 0.61, 'response': 0.61}
+   node 11  embedding-group 0  target {'weight_log10': 0.0, 'weight_sign': 1.0}
+            decoded {'weight_log10': 0.61, 'weight_sign': 0.61}
+   node 12  embedding-group 1  target {'bias_log10': 0.0, 'bias_sign': 0.0, 'output_slot': -1.0, 'response': 1.0}
+            decoded {'bias_log10': 0.14, 'bias_sign': 0.14, 'output_slot': 0.14, 'response': 0.14}
+   node 13  embedding-group 2  target {'weight_log10': -2.0, 'weight_sign': -1.0}
+            decoded {'weight_log10': -1.5, 'weight_sign': -1.5}
+   node 14  embedding-group 3  target {'bias_log10': 0.0, 'bias_sign': 0.0, 'output_slot': 0.0, 'response': 1.0}
+            decoded {'bias_log10': 0.25, 'bias_sign': 0.25, 'output_slot': 0.25, 'response': 0.25}
+
+momentum: nodes 17/17 types_ok=True edges missing/extra=0/0 | readable=True same_structure=False
+   bridge repairs: {'second claim on an output slot made hidden': 3, 'missing state output added as constant zero': 2}
+   node  8  embedding-group 0  target {'bias_log10': 0.0, 'bias_sign': 0.0, 'output_slot': 2.0, 'response': 1.0}
+            decoded {'bias_log10': 0.61, 'bias_sign': 0.61, 'output_slot': 0.61, 'response': 0.61} extra names ['pin_role', 'pin_slot_index']
+   node  9  embedding-group 0  target {'bias_log10': 0.0, 'bias_sign': 0.0, 'output_slot': 3.0, 'response': 1.0}
+            decoded {'bias_log10': 0.61, 'bias_sign': 0.61, 'output_slot': 0.61, 'response': 0.61}
+   node 10  embedding-group 0  target {'weight_log10': -0.05, 'weight_sign': 1.0}
+            decoded {'weight_log10': 0.61, 'weight_sign': 0.61}
+   node 11  embedding-group 0  target {'weight_log10': 0.0, 'weight_sign': 1.0}
+            decoded {'weight_log10': 0.61, 'weight_sign': 0.61}
+   node 12  embedding-group 1  target {'bias_log10': 0.0, 'bias_sign': 0.0, 'output_slot': -1.0, 'response': 1.0}
+            decoded {'bias_log10': 0.03, 'bias_sign': 0.03, 'output_slot': 0.03, 'response': 0.03}
+   node 13  embedding-group 2  target {'weight_log10': -2.0, 'weight_sign': -1.0}
+            decoded {'weight_log10': -0.51, 'weight_sign': -0.51}
+   node 14  embedding-group 3  target {'bias_log10': 0.0, 'bias_sign': 0.0, 'output_slot': 0.0, 'response': 1.0}
+            decoded {'bias_log10': 0.38, 'bias_sign': 0.38, 'output_slot': 0.38, 'response': 0.38}
+   node 15  embedding-group 2  target {'weight_log10': 0.0, 'weight_sign': 1.0}
+            decoded {'weight_log10': -0.51, 'weight_sign': -0.51}
+   node 16  embedding-group 3  target {'bias_log10': 0.0, 'bias_sign': 0.0, 'output_slot': 1.0, 'response': 1.0}
+            decoded {'bias_log10': 0.38, 'bias_sign': 0.38, 'output_slot': 0.38, 'response': 0.38}

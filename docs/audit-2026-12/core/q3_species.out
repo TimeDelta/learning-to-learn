@@ -1,0 +1,7 @@
+pairwise genome.distance between the ten TUNED seeds (threshold in neat-config-update-rules: 3.0):
+  min 1.45  median 2.16  max 3.50; pairs at or above 3.0: 4 of 45: [('adagrad', 'rmsprop'), ('adam', 'adamw'), ('adam', 'adabelief'), ('adamw', 'adabelief')]
+  compatibility_threshold 3.0: species in 5 generation-0 populations: [2, 2, 2, 2, 2]
+  compatibility_threshold 2.5: species in 5 generation-0 populations: [5, 5, 5, 5, 4]
+  compatibility_threshold 2.0: species in 5 generation-0 populations: [9, 9, 9, 9, 9]
+  compatibility_threshold 1.5: species in 5 generation-0 populations: [10, 10, 10, 10, 10]
+  compatibility_threshold 1.0: species in 5 generation-0 populations: [14, 14, 12, 12, 11]

@@ -1,0 +1,47 @@
+
+sgd: nodes 13/13 types_ok=True edges missing/extra=0/0 | readable=True same_structure=True
+   bridge repairs: {}
+   node  8  embedding-group 0  target {'weight_log10': -1.0, 'weight_sign': -1.0}
+            decoded {'weight_log10': -1.08, 'weight_sign': -1.15} extra names ['pin_role', 'pin_slot_index']
+   node  9  embedding-group 1  target {'bias_log10': 0.0, 'bias_sign': 0.0, 'output_slot': 0.0, 'response': 1.0}
+            decoded {'bias_log10': -0.08, 'bias_sign': -0.08, 'output_slot': -0.13, 'response': 0.94}
+   node 10  embedding-group 2  target {'bias_log10': 0.0, 'bias_sign': 0.0, 'output_slot': 1.0, 'response': 1.0}
+            decoded {'bias_log10': -0.03, 'bias_sign': -0.03, 'output_slot': 0.73, 'response': 0.95}
+   node 11  embedding-group 3  target {'bias_log10': 0.0, 'bias_sign': 0.0, 'output_slot': 2.0, 'response': 1.0}
+            decoded {'bias_log10': -0.02, 'bias_sign': -0.02, 'output_slot': 1.68, 'response': 1.0}
+   node 12  embedding-group 4  target {'bias_log10': 0.0, 'bias_sign': 0.0, 'output_slot': 3.0, 'response': 1.0}
+            decoded {'bias_log10': 0.02, 'bias_sign': 0.04, 'output_slot': 2.83, 'response': 1.02}
+
+sign_sgd: nodes 15/15 types_ok=True edges missing/extra=0/0 | readable=True same_structure=True
+   bridge repairs: {}
+   node  8  embedding-group 0  target {'bias_log10': 0.0, 'bias_sign': 0.0, 'output_slot': 1.0, 'response': 1.0}
+            decoded {'bias_log10': -0.05, 'bias_sign': -0.05, 'output_slot': 0.74, 'response': 0.98} extra names ['pin_role', 'pin_slot_index']
+   node  9  embedding-group 1  target {'bias_log10': 0.0, 'bias_sign': 0.0, 'output_slot': 2.0, 'response': 1.0}
+            decoded {'bias_log10': -0.04, 'bias_sign': -0.04, 'output_slot': 1.63, 'response': 0.93}
+   node 10  embedding-group 2  target {'bias_log10': 0.0, 'bias_sign': 0.0, 'output_slot': 3.0, 'response': 1.0}
+            decoded {'bias_log10': -0.01, 'bias_sign': -0.02, 'output_slot': 2.69, 'response': 0.95}
+   node 11  embedding-group 3  target {'weight_log10': 0.0, 'weight_sign': 1.0}
+            decoded {'weight_log10': 0.06, 'weight_sign': 0.95}
+   node 12  embedding-group 4  target {'bias_log10': 0.0, 'bias_sign': 0.0, 'output_slot': -1.0, 'response': 1.0}
+            decoded {'bias_log10': -0.02, 'bias_sign': -0.02, 'output_slot': -1.01, 'response': 0.98}
+   node 13  embedding-group 5  target {'weight_log10': -2.0, 'weight_sign': -1.0}
+            decoded {'weight_log10': -2.03, 'weight_sign': -1.04}
+   node 14  embedding-group 6  target {'bias_log10': 0.0, 'bias_sign': 0.0, 'output_slot': 0.0, 'response': 1.0}
+            decoded {'bias_log10': -0.04, 'bias_sign': -0.04, 'output_slot': -0.01, 'response': 0.97}
+
+momentum: nodes 17/17 types_ok=True edges missing/extra=0/0 | readable=True same_structure=True
+   bridge repairs: {}
+   node  8  embedding-group 0  target {'bias_log10': 0.0, 'bias_sign': 0.0, 'output_slot': 2.0, 'response': 1.0}
+            decoded {'bias_log10': -0.07, 'bias_sign': -0.08, 'output_slot': 1.63, 'response': 0.92} extra names ['pin_role', 'pin_slot_index']
+   node  9  embedding-group 1  target {'bias_log10': 0.0, 'bias_sign': 0.0, 'output_slot': 3.0, 'response': 1.0}
+            decoded {'bias_log10': -0.06, 'bias_sign': -0.07, 'output_slot': 2.73, 'response': 0.93}
+   node 10  embedding-group 2  target {'weight_log10': -0.05, 'weight_sign': 1.0}
+            decoded {'weight_log10': 0.01, 'weight_sign': 1.05}
+   node 11  embedding-group 3  target {'weight_log10': 0.0, 'weight_sign': 1.0}
+            decoded {'weight_log10': 0.05, 'weight_sign': 1.06}
+   node 12  embedding-group 4  target {'bias_log10': 0.0, 'bias_sign': 0.0, 'output_slot': -1.0, 'response': 1.0}
+            decoded {'bias_log10': -0.07, 'bias_sign': -0.07, 'output_slot': -1.05, 'response': 0.95}
+   node 13  embedding-group 5  target {'weight_log10': -2.0, 'weight_sign': -1.0}
+            decoded {'weight_log10': -2.03, 'weight_sign': -1.03}
+   node 14  embedding-group 6  target {'bias_log10': 0.0, 'bias_sign': 0.0, 'output_slot': 0.0, 'response': 1.0}
+            decoded {'bias_log10': -0.05, 'bias_sign'

@@ -1,0 +1,10 @@
+06:05:49 tuned 10 seeds in 25.6s
+06:05:51 generation 0: valid 12/12, structurally new 0, best training_area log ratio -0.1808 (complexity 14)
+06:05:53 generation 1: valid 10/12, structurally new 7, best training_area log ratio -0.1818 (complexity 14)
+06:05:56 generation 2: valid 8/12, structurally new 7, best training_area log ratio -0.1818 (complexity 14)
+06:05:57 generation 3: valid 7/12, structurally new 7, best training_area log ratio -0.1818 (complexity 14)
+06:06:00 generation 4: valid 8/12, structurally new 8, best training_area log ratio -0.1832 (complexity 14)
+06:06:02 generation 5: valid 9/12, structurally new 9, best training_area log ratio -0.1859 (complexity 14)
+06:06:04 generation 6: valid 4/12, structurally new 4, best training_area log ratio -0.1859 (complexity 14)
+06:06:06 generation 7: valid 7/12, structurally new 7, best training_area log ratio -0.1859 (complexity 14)
+06:06:06 evolved 8 generations in 17.6s

@@ -1,0 +1,225 @@
+Audited evolve_update_rules.py, pareto.py, neat-config-update-rules and README.md lines 211-247 at HEAD 47a686e (scoped files identical to 57d8c65; repository left untouched, git status clean). All scripts and outputs are in /tmp/claude-0/s/053510900313/scratchpad/audit/method. I did not run a 40-generation run; for run 0 I read the lead's reproduction in /tmp/claude-0/s/053510900313/scratchpad/baseline_run0 (it matches the README row: 0.5954 / 0.8945 at 30 steps, 0.2331 / 1.3016 at 150). Nothing in this report comes from stored memory.
+
+Terms: 'area' is the script's training-area objective, the geometric mean over problems of (mean training loss over the steps / initial training loss); lower is faster. 'Grid-tuned' is the repository baseline (10 learning-rate factors).
+
+Answers to the seven questions:
+1. Fairness: not fair. Seeds get one constant tuned; a 60-trial random search over AdaBelief's (lr, beta1, beta2) beats the README baseline in all three runs and matches or beats the evolved rule at 30 steps in runs 1 and 2 (method-1).
+2. Leakage: none found. Meta-training and held-out sets of runs 0-2 share no data array or initialization (15 pairs of sets compared); make_problems restores the global RNG state and is a pure function of (count, seed); seeds 1000+s and 2,000,000+s cannot collide for s below 1,999,000. The winner's curse touches only the meta-training number (run 0: advantage over AdaBelief -0.113 on meta-training, -0.0895 held-out). Seed ranking transfers from 8 to 40 problems (Spearman 0.99, 0.83, 0.81).
+3. Statistics: the Wilcoxon call is usable; the weak points are the unit of analysis (3 runs), missing effect-size intervals and per-problem data, and LOG_RATIO_CAP setting the mean of any rule that diverges (method-4).
+4. Pareto fitness: the ordering respects the fronts (0 violations in 200 random populations of 60). The species machinery cannot use it: one species at the start, only 2 survivors per generation, a best species that can never register improvement, and offspring allocation that follows the invalid fraction (method-3).
+5. Determinism: yes. Two runs of the same short command differ only in the output_dir field of summary.json; with the same output directory and PYTHONHASHSEED 1 and 2 the files are byte-identical (sha1 73c6c15d...), best_genome.pkl is identical, and my 5-generation prefix reproduces the lead's log for generations 0-4 exactly.
+6. Runtime: over 99% of evolve() is score_rule; for an Adam-sized rule 71% of that is graph interpretation. Evaluating the graph once per step for all problems is bit-identical and 3.4-3.9x faster; 11-15% of calls repeat an already scored rule; 37% of calls score invalid rules (method-6).
+7. Reproducibility: the baseline columns of all three runs regenerate in about a minute each; the evolved columns need 15 minutes per run and the same numerical environment; nothing is committed (method-7).
+
+Checked and found adequate: the 10-point learning-rate grid itself (a 9-point refinement around each optimum changes the meta-training area by at most 0.007 log units).
+
+===== method-1 | high | methodology | medium | The tuned-seed baselines are tuned in one constant only; ordinary hyperparameter tuning of AdaBelief recovers most or all of the evolved rule's speed advantage, and a constants-only search beats the full search at equal budget
+FILES: ['/home/user/learning-to-learn/evolve_update_rules.py', '/home/user/learning-to-learn/update_rule_graph.py', '/home/user/learning-to-learn/neat-config-update-rules', '/home/user/learning-to-learn/README.md']
+EVIDENCE: Code: evolve_update_rules.py:62 and :242-265 give each seed 10 evaluations over one multiplier of its learning-rate edges (update_rule_graph.py:577-582). beta1 = 0.9, beta2 = 0.999 and every other constant keep defaults meant for thousands of steps, while the horizon is 30 steps. evolve() (:318-364) spends 60 x 40 = 2400 evaluations and may change every weight and bias. The docstring (:10-13) and README.md:224 and :244 call the seeds tuned.
+
+Control A: standard AdaBelief, graph unchanged, (lr, beta1, beta2) chosen by a 60-trial random search on the same 8 meta-training problems with the script's own selection rule. Held-out area at 30 steps (40 problems):
+- run 0: 0.6143 (grid-tuned AdaBelief 0.6511, evolved 0.5954)
+- run 1: 0.6681 (grid-tuned 0.6954, README evolved 0.715)
+- run 2: 0.5816 (grid-tuned 0.6040, README evolved 0.579)
+The control is faster than the README baseline on 27/40 (p = 2.3e-4), 40/40 and 40/40 problems (p = 1.8e-12).
+
+Run 0 with 240 evaluations (epsilon added, 10% of the evolution budget): 0.6095 at 30 steps and 0.2578 at 150 steps, which closes 74% and 70% of the gap between the baseline and the evolved rule. Paired against the evolved genome of the lead's reproduction: evolved minus control = -0.023 log units at 30 steps, 95% bootstrap interval [-0.048, +0.0005], Wilcoxon p = 0.032; at 150 steps -0.101 [-0.137, -0.067], p = 7e-8. The control also has lower validation loss at 30 steps (0.8345 against 0.8945; evolved lower on 8/40).
+
+What the control does not explain: the 150-step advantage in run 0 (above) and in run 2 (control 0.3264, README evolved 0.253). The controls were selected at 30 steps with 2.5-10% of the budget.
+
+Control B: the repository's own evolve() with structural mutation probabilities set to 0, run 0, 5 generations (300 evaluations): meta-training area -0.3138, held-out 0.6331, faster than every tuned seed (p <= 0.0035). Full search, same seed and budget: -0.2805 and 0.6419 (p <= 0.033), and the rule it returns is AdaBelief with changed constants (structurally new: False). In the lead's log the full search first passes -0.3138 at generation 12 (780 evaluations). In generation 0 of the constants-only arm a single random constant mutation already beats the best tuned seed (-0.2963 against -0.2791).
+
+Not the cause: the learning-rate grid. Nine extra log-spaced factors around each seed's optimum change the meta-training area by at most 0.007.
+REPRODUCTION: cd /home/user/learning-to-learn; P=/home/user/.venvs/ltl/bin/python; S=/tmp/claude-0/s/053510900313/scratchpad/audit/method
+$P $S/e4_tuning.py 0   (writes $S/tuned_run0.pkl, needed below; prints the tuning table and the 30-step baselines)
+$P $S/e4b_fine_lr.py 0   (finer learning-rate grid)
+$P $S/e8_hyperparameter_control.py 60   (control A, run 0; reads the lead's baseline_run0/best_genome.pkl)
+$P $S/e8b_hyperparameter_refine.py   (240-evaluation control)
+$P $S/e4c_runs12.py 1; $P $S/e8c_hp_runs12.py 1; then the same two with 2   (control A, runs 1 and 2)
+$P $S/e5_control.py 0 full 5; $P $S/e5_control.py 0 constants 5   (control B; constants uses $S/neat-config-constants-only)
+$P $S/e11_fitness_and_stats.py   (bootstrap intervals)
+Each takes 1 to 3.5 minutes on the shared machine.
+PROPOSED_CHANGE: 1. Add --search-space {structure_and_constants, constants_only} to evolve_update_rules.py. For constants_only, after neat.Config(...) set conn_add_prob, conn_delete_prob, node_add_prob, node_delete_prob, activation_mutate_rate, aggregation_mutate_rate and enabled_mutate_rate of config.genome_config to 0 (the scratch config does this and every generation reported 0 new structures).
+2. Split main() so that one function runs an arm (config, tuned seeds, problems, budget) and returns (genome, score, history). Run both arms from the same tuned seeds, RNG seed and budget, counted in score_rule calls on distinct rules.
+3. Add tune_seed_hyperparameters(genome_config, problems, steps, budget): random search over each seed's own named hyperparameters. The builders already take them (_momentum(builder, lr, momentum), _rmsprop(builder, lr, decay, epsilon), _adam_direction(builder, beta1, beta2, epsilon, centered)); register ranges next to SEED_RULES and give each seed pop_size x generations / 10 evaluations.
+4. compare_on_held_out receives grid-tuned seeds, hyperparameter-tuned seeds, the constants-only winner and the full-search winner. The primary test is full search against constants-only winner and against the best hyperparameter-tuned seed (chosen on meta-training), at the training horizon.
+5. Add both control columns to the README table.
+Success criterion for 'found a new structure': the full-search rule is faster than the constants-only rule on held-out problems in at least 9 of 10 independent runs (one-sided sign test p = 0.011) and the interval of the mean log-ratio difference excludes 0.
+EXPECTED_BENEFIT: The README can then say whether evolution found a structure or tuned constants. On present evidence the baseline moves from 0.651 / 0.695 / 0.604 to about 0.61 / 0.67 / 0.58, which removes the 30-step win in runs 1 and 2 and leaves a 2% margin in run 0.
+
+===== method-2 | high | methodology | medium | The selection objective rewards memorising label noise and validation loss has about 4% of headroom, so the benchmark cannot show a rule beating tuned baselines in a meaningful sense
+FILES: ['/home/user/learning-to-learn/evolve_update_rules.py', '/home/user/learning-to-learn/tasks.py', '/home/user/learning-to-learn/data.py', '/home/user/learning-to-learn/README.md']
+EVIDENCE: Setup: make_problems (evolve_update_rules.py:123-150) draws 100-1000 samples per task (tasks.py:116), 50-70% for training, for a model with 500-660 parameters. In run 0 all 8 meta-training problems and 85% of the 40 held-out problems have more parameters than training samples (median ratio 2.2 and 1.9). Targets carry noise of variance (pi/10)^2 = 0.0987 (data.py:18, :26). Training is full-batch.
+
+Measured on the 40 held-out problems of run 0:
+- Area-tuned AdaBelief (the fastest seed): validation loss is lowest at step 9 (median). By step 150 the training loss is below the label-noise variance on 30/40 problems and validation is above its step-30 value on 39/40 (ratio 0.753 at 30 steps, 1.363 at 150).
+- Validation-tuned SGD: best step 19 (median); validation at 150 above its step-30 value on 26/40.
+- Headroom: validation-tuned SGD at 30 steps reaches 0.6975. Picking, with hindsight on the validation data, the best of three tuned rules and the best step per problem gives 0.6668, a gap of 0.045 log units (more than 5% better on 11/40 problems).
+- Across the 10 tuned seeds, held-out area and held-out validation are negatively rank-correlated: Spearman -0.20, -0.61, -0.25 in runs 0-2.
+
+Selection: the returned rule is the lowest-area rule whose mean validation log ratio is below 0 (:212, :342-350), so nothing stops the search trading validation for speed until that bound. In run 0 the best genome's meta-training validation log ratio goes from -0.178 (generation 0, tuned AdaBelief) to -0.054 (generation 12) and -0.032 (generation 39). Held-out validation is 0.8945 against 0.6975 for SGD.
+
+README.md:246 and the comment at :86-89 say validation does not separate rules. With 40 problems it does: for validation-tuned seeds Friedman p = 8.9e-6, 20 of 45 pairs p < 0.05, 6 after Bonferroni, SGD best (0.6975), Lion worst (0.7160). The spread is only 2.6%. The README statement rests on a run with 6 held-out problems, where the smallest attainable two-sided Wilcoxon p is 0.031 (that run regenerates with --selection-objective final_validation --generations 3 --held-out-tasks 6 --random-seed 0: it returns -0.3907*gradient, all p >= 0.31).
+
+Feasibility of a fix: with num_samples=5000 per task (same generator, same learning rates, 16 problems), Spearman between area and validation across six seeds goes from -0.94 to +0.49 at 30 steps and from -0.83 to -0.09 at 150; Adam's validation ratio at 150 steps goes from 1.307 to 0.660; cost 1.7x per step. Seeds were not retuned for this check.
+REPRODUCTION: cd /home/user/learning-to-learn; P=/home/user/.venvs/ltl/bin/python; S=/tmp/claude-0/s/053510900313/scratchpad/audit/method
+$P $S/e2_problems.py   (sample and parameter counts)
+$P $S/e4_tuning.py 0; $P $S/e7b_validation_tuned.py; $P $S/e7c_headroom.py   (in this order; validation-tuned seeds, per-step validation, hindsight oracle)
+$P $S/e7_baseline_and_validation.py   (area-tuned seeds: Friedman p = 5.0e-6; trajectory of the best genome is in the lead's baseline_run0/summary.json, key history)
+$P $S/e13_more_samples.py   (5000 samples per task)
+$P evolve_update_rules.py --selection-objective final_validation --generations 3 --held-out-tasks 6 --random-seed 0 --output-dir $S/finalval_g3   (1 minute)
+PROPOSED_CHANGE: 1. make_problems: add a samples-per-task argument and pass RegressionTask.random_init(num_samples=5000, silent=True), or draw a fresh batch each step (data.generate_complex_regression_data must then return its two projections so a task can be resampled). With fresh batches the training-loss area is an estimate of population loss and cannot be lowered by memorising.
+2. run_rule_on_problem: record validation loss after every step and offer two objectives built on it, the area under the validation curve and the best validation loss. Keep the training area as a diagnostic.
+3. Selection (:212 and :342-350): replace 'validation below the untrained model' by 'meta-training validation no worse than the best tuned seed plus a tolerance', or write the all-time non-dominated set to summary.json and score every member on the held-out problems.
+4. README.md:246: replace 'does not separate optimizers by generalization' by the measured statement (separable, 2.6% spread, 4.5% headroom) and drop the 6-problem test as evidence.
+Success criteria on the new problems: Spearman between area and validation across hyperparameter-tuned seeds is at least 0 at both horizons; tuned Adam's validation at 150 steps is no higher than at 30 on most problems; an evolved rule counts as better only if it beats the best hyperparameter-tuned seed on validation-curve area on held-out problems.
+EXPECTED_BENEFIT: Faster stops meaning worse. Today the search can only win on an objective that is anti-correlated with validation, and the returned rule sits by construction at the worst validation the validity rule allows.
+
+===== method-3 | medium | design | medium | The NEAT loop does not protect the ten seed families, keeps 2 genomes per generation, and its species machinery cannot use the fitness it is given
+FILES: ['/home/user/learning-to-learn/evolve_update_rules.py', '/home/user/learning-to-learn/neat-config-update-rules', '/home/user/learning-to-learn/pareto.py']
+EVIDENCE: Front ordering itself is correct: 0 violations in 200 random populations of 60 (fitness of front k lies in (-k, -k+0.99]).
+
+One species at the start. evolve() (:319-332) builds the seeded population after neat.Population(config) has already put 60 empty genomes into one species. speciate() keeps that species and picks as its representative the genome nearest to an empty one (site-packages/neat/species.py:93), the SGD copy, which is within 1.794 of all 60 genomes; the threshold is 3.0 (neat-config-update-rules:65). Distances in generation 0 of run 0: within a seed family median 0.20, max 1.33; between families min 1.20, median 2.17. Species count: 1 in generations 0-4 of run 0 at the real settings; 1 to 3 in the constants-only run; 1 for 11 generations then 2 in a scaled-down 40-generation run (2 problems, 10 steps, pop 60). It never exceeded species_elitism = 3 (:70), so stagnation never removed anything.
+
+Only 2 genomes survive a generation (elitism = 2, :73): the two fastest of front 0. Front 0 held 10 to 22 genomes in generations 0-4 of run 0; the rest, including the best-validation and the simplest rules, are discarded and must be found again. Parents are the top ceil(0.3 x 60) = 18 (reproduction.py:166-169).
+
+Seed families alive per generation (a family = genomes carrying a seed's hidden nodes):
+- run 0, real settings: 10, 8, 6, 6 (sign-SGD and Adagrad are gone after one generation, that is after 5 mutants each)
+- constants-only, real settings: 10, 7, 5, 4, 4
+- scaled-down run: 10, 5, 2, then 2 for the remaining 37 generations
+The rule returned by the 40-generation run 0 is an AdaBelief descendant (hidden nodes 42 and 44).
+
+Fitness is relative (:232-239). The same genome gets -0.34 or -0.175 depending on how many worse genomes exist, and nothing changes when every genome improves by 0.5. The species holding the best genome has fitness 0.99 in every generation, so last_improved stayed 0 for 40 generations in the scaled-down run (stagnation.py:51); from generation 20 it counts as stagnant and survives only because the species count does not exceed species_elitism (stagnation.py:69-72). The other species' last_improved moved at generations 11, 22 and 30 while the best area was flat.
+
+INVALID_FITNESS = -1e6 (:63, :223) makes neat's fitness_range 1e6 (reproduction.py:119-123). In every multi-species generation recorded, a species' adjusted fitness equals 1 minus its share of invalid members to within 3e-6, so Pareto rank plays no part in the offspring split between species.
+REPRODUCTION: cd /home/user/learning-to-learn; P=/home/user/.venvs/ltl/bin/python; S=/tmp/claude-0/s/053510900313/scratchpad/audit/method
+$P $S/e4_tuning.py 0   (once, writes tuned_run0.pkl)
+$P $S/e12_speciation.py   (distances, species at generation 0, thresholds 3.0 to 0.8)
+$P $S/e5_control.py 0 full 4 8 30 full_run0_g4fam; $P $S/e6c_dynamics.py full_run0_g4fam; $P $S/e6b_fronts.py full_run0_g4fam   (real settings: species, families, front sizes)
+$P $S/e5_control.py 0 full 40 2 10 full_small_run0; $P $S/e6c_dynamics.py full_small_run0; $P $S/e6_species.py full_small_run0   (scaled-down 40 generations, about 100 s)
+$P $S/e5_control.py 0 constants 5; $P $S/e6_species.py constants_run0_g5   (3 species; adjusted fitness against invalid share)
+$P $S/e11_fitness_and_stats.py   (part 1: relative fitness); $P $S/e14_front_order.py   (front-order property)
+PROPOSED_CHANGE: Smallest change that addresses each point (none of these was run):
+1. Speciate the seeded population with a fresh species set: build initial_population first, create neat.DefaultSpeciesSet(config.species_set_config, reporters), call speciate on it and pass neat.Population(config, initial_state=(initial_population, species_set, 0)). Set compatibility_threshold = 1.2; at generation 0 of run 0 this gives exactly 10 species of 6, one per seed family.
+2. In assign_pareto_fitness give invalid genomes -(number of fronts + 1) instead of -1e6, so neat's fitness range stays a few units.
+3. Subclass neat.DefaultStagnation: store on each species the best selection value among its valid members and set last_improved when that absolute value improves by more than a tolerance.
+4. Preserve the front: either replace neat.DefaultReproduction by a (mu + lambda) step that applies pareto.nondominated_sort to parents plus children and fills by crowding distance, or carry every front-0 member of a species into the next generation.
+Tests to add: species count equals len(SEED_RULES) after initialisation; an unchanged genome's stagnation signal does not move when worse genomes are added; adjusted fitness follows mean front index when some genomes are invalid.
+Success: at least 5 seed families alive at generation 10 (now 2 in the scaled-down run) and a lower best area than the current loop at equal evaluation count in most of 5 or more seeds.
+EXPECTED_BENEFIT: The search explores more than the neighbourhood of the fastest seed and stops discarding non-dominated rules. As written, once more than 3 species form, removal at generation 20 would be decided by rank noise.
+
+===== method-4 | medium | methodology | small | Statistics: the unit of analysis is 3 runs, no effect sizes or per-problem data are kept, and LOG_RATIO_CAP sets the mean of any rule that diverges
+FILES: ['/home/user/learning-to-learn/evolve_update_rules.py', '/home/user/learning-to-learn/README.md']
+EVIDENCE: Unit of analysis. Each p-value compares one evolved rule with one seed over 40 problems. The claim about the method rests on 3 runs, 2 faster and 1 slower than AdaBelief (README.md:244). --random-seed sets both the problems (:432-433) and the search RNG (:419-421), so task-sampling and search variance cannot be separated.
+
+Effect sizes. compare_on_held_out (:367-401) stores means, win counts and p-values; summary.json has no per-problem values (:456-467), so no interval or correction can be computed afterwards. Recomputed for run 0 from the lead's genome: evolved minus grid-tuned AdaBelief = -0.0895 log units at 30 steps, 95% bootstrap interval [-0.125, -0.055].
+
+Multiplicity. Run 0 has 40 tests; 36 have p < 0.05 and the same 36 survive Holm (all 20 area tests favour the evolved rule; on validation 15 go against it, 1 for it, 4 are not significant). The caveat at README.md:247 therefore does not change run 0. The bound p <= 0.039 quoted for the other seeds (README.md:244) would not pass 0.05/40 = 0.00125; which run it comes from was not checked.
+
+The 'best tuned seed' columns of the README table are picked on the held-out problems themselves. That is conservative for the evolved rule, but it is a post hoc choice.
+
+Wilcoxon call (:392). With 40 problems and no zero difference scipy 1.17.1 runs the exact test. With any zero difference (two rules capped on the same problem, or identical rules) it silently switches to the normal approximation and drops the zeros; on one data set without zeros the two methods give 7.7e-5 and 1.7e-4. The value 1.82e-12 printed for all ten seeds at 150 steps is the floor for n = 40. The except ValueError branch (:393-394) turns any failure into p = 1.
+
+LOG_RATIO_CAP (:66, :157-160, :176-185). One capped problem of 40 adds 0.173 to a mean log ratio. Tuned momentum in run 0 diverges on 2 of 40 held-out problems: its reported area is 1.059; over the other 38 problems it is 0.738; with a cap of 1e1 it would be 0.841 and with 1e6 it would be 1.496. tune_seed_learning_rates (:251-256) does not look at score.valid and picks the largest stable grid step: for SGD, momentum and Nesterov the next grid point hits the cap on the meta-training problems.
+
+The validity rule (:212) is the constraint the returned rule ends up against (see method-2).
+REPRODUCTION: cd /home/user/learning-to-learn; P=/home/user/.venvs/ltl/bin/python; S=/tmp/claude-0/s/053510900313/scratchpad/audit/method
+$P $S/e11_fitness_and_stats.py   (Wilcoxon methods, Holm on the 40 tests of the lead's baseline_run0/summary.json, bootstrap intervals; needs hp_control_run0_stage2.pkl from e8 and e8b)
+$P $S/e4_tuning.py 0   (tuning table: grid points at the cap; momentum capped on 2/40)
+$P $S/e7_baseline_and_validation.py   (momentum mean under different caps; keys stored in summary.json)
+$P $S/e2_problems.py   (disjointness of the problem sets)
+PROPOSED_CHANGE: 1. compare_on_held_out: store per-problem log ratios of every rule at every horizon in summary.json (11 rules x 40 problems x 2 objectives x 2 horizons) and, per comparison, the mean difference with a bootstrap interval and the number of capped problems of each rule.
+2. Declare one primary comparison per run: the evolved rule against the tuned seed that is best on the meta-training problems, on the selection objective, at the training horizon. Report the other 39 tests as secondary with Holm-adjusted p-values.
+3. Add --task-seed and --search-seed. Aggregate over at least 10 runs with the run as unit: a sign test or t-test on per-run mean differences.
+4. Report divergence separately (diverged on k of n problems) and give the median next to the capped geometric mean.
+5. Call wilcoxon with an explicit method and zero_method='pratt'; remove the except ValueError branch or log it.
+6. tune_seed_learning_rates: skip factors whose score is not valid, and tune on more problems than the 8 used for selection so the chosen step is not at the edge of stability.
+EXPECTED_BENEFIT: README statements become checkable from committed data, the headline comparison is fixed in advance, and a single diverging problem no longer decides a reported mean.
+
+===== method-5 | medium | bug | medium | The structurally-new flag and the complexity count treat neutral edits as new structure
+FILES: ['/home/user/learning-to-learn/evolve_update_rules.py', '/home/user/learning-to-learn/update_rule_graph.py']
+EVIDENCE: structure_signature (evolve_update_rules.py:306-315) compares node keys, node functions and edge keys of the part of the graph that reaches an output. neat's add-node mutation splits an edge with an identity(sum) node, bias 0, weights 1 and w, which computes the same thing.
+
+Measured:
+- A neutral edge split of tuned AdaBelief is reported as structurally new, its complexity goes from 33 to 35 (rule_complexity, update_rule_graph.py:215-220), and its scores on the 8 meta-training problems differ from the parent's by exactly 0.
+- Generation 0 of run 0, rebuilt exactly as evolve() builds it (46 valid, 17 structurally new, as in the run log): 4 of the 17 have per-problem scores bit-identical to the seed they were copied from.
+- The run-0 result is printed as 'structurally new: True' with complexity 38. Its formula is an AdaBelief descendant carrying redundant pieces, for example reciprocal(1.014) (a constant), 0.2947*n50 + -0.3651*n50 (two paths from the same node) and max(0.8697*gradient) (a max of one input).
+
+Consequences: the history field structurally_new (:289-291), the summary field evolved_rule_is_structurally_new (:459) and the printed line do not show that a rule computes something a seed cannot. The complexity objective also penalises a neutral split by 2, which works against the step NEAT relies on to grow structure. scripts/evaluate_latent_guidance.py imports the same function; I did not check how its README count of new structures is affected.
+REPRODUCTION: cd /home/user/learning-to-learn; P=/home/user/.venvs/ltl/bin/python; S=/tmp/claude-0/s/053510900313/scratchpad/audit/method
+$P $S/e4_tuning.py 0   (once)
+$P $S/e10_structurally_new.py   (prints: valid 46/60, structurally new among valid 17, of those bit-identical to their seed 4; neutral split: in seed signatures False, complexity 33 -> 35, max score difference 0.0e+00)
+Evolved formula: /tmp/claude-0/s/053510900313/scratchpad/baseline_run0/stdout.log
+PROPOSED_CHANGE: Add simplify(genome) to update_rule_graph.py and base both measures on its output:
+- fold a node with identity activation, bias 0, response 1 and one input into its consumers (multiply the weights);
+- treat max, min, sum or product of a single input as identity;
+- merge parallel paths between the same two nodes under sum aggregation (add the weights);
+- fold nodes with no non-constant input into the consumer's bias;
+- drop zero-weight edges.
+Then define structure_signature as the key-independent nested form (as update_rule_vae_bridge.canonical_form builds it) with constants removed, and rule_complexity as the node and edge count after simplification. Print the simplified formula in summary.json.
+Tests: a neutral edge split leaves signature and complexity unchanged; every seed keeps its current complexity; simplify preserves the parameter updates on random inputs.
+EXPECTED_BENEFIT: The flag answers the question it is named for, the README can state what the evolved rule changes relative to its seed, and the complexity objective stops penalising neutral growth.
+
+===== method-6 | medium | performance | medium | Runtime: one graph evaluation per step for all problems is bit-identical and 3.4-3.9x faster; 11-15% of evaluations repeat a scored rule and 37% score invalid rules
+FILES: ['/home/user/learning-to-learn/evolve_update_rules.py', '/home/user/learning-to-learn/update_rule_graph.py']
+EVIDENCE: Where the time goes. In a 5-generation run the 300 score_rule calls account for 97.2 s of 97.2 s of evolve() wall time. One call costs 0.11 s (SGD) to 0.36-0.57 s (Adam family) for 8 problems x 30 steps; the 40-generation run took 945 s. cProfile of one Adam call (0.414 s): UpdateRuleOptimizer.step 71%, of which evaluate_graph 62% (1440 calls: 6 parameter tensors x 240 steps); loss 13%; autograd.grad 9%. Share of rule interpretation per step: SGD 42%, RMSProp 68%, AdaBelief 79%.
+
+(c) Batching. Every operation of a rule is elementwise, so all parameter tensors of all problems can be concatenated and the graph evaluated once per step, with the scalar loss and previous loss expanded to one value per element. A reference implementation returns exactly the scores of score_rule (maximum difference 0.0, including a rule that diverges on 2 of 40 problems). Speed-up: 8 problems: SGD 1.23x, RMSProp 1.73x, AdaBelief 3.37x; 40 problems: 1.24x, 2.41x, 3.89x. Concatenating only within a problem gives 1.18x, 1.83x, 2.51x. After that, loss and gradient per problem dominate; batching those with padding or vmap was not tried.
+
+(b) Caching. Calls whose functional signature (required nodes, functions, constants, enabled edges) was already scored: 11.3% (full, 5 generations), 14.6% (constants-only), 12.1% of 2400 calls in the scaled-down 40-generation run, which is 9-13% of the time. They are the carried-over elites and unmutated clones.
+
+Invalid rules. 36.8% of the 2400 evaluations of the lead's run 0 scored invalid rules (valid fraction 0.632), at the full price (33.7 s of 97.2 s in my 5-generation run).
+
+(a) Pool. A fork pool of 4 workers returns identical results, so evaluation order does not matter. The speed-up could not be measured here: the pool gave 0.87-0.99x, and a pure-Python busy loop also failed to scale (4 tasks: 1.07 s with 1 worker, 1.45 s with 4). With over 99% of the time in independent calls the expected gain is close to the number of free cores.
+REPRODUCTION: cd /home/user/learning-to-learn; P=/home/user/.venvs/ltl/bin/python; S=/tmp/claude-0/s/053510900313/scratchpad/audit/method
+$P $S/e1_timing.py   (per-seed score_rule time)
+$P $S/e9_profile.py   (cProfile, time split, per-problem flat evaluation)
+$P $S/e9b_batched.py   (cross-problem batched evaluation; reference implementation is score_rule_batched in that file)
+$P $S/e9c_pool.py   (needs tuned_run0.pkl from e4_tuning.py 0)
+$P $S/e5_control.py 0 full 5   (repeat-signature and invalid-call counts are printed at the end)
+PROPOSED_CHANGE: 1. Rewrite score_rule along the lines of score_rule_batched in e9b_batched.py: keep per-problem loss and gradient, concatenate parameters and gradients of all problems, expand loss and previous_loss per element, call UpdateRuleOptimizer.evaluate_graph once per step, keep a per-problem alive mask for divergence. Add a test that the batched and the per-problem scores are equal for every seed and for a rule that diverges.
+2. In evaluate_population keep a dict from functional signature to RuleScore and score only new signatures.
+3. Score genomes in multiprocessing.get_context('fork').Pool(workers) with torch.set_num_threads(1) and pool.map, which keeps order and so keeps runs deterministic; add a --workers flag.
+4. Optional screening: score 2 problems first and skip the rest when the rule diverges or raises validation loss on both; this changes which rules get full scores, so record it in summary.json.
+Expected: about 3.4x from batching for the Adam-sized rules that make up most of the population, about 1.13x from the cache, times the number of free cores.
+EXPECTED_BENEFIT: A 40-generation run drops from about 15 minutes to about 4 on one core and less with a pool, which makes the budget-matched controls of method-1 and 10 or more runs per condition affordable.
+
+===== method-7 | medium | reproducibility | small | README numbers: baseline columns regenerate in a minute, evolved columns need 15 minutes per run and the same numerical environment, and nothing is committed
+FILES: ['/home/user/learning-to-learn/README.md', '/home/user/learning-to-learn/.gitignore', '/home/user/learning-to-learn/evolve_update_rules.py', '/home/user/learning-to-learn/requirements.txt']
+EVIDENCE: What regenerates.
+- Baseline columns, all three runs, from the repository alone: AdaBelief area at 30 steps 0.6511, 0.6954, 0.6040 (README 0.651, 0.695, 0.604); best validation 0.6969, 0.7432, 0.6268; at 150 steps for runs 1 and 2: 0.3558 and 0.3323 (README 0.356, 0.332). About 1 minute per run.
+- Evolved columns: only by rerunning 40 generations (945 s in the lead's rerun of run 0, which matches the README row). Runs 1 and 2 were not rerun by me.
+- The 3-generation final_validation run of README.md:246 has no command. The guess --selection-objective final_validation --generations 3 --held-out-tasks 6 --random-seed 0 reproduces the description (returns -0.3907*gradient, structurally new False, all p >= 0.31).
+- The 'smoke run of 24 December 2026' cited in the comment at evolve_update_rules.py:86-89 has no command or output.
+
+What stands in the way.
+- artifacts/ is ignored (.gitignore:8) and README.md:227 writes there, so no summary.json behind the table or behind the counts and p-values of README.md:244-245 is in the repository.
+- summary.json records neither library versions nor the git commit (:456-467). requirements.txt leaves scipy unpinned, torch as <2.16 and numpy as >=1.23,<2. Runs are deterministic on one machine (see scope summary), but the evolved rule depends on exact floating-point results through thousands of selection steps, so a different torch build may return a different rule; I could not test another environment.
+- README.md:227 gives the command for seed 0 only.
+
+One label: the run-0 row gives best tuned seed validation as 0.697 (SGD). The best seed is Nesterov at 0.69690; SGD is 0.69747.
+REPRODUCTION: cd /home/user/learning-to-learn; P=/home/user/.venvs/ltl/bin/python; S=/tmp/claude-0/s/053510900313/scratchpad/audit/method
+$P $S/e4_tuning.py 0; $P $S/e4c_runs12.py 1; $P $S/e4c_runs12.py 2; $P $S/e8c_hp_runs12.py 1; $P $S/e8c_hp_runs12.py 2   (baseline columns; the last two print the 150-step grid-tuned values)
+$P $S/e7_baseline_and_validation.py   (README run-0 row against the lead's summary.json; SGD and Nesterov to 5 digits)
+Determinism: $P evolve_update_rules.py --config-file $S/neat-config-pop12 --generations 2 --meta-train-tasks 3 --held-out-tasks 6 --long-horizon-steps 60 --random-seed 0 --output-dir $S/det_a (and again with det_b); diff $S/det_a/summary.json $S/det_b/summary.json shows only the output_dir line.
+$P evolve_update_rules.py --selection-objective final_validation --generations 3 --held-out-tasks 6 --random-seed 0 --output-dir $S/finalval_g3
+PROPOSED_CHANGE: 1. Commit the three summary.json files (36 KB each) under a tracked directory such as results/update_rules/area_seed{0,1,2}/, with the per-problem values of method-4.
+2. Add scripts/make_update_rule_table.py that prints the README table and the counts and p-values of the bullet points from those files, and a test that the README table equals its output.
+3. In main() add to summary.json: torch, numpy, scipy and neat-python versions, the git commit, and wall time; write output_dir outside the compared content or drop it.
+4. README: list the three commands (seeds 0, 1, 2), the command of the 3-generation run, and the expected runtime; correct 0.697 (SGD) to 0.697 (Nesterov).
+5. Pin scipy in requirements.txt and record the tested torch and numpy versions.
+EXPECTED_BENEFIT: Every number in the section can be checked without 45 minutes of compute, and a later change in results can be traced to code or to environment.
+
+NOT EXAMINED: Not run or not verified:
+- The 40-generation runs. Evolved-rule numbers for runs 1 and 2 are taken from the README; for run 0 I relied on the lead's reproduction (read-only).
+- A budget-matched constants-only control (2400 evaluations). I ran 300 evaluations of constants-only NEAT for run 0 only, and random search with 60 evaluations (runs 0-2) and 240 evaluations (run 0). Whether the remaining 150-step advantage of the evolved rule in runs 0 and 2 is structure or constants is open.
+- None of the proposed fixes to the evolution loop (speciation threshold 1.2, absolute stagnation, front-preserving selection, bounded invalid fitness) was run; the evidence is diagnostic only. More than 3 species never formed in my runs, so removal by stagnation was reasoned from neat/stagnation.py and a synthetic example, not observed.
+- The scaled-down 40-generation run (2 problems, 10 steps) stands in for the real run's species and family dynamics beyond generation 4.
+- Pool speed-up: not measurable on this machine (no parallel scaling even for a pure-Python loop). Batching of the loss and gradient computation across problems was not tried.
+- The 5000-samples check used 16 problems, one seed and learning rates tuned for the current tasks. The validation headroom figure uses three rules and hindsight selection; it is not a proof of a floor.
+- Reproducibility in another environment (other torch, numpy or scipy versions).
+
+Not looked at (outside scope): the internals of update_rule_graph.py (seed-rule correctness, mutation operators and their validity rates), update_rule_vae_bridge.py, scripts/evaluate_latent_guidance.py and the VAE table, the legacy TorchScript search, and the full test suite (I ran none of the 173 tests).
+
+Environment notes for the main session: requirements.txt changed on disk during the audit (commit 47a686e, torch pinned below 2.16); the scoped files did not change. Under load, timings on this machine were up to 2x slower than when idle.
+SUSPICIOUS: []

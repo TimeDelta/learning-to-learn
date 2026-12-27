@@ -1,0 +1,18 @@
+random_seed=0; tuning by training_area on 8 meta-training problems, 30 steps
+  adabelief seed (no eps in s_t)           best factor     30  meta-train area log ratio -0.2791
+  adabelief paper (eps=1e-8 in s_t)        best factor     30  meta-train area log ratio -0.2679
+  adabelief official default (eps=1e-16)   best factor     30  meta-train area log ratio -0.2791
+  adam seed                                best factor     30  meta-train area log ratio -0.2759
+  (16.7s)
+
+held-out, 30 steps (40 problems): geometric-mean training area ratio / validation ratio
+  adabelief seed (no eps in s_t)           area=0.6511 validation=0.7531
+  adabelief paper (eps=1e-8 in s_t)        area=0.6605 validation=0.7340   seed faster on 33/40 (p=2.54e-07), seed lower validation on 10/40 (p=3.06e-05)
+  adabelief official default (eps=1e-16)   area=0.6511 validation=0.7531   seed faster on 14/40 (p=0.125), seed lower validation on 21/40 (p=0.422)
+  adam seed                                area=0.6572 validation=0.7405   seed faster on 28/40 (p=2.64e-05), seed lower validation on 14/40 (p=0.00424)
+
+held-out, 150 steps (40 problems): geometric-mean training area ratio / validation ratio
+  adabelief seed (no eps in s_t)           area=0.3256 validation=1.3631
+  adabelief paper (eps=1e-8 in s_t)        area=0.3797 validation=1.3034   seed faster on 40/40 (p=1.82e-12), seed lower validation on 16/40 (p=0.0531)
+  adabelief official default (eps=1e-16)   area=0.3257 validation=1.3590   seed faster on 17/40 (p=0.942), seed lower validation on 21/40 (p=0.446)
+  adam seed                                area=0.3425 validation=1.3243   seed faster on 38/40 (p=1.27e-11), seed lower validation on 15/40 (p=0.0682)

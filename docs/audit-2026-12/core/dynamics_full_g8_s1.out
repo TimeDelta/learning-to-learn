@@ -1,0 +1,37 @@
+variant=full generations=8 random_seed=1 (204s)
+generation: valid/population | valid genomes with the live structure of a seed | of those, counted as 'structurally new' by structure_signature | top 30% by fitness with a seed's live structure | best area
+   0: 49/60  seed-structure 35  mislabelled-new  8  top30% seed-structure 13/18  best meta-train area -0.2791
+   1: 47/60  seed-structure 23  mislabelled-new  5  top30% seed-structure 10/18  best meta-train area -0.2796
+   2: 40/60  seed-structure 11  mislabelled-new  6  top30% seed-structure  8/18  best meta-train area -0.2796
+   3: 43/60  seed-structure  9  mislabelled-new  4  top30% seed-structure  7/18  best meta-train area -0.2984
+   4: 43/60  seed-structure  8  mislabelled-new  6  top30% seed-structure  5/18  best meta-train area -0.2984
+   5: 42/60  seed-structure 11  mislabelled-new  9  top30% seed-structure  8/18  best meta-train area -0.3016
+   6: 36/60  seed-structure 11  mislabelled-new 10  top30% seed-structure  7/18  best meta-train area -0.3016
+   7: 40/60  seed-structure 11  mislabelled-new 11  top30% seed-structure  5/18  best meta-train area -0.3016
+
+ancestor seed of the genomes, per generation (whole population | top 30% by fitness):
+   0: {'sgd/none': 7, 'momentum': 6, 'nesterov': 6, 'adagrad': 6, 'rmsprop': 6, 'adam': 6, 'adamw': 6, 'adabelief': 6, 'lion': 6, 'sign_sgd': 5} | {'sgd/none': 4, 'adabelief': 3, 'adagrad': 3, 'adamw': 2, 'rmsprop': 2, 'lion': 2, 'adam': 1, 'momentum': 1}
+   1: {'sgd/none': 14, 'adam': 13, 'adabelief': 11, 'adagrad': 8, 'lion': 7, 'adamw': 3, 'rmsprop': 3, 'momentum': 1} | {'adam': 4, 'adagrad': 3, 'lion': 3, 'sgd/none': 3, 'adabelief': 2, 'momentum': 1, 'rmsprop': 1, 'adamw': 1}
+   2: {'adam': 21, 'adabelief': 17, 'adagrad': 10, 'lion': 9, 'adamw': 2, 'rmsprop': 1} | {'adam': 6, 'adagrad': 5, 'lion': 4, 'adabelief': 2, 'adamw': 1}
+   3: {'adam': 23, 'adabelief': 15, 'adagrad': 15, 'lion': 6, 'adamw': 1} | {'adam': 5, 'adagrad': 5, 'adabelief': 4, 'lion': 4}
+   4: {'adagrad': 23, 'adabelief': 20, 'adam': 11, 'lion': 6} | {'adagrad': 8, 'adabelief': 5, 'lion': 3, 'adam': 2}
+   5: {'adabelief': 22, 'adagrad': 22, 'lion': 8, 'adam': 8} | {'adagrad': 7, 'adabelief': 6, 'lion': 4, 'adam': 1}
+   6: {'adabelief': 27, 'adagrad': 18, 'adam': 8, 'lion': 7} | {'adam': 5, 'adabelief': 5, 'adagrad': 4, 'lion': 4}
+   7: {'lion': 19, 'adam': 17, 'adabelief': 17, 'adagrad': 7} | {'lion': 6, 'adam': 5, 'adabelief': 4, 'adagrad': 3}
+
+returned rule:
+  n18 = 0.9*state_0 + 0.1*gradient
+  n20 = max(0.9992*state_1, 0.001*square(0.7138*gradient))
+  parameter_update = -1.523e-05 + -0.03*((n18 * reciprocal(1 + -0.8425*exp(-0.1054*step))) * 1.395*reciprocal(1e-08 + sqrt((1.271*n20 * 0.8101*reciprocal(1 + -1*exp(-0.0005572*step))))))
+  next_state_0 = n18
+  next_state_1 = abs(n20)
+  structure_signature says structurally new: True
+  live structure equals the seed: none (new live structure)
+  rule_complexity 32; complexity of the live part 32
+  meta-train area log ratio -0.3016 (best tuned seed -0.2791)
+
+held-out, 30 steps, 40 problems: geometric-mean training area ratio / validation ratio
+  returned   area=0.6450 validation=0.8097
+  adabelief  area=0.6511 validation=0.7531   returned faster on 28/40 (p=0.0232)
+  adam       area=0.6572 validation=0.7405   returned faster on 29/40 (p=0.0106)
+  sgd        area=0.6890 validation=0.6975   returned faster on 32/40 (p=5.45e-05)

@@ -1,0 +1,2 @@
+# Git does not convert the line endings of these files, so they keep the bytes that SHA256SUMS lists.
+* -text

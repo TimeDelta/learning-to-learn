@@ -1,0 +1,15 @@
+=== expressible with the current node set ===
+  AMSGrad, 60 steps: max|graph - torch.optim.Adam(amsgrad=True)| = 3.58e-07 (plain Adam differs from AMSGrad by 9.38e-05); rule_complexity 36
+  SGD with 10-step linear warm-up, 25 steps: max|graph - reference| = 0.00e+00; formula: parameter_update = -0.1*(gradient * (min(0.1*step, 1)))
+
+=== not expressible: every node is elementwise, so no value can depend on a whole-tensor statistic ===
+  300 seeds and mutated children: coordinates 0..2 of the update changed when only coordinate 3 of the gradient changed in 0 (a norm-based rule would change all of them)
+
+=== smallest extension: one reduction activation (a 0-dim value already broadcasts in the interpreter) ===
+  LARS with a 'norm' activation, 40 steps: max|graph - reference| = 3.35e-08; rule_complexity 15
+  n30000 = norm(parameter)
+  parameter_update = -1*(0.02*n30000 * reciprocal(0.001*n30000 + norm(gradient)) * (0.001*parameter + gradient))
+
+=== the scalar input `loss` is not scale-free across the benchmark's problems ===
+  initial training loss, meta-train (8): min 0.167, median 0.809, max 1.14, max/min 6.85
+  initial training loss, held-out (40): min 0.252, median 0.838, max 1.1, max/min 4.36

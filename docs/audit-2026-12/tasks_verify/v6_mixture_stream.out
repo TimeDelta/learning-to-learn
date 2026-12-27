@@ -1,0 +1,35 @@
+family mixture_stream meta-seed 1000 held-seed 2000000 child-seed 5 factors [30.0, 100.0, 300.0]
+[ 11.7s] tuned
+tuned factor by training area / by final validation:
+   sgd        x10      (lr 1       ) | x10      (lr 1       )
+   sign_sgd   x3       (lr 0.03    ) | x3       (lr 0.03    )
+   momentum   x30      (lr 0.3     ) | x10      (lr 0.1     )
+   nesterov   x30      (lr 0.3     ) | x10      (lr 0.1     )
+   adagrad    x10      (lr 0.1     ) | x10      (lr 0.1     )
+   rmsprop    x1       (lr 0.01    ) | x1       (lr 0.01    )
+   adam       x30      (lr 0.03    ) | x30      (lr 0.03    )
+   adamw      x100     (lr 0.1     ) | x30      (lr 0.03    )
+   adabelief  x30      (lr 0.03    ) | x30      (lr 0.03    )
+   lion       x300     (lr 0.03    ) | x300     (lr 0.03    )
+seeds at the last grid factor: by training area ['lion'] ; by final validation ['lion']
+[ 15.2s] rule set: 29 seed variants + 12 children
+[ 25.3s] held-out done
+
+(A) seconds per rule evaluation (8 problems x 30 steps, one vector, validation at the end): CPU 0.076 wall 0.078
+(B) ten tuned seeds on 12 held-out problems (log ratios)
+    tuned by training_area    measured final_validation @30: rule_sd 0.065 range 0.220 | problem_sd 0.424 | residual 0.087 | separated 26/45 | capped 0 floor-capped 0 | best adagrad -1.202 worst momentum -0.982
+    tuned by training_area    measured training_area    @30: rule_sd 0.055 range 0.196 | problem_sd 0.313 | residual 0.036 | separated 27/45 | capped 0 floor-capped 0 | best adagrad -0.919 worst momentum -0.724
+    tuned by final_validation measured final_validation @30: rule_sd 0.036 range 0.113 | problem_sd 0.457 | residual 0.057 | separated 23/45 | capped 0 floor-capped 0 | best adagrad -1.202 worst lion -1.089
+    tuned by final_validation measured training_area    @30: rule_sd 0.083 range 0.264 | problem_sd 0.304 | residual 0.035 | separated 31/45 | capped 0 floor-capped 0 | best adagrad -0.919 worst momentum -0.655
+    tuned by training_area    measured final_validation @90: rule_sd 0.062 range 0.167 | problem_sd 0.464 | residual 0.064 | separated 24/45 | capped 0 floor-capped 0
+    unclipped final-validation log ratio of area-tuned seeds: @30 min -2.40, 5% quantile -2.11, cells below -log(1000): 0, cells with loss exactly 0: 0 ; @90 min -2.59, 5% quantile -2.41, below -log(1000): 0, exactly 0: 0
+    ranking of seed means @30 with clip at -log(1000): ['adagrad', 'rmsprop', 'sgd', 'adam', 'adabelief', 'nesterov', 'sign_sgd', 'lion', 'adamw', 'momentum']
+    ranking of seed means @30 with floor log(1e-12)  : ['adagrad', 'rmsprop', 'sgd', 'adam', 'adabelief', 'nesterov', 'sign_sgd', 'lion', 'adamw', 'momentum'] ; Spearman between the two 1.00
+    area-tuned seeds, validation @90 / @30: geometric mean 0.890 ; cells rising by more than 1%: 0.12 ; cells above the initial value @90: 0.00 ; cells used 120 of 120
+(C) Spearman(training area, final validation) on meta-training problems over 41 rules: 0.76 ; best half by training area (20 rules): 0.46
+(D) objective on meta-training problems vs held-out final validation, 41 rules
+    training_area    rho 0.60 (top half 0.37) ; rho with held-out best validation 0.81 ; rho with the same objective held-out 0.96 ; split-half 0.96 ; picks adagrad x10            rank 1/41 regret 0.000 ; rho with held-out error 0.64 (picked 0.146, best 0.146)
+    final_validation rho 0.91 (top half 0.88) ; rho with held-out best validation 0.94 ; rho with the same objective held-out 0.91 ; split-half 0.86 ; picks adagrad x10            rank 1/41 regret 0.000 ; rho with held-out error 0.86 (picked 0.146, best 0.146)
+    validation_area  rho 0.59 (top half 0.33) ; rho with held-out best validation 0.77 ; rho with the same objective held-out 0.96 ; split-half 0.97 ; picks adagrad x10            rank 1/41 regret 0.000 ; rho with held-out error 0.63 (picked 0.146, best 0.146)
+    best_validation  rho 0.82 (top half 0.71) ; rho with held-out best validation 0.98 ; rho with the same objective held-out 0.98 ; split-half 0.88 ; picks rmsprop x1             rank 2/41 regret 0.004 ; rho with held-out error 0.72 (picked 0.146, best 0.146)
+[ 25.5s] wrote /tmp/claude-0/s/053510900313/scratchpad/audit/tasks_verify/v6_mixture_stream.json

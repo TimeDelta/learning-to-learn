@@ -1,0 +1,264 @@
+
+evolved (structure_and_constants; 120 of 120 rules run in 3 generations; structurally new: False):
+n6 = 0.9*state_0 + 1.054280184337719*gradient
+parameter_update = -0.1*(1.9579643329412362*gradient + 0.9*n6)
+next_state_0 = n6
+
+constants_only (constants_only; 120 of 120 rules run in 5 generations; structurally new: False):
+n6 = 0.7694576325429593*state_0 + gradient
+parameter_update = -0.1*(gradient + 0.9*n6)
+next_state_0 = 1.0152756741223623*n6
+
+best tuned seed rule on the selection problems: nesterov (one of 20 tuned seed rules)
+
+held_out_5_steps: median log ratio of final_validation per family (lower is better;
+  in brackets: problems that diverged / problems that end above their initial validation loss)
+  not covered by that check: mixture_classification_streaming, noisy_regression_full_batch
+  rule                                   teacher_student_streaming                       least_squares          mixture_classification_str          noisy_regression_full_batc
+  adam_random_search                            -1.1556     (0/0)                   -0.3453     (0/0)                   -0.4507     (0/0)                   -0.3781     (0/0) 
+  adabelief                                     -1.1340     (0/0)                   -0.2496     (0/0)                   -0.4870     (0/0)                   -0.3836     (0/1) 
+  adamw_random_search                           -1.1215     (0/0)                   -0.3499     (0/0)                   -0.4488     (0/0)                   -0.3101     (0/0) 
+  evolved                                       -1.1051     (0/0)                   -1.8364     (0/0)                   -0.3032     (0/0)                   -0.3123     (0/0) 
+  adamw                                         -1.1040     (0/0)                   -0.2028     (0/0)                   -0.4555     (0/0)                   -0.3808     (0/1) 
+  adam                                          -1.1037     (0/0)                   -0.2029     (0/0)                   -0.4559     (0/0)                   -0.3809     (0/1) 
+  nesterov                                      -1.0665     (0/0)                   -1.6367     (0/0)                   -0.2414     (0/0)                   -0.2973     (0/0) 
+  nesterov_random_search                        -1.0665     (0/0)                   -1.6367     (0/0)                   -0.2414     (0/0)                   -0.2973     (0/0) 
+  constants_only                                -1.0580     (0/0)                   -1.5026     (0/0)                   -0.2223     (0/0)                   -0.2958     (0/0) 
+  sign_sgd                                      -1.0569     (0/0)                   -0.2033     (0/0)                   -0.4762     (0/0)                   -0.0640     (0/0) 
+  sign_sgd_random_search                        -1.0526     (0/0)                   -0.2205     (0/0)                   -0.4962     (0/0)                   -0.1926     (0/0) 
+  sgd                                           -1.0471     (0/0)                   -1.3390     (0/0)                   -0.2233     (0/0)                   -0.2706     (0/0) 
+  sgd_random_search                             -1.0237     (0/0)                   -1.2400     (0/0)                   -0.2041     (0/0)                   -0.2690     (0/0) 
+  adabelief_random_search                       -0.9626     (0/0)                   -0.9185     (0/0)                   -0.1812     (0/0)                   -0.2620     (0/0) 
+  momentum                                      -0.8827     (0/0)                   -1.4475     (0/0)                   -0.1912     (0/0)                   -0.2210     (0/0) 
+  momentum_random_search                        -0.8827     (0/0)                   -1.4475     (0/0)                   -0.1912     (0/0)                   -0.2210     (0/0) 
+  adagrad                                       -0.8786     (0/0)                   -0.4279     (0/0)                   -0.5389     (0/0)                   -0.3293     (0/0) 
+  rmsprop                                       -0.8725     (0/0)                   -0.4298     (0/0)                   -0.5385     (0/0)                   -0.3294     (0/0) 
+  rmsprop_random_search                         -0.8725     (0/0)                   -0.4298     (0/0)                   -0.5385     (0/0)                   -0.3294     (0/0) 
+  lion                                          -0.8577     (0/0)                   -0.0668     (0/0)                   -0.2054     (0/0)                   -0.2722     (0/0) 
+  lion_random_search                            -0.8577     (0/0)                   -0.0668     (0/0)                   -0.2054     (0/0)                   -0.2722     (0/0) 
+  adagrad_random_search                         -0.7551     (0/0)                   -0.5153     (0/0)                   -0.5222     (0/0)                   -0.3244     (0/0) 
+  evolved: Hodges-Lehmann estimate (pseudo-median of the differences) below zero against every tuned seed rule (20 rules) in every family of teacher_student_streaming, least_squares: no; smallest share of problems on which it is lower 0.00; intersection-union one-sided p 1
+      teacher_student_streaming  against adam_random_search         Hodges-Lehmann +0.1186, no one-sided upper bound, lower on 0, higher on 3 of 3; one-sided p 1, Holm over 21 rules 1
+      teacher_student_streaming  against adabelief                  Hodges-Lehmann +0.0660, no one-sided upper bound, lower on 1, higher on 2 of 3; one-sided p 0.75, Holm over 21 rules 1
+      teacher_student_streaming  against adamw_random_search        Hodges-Lehmann +0.0724, no one-sided upper bound, lower on 1, higher on 2 of 3; one-sided p 0.75, Holm over 21 rules 1
+      least_squares              against sgd                        Hodges-Lehmann -0.4433, no one-sided upper bound, lower on 3, higher on 0 of 3; one-sided p 0.125, Holm over 21 rules 1
+      least_squares              against sign_sgd                   Hodges-Lehmann -1.6204, no one-sided upper bound, lower on 3, higher on 0 of 3; one-sided p 0.125, Holm over 21 rules 1
+      least_squares              against momentum                   Hodges-Lehmann -0.5099, no one-sided upper bound, lower on 3, higher on 0 of 3; one-sided p 0.125, Holm over 21 rules 1
+      mixture_classification_str against sign_sgd                   Hodges-Lehmann +0.3804, no one-sided upper bound, lower on 0, higher on 3 of 3; one-sided p 1, Holm over 21 rules 1
+      mixture_classification_str against adagrad                    Hodges-Lehmann +0.4835, no one-sided upper bound, lower on 0, higher on 3 of 3; one-sided p 1, Holm over 21 rules 1
+      mixture_classification_str against rmsprop                    Hodges-Lehmann +0.4826, no one-sided upper bound, lower on 0, higher on 3 of 3; one-sided p 1, Holm over 21 rules 1
+      noisy_regression_full_batc against adagrad                    Hodges-Lehmann -0.0188, no one-sided upper bound, lower on 1, higher on 2 of 3; one-sided p 0.625, Holm over 21 rules 1
+      noisy_regression_full_batc against rmsprop                    Hodges-Lehmann -0.0191, no one-sided upper bound, lower on 1, higher on 2 of 3; one-sided p 0.625, Holm over 21 rules 1
+      noisy_regression_full_batc against adagrad_random_search      Hodges-Lehmann -0.0148, no one-sided upper bound, lower on 1, higher on 2 of 3; one-sided p 0.625, Holm over 21 rules 1
+  constants_only: Hodges-Lehmann estimate (pseudo-median of the differences) below zero against every tuned seed rule (20 rules) in every family of teacher_student_streaming, least_squares: no; smallest share of problems on which it is lower 0.00; intersection-union one-sided p 1
+      teacher_student_streaming  against adam_random_search         Hodges-Lehmann +0.1127, no one-sided upper bound, lower on 0, higher on 3 of 3; one-sided p 1, Holm over 21 rules 1
+      teacher_student_streaming  against adabelief                  Hodges-Lehmann +0.0601, no one-sided upper bound, lower on 1, higher on 2 of 3; one-sided p 0.875, Holm over 21 rules 1
+      teacher_student_streaming  against adamw_random_search        Hodges-Lehmann +0.0665, no one-sided upper bound, lower on 1, higher on 2 of 3; one-sided p 0.75, Holm over 21 rules 1
+      least_squares              against evolved                    Hodges-Lehmann +0.3536, no one-sided upper bound, lower on 0, higher on 3 of 3; one-sided p 1, Holm over 21 rules 1
+      least_squares              against nesterov                   Hodges-Lehmann +0.0730, no one-sided upper bound, lower on 1, higher on 2 of 3; one-sided p 0.875, Holm over 21 rules 1
+      least_squares              against nesterov_random_search     Hodges-Lehmann +0.0730, no one-sided upper bound, lower on 1, higher on 2 of 3; one-sided p 0.875, Holm over 21 rules 1
+      mixture_classification_str against sign_sgd                   Hodges-Lehmann +0.5300, no one-sided upper bound, lower on 0, higher on 3 of 3; one-sided p 1, Holm over 21 rules 1
+      mixture_classification_str against nesterov                   Hodges-Lehmann +0.0313, no one-sided upper bound, lower on 0, higher on 3 of 3; one-sided p 1, Holm over 21 rules 1
+      mixture_classification_str against adagrad                    Hodges-Lehmann +0.6331, no one-sided upper bound, lower on 0, higher on 3 of 3; one-sided p 1, Holm over 21 rules 1
+      noisy_regression_full_batc against nesterov                   Hodges-Lehmann +0.0013, no one-sided upper bound, lower on 0, higher on 3 of 3; one-sided p 1, Holm over 21 rules 1
+      noisy_regression_full_batc against nesterov_random_search     Hodges-Lehmann +0.0013, no one-sided upper bound, lower on 0, higher on 3 of 3; one-sided p 1, Holm over 21 rules 1
+      noisy_regression_full_batc against evolved                    Hodges-Lehmann +0.0095, no one-sided upper bound, lower on 1, higher on 2 of 3; one-sided p 0.75, Holm over 21 rules 1
+
+held_out_8_steps: median log ratio of final_validation per family (lower is better;
+  in brackets: problems that diverged / problems that end above their initial validation loss)
+  rule                                   teacher_student_streaming                       least_squares          mixture_classification_str          noisy_regression_full_batc
+  adagrad                                       -1.2934     (0/0)                   -0.5763     (0/0)                   -0.5497     (0/0)                   -0.3217     (0/0) 
+  rmsprop                                       -1.2918     (0/0)                   -0.5806     (0/0)                   -0.5482     (0/0)                   -0.3212     (0/0) 
+  rmsprop_random_search                         -1.2918     (0/0)                   -0.5806     (0/0)                   -0.5482     (0/0)                   -0.3212     (0/0) 
+  adagrad_random_search                         -1.2605     (0/0)                   -0.6927     (0/0)                   -0.5339     (0/0)                   -0.3242     (0/0) 
+  adamw_random_search                           -1.1868     (0/0)                   -0.5591     (0/0)                   -0.5739     (0/0)                   -0.3217     (0/0) 
+  constants_only                                -1.1649     (0/0)                   -1.9899     (0/0)                   -0.3600     (0/0)                   -0.3295     (0/0) 
+  nesterov                                      -1.1541     (0/0)                   -1.8584     (0/0)                   -0.3999     (0/0)                   -0.3466     (0/0) 
+  nesterov_random_search                        -1.1541     (0/0)                   -1.8584     (0/0)                   -0.3999     (0/0)                   -0.3466     (0/0) 
+  sign_sgd                                      -1.1418     (0/0)                   -0.3321     (0/0)                   -0.5266     (0/0)                   -0.3781     (0/0) 
+  adam_random_search                            -1.1414     (0/0)                   -0.5599     (0/0)                   -0.5129     (0/0)                   -0.2848     (0/1) 
+  evolved                                       -1.1182     (0/0)                   -2.0942     (0/0)                   -0.4441     (0/0)                   -0.3338     (0/0) 
+  adabelief_random_search                       -1.1120     (0/0)                   -1.3642     (0/0)                   -0.2697     (0/0)                   -0.2971     (0/0) 
+  sgd                                           -1.1078     (0/0)                   -1.7408     (0/0)                   -0.3199     (0/0)                   -0.3064     (0/0) 
+  sgd_random_search                             -1.1009     (0/0)                   -1.6417     (0/0)                   -0.2972     (0/0)                   -0.3017     (0/0) 
+  adabelief                                     -1.0877     (0/0)                   -0.4323     (0/0)                   -0.5143     (0/0)                   -0.2977     (0/0) 
+  adam                                          -1.0327     (0/0)                   -0.3276     (0/0)                   -0.5131     (0/0)                   -0.3255     (0/1) 
+  adamw                                         -1.0314     (0/0)                   -0.3272     (0/0)                   -0.5129     (0/0)                   -0.3256     (0/1) 
+  sign_sgd_random_search                        -1.0201     (0/0)                   -0.3621     (0/0)                   -0.5303     (0/0)                   -0.3340     (0/1) 
+  lion                                          -1.0193     (0/0)                   -0.1074     (0/0)                   -0.3173     (0/0)                   -0.2519     (0/0) 
+  lion_random_search                            -1.0193     (0/0)                   -0.1074     (0/0)                   -0.3173     (0/0)                   -0.2519     (0/0) 
+  momentum                                      -0.8748     (0/0)                   -1.5946     (0/0)                   -0.3634     (0/0)                   -0.3440     (0/0) 
+  momentum_random_search                        -0.8748     (0/0)                   -1.5946     (0/0)                   -0.3634     (0/0)                   -0.3440     (0/0) 
+  evolved: Hodges-Lehmann estimate (pseudo-median of the differences) below zero against every tuned seed rule (20 rules) in every family of teacher_student_streaming, least_squares: no; smallest share of problems on which it is lower 0.00; intersection-union one-sided p 1
+      teacher_student_streaming  against adagrad                    Hodges-Lehmann +0.1362, no one-sided upper bound, lower on 0, higher on 3 of 3; one-sided p 1, Holm over 21 rules 1
+      teacher_student_streaming  against rmsprop                    Hodges-Lehmann +0.1351, no one-sided upper bound, lower on 0, higher on 3 of 3; one-sided p 1, Holm over 21 rules 1
+      teacher_student_streaming  against adagrad_random_search      Hodges-Lehmann +0.0977, no one-sided upper bound, lower on 0, higher on 3 of 3; one-sided p 1, Holm over 21 rules 1
+      least_squares              against sgd                        Hodges-Lehmann -0.5979, no one-sided upper bound, lower on 3, higher on 0 of 3; one-sided p 0.125, Holm over 21 rules 1
+      least_squares              against sign_sgd                   Hodges-Lehmann -2.0081, no one-sided upper bound, lower on 3, higher on 0 of 3; one-sided p 0.125, Holm over 21 rules 1
+      least_squares              against momentum                   Hodges-Lehmann -0.7691, no one-sided upper bound, lower on 3, higher on 0 of 3; one-sided p 0.125, Holm over 21 rules 1
+      mixture_classification_str against sign_sgd                   Hodges-Lehmann +0.3161, no one-sided upper bound, lower on 0, higher on 3 of 3; one-sided p 1, Holm over 21 rules 1
+      mixture_classification_str against adagrad                    Hodges-Lehmann +0.2661, no one-sided upper bound, lower on 0, higher on 3 of 3; one-sided p 1, Holm over 21 rules 1
+      mixture_classification_str against rmsprop                    Hodges-Lehmann +0.2655, no one-sided upper bound, lower on 0, higher on 3 of 3; one-sided p 1, Holm over 21 rules 1
+      noisy_regression_full_batc against nesterov                   Hodges-Lehmann +0.0119, no one-sided upper bound, lower on 1, higher on 2 of 3; one-sided p 0.875, Holm over 21 rules 1
+      noisy_regression_full_batc against nesterov_random_search     Hodges-Lehmann +0.0119, no one-sided upper bound, lower on 1, higher on 2 of 3; one-sided p 0.875, Holm over 21 rules 1
+      noisy_regression_full_batc against constants_only             Hodges-Lehmann +0.0195, no one-sided upper bound, lower on 1, higher on 2 of 3; one-sided p 0.875, Holm over 21 rules 1
+  constants_only: Hodges-Lehmann estimate (pseudo-median of the differences) below zero against every tuned seed rule (20 rules) in every family of teacher_student_streaming, least_squares: no; smallest share of problems on which it is lower 0.00; intersection-union one-sided p 1
+      teacher_student_streaming  against adagrad                    Hodges-Lehmann +0.1409, no one-sided upper bound, lower on 0, higher on 3 of 3; one-sided p 1, Holm over 21 rules 1
+      teacher_student_streaming  against rmsprop                    Hodges-Lehmann +0.1398, no one-sided upper bound, lower on 0, higher on 3 of 3; one-sided p 1, Holm over 21 rules 1
+      teacher_student_streaming  against adagrad_random_search      Hodges-Lehmann +0.1016, no one-sided upper bound, lower on 0, higher on 3 of 3; one-sided p 1, Holm over 21 rules 1
+      least_squares              against evolved                    Hodges-Lehmann +0.3031, no one-sided upper bound, lower on 0, higher on 3 of 3; one-sided p 1, Holm over 21 rules 1
+      least_squares              against nesterov                   Hodges-Lehmann -0.0943, no one-sided upper bound, lower on 2, higher on 1 of 3; one-sided p 0.25, Holm over 21 rules 1
+      least_squares              against nesterov_random_search     Hodges-Lehmann -0.0943, no one-sided upper bound, lower on 2, higher on 1 of 3; one-sided p 0.25, Holm over 21 rules 1
+      mixture_classification_str against sign_sgd                   Hodges-Lehmann +0.5269, no one-sided upper bound, lower on 0, higher on 3 of 3; one-sided p 1, Holm over 21 rules 1
+      mixture_classification_str against nesterov                   Hodges-Lehmann +0.0856, no one-sided upper bound, lower on 0, higher on 3 of 3; one-sided p 1, Holm over 21 rules 1
+      mixture_classification_str against adagrad                    Hodges-Lehmann +0.4769, no one-sided upper bound, lower on 0, higher on 3 of 3; one-sided p 1, Holm over 21 rules 1
+      noisy_regression_full_batc against sgd                        Hodges-Lehmann +0.0012, no one-sided upper bound, lower on 1, higher on 2 of 3; one-sided p 0.75, Holm over 21 rules 1
+      noisy_regression_full_batc against sgd_random_search          Hodges-Lehmann +0.0007, no one-sided upper bound, lower on 2, higher on 1 of 3; one-sided p 0.625, Holm over 21 rules 1
+      noisy_regression_full_batc against adabelief_random_search    Hodges-Lehmann -0.0013, no one-sided upper bound, lower on 2, higher on 1 of 3; one-sided p 0.625, Holm over 21 rules 1
+
+held_out_5_steps, update scale retuned on mixture_classification_streaming: median log ratio of final_validation per family (lower is better;
+  in brackets: problems that diverged / problems that end above their initial validation loss)
+  rule                                  mixture_classification_str
+  adagrad                                       -0.5389     (0/0) 
+  rmsprop                                       -0.5385     (0/0) 
+  rmsprop_random_search                         -0.5385     (0/0) 
+  adagrad_random_search                         -0.5222     (0/0) 
+  sign_sgd_random_search                        -0.4962     (0/0) 
+  lion                                          -0.4766     (0/0) 
+  lion_random_search                            -0.4766     (0/0) 
+  sign_sgd                                      -0.4762     (0/0) 
+  evolved                                       -0.4623     (0/0) 
+  adamw_random_search                           -0.4488     (0/0) 
+  nesterov                                      -0.4424     (0/0) 
+  nesterov_random_search                        -0.4424     (0/0) 
+  sgd                                           -0.4333     (0/0) 
+  constants_only                                -0.4288     (0/0) 
+  momentum                                      -0.4256     (0/0) 
+  momentum_random_search                        -0.4256     (0/0) 
+  sgd_random_search                             -0.4146     (0/0) 
+  adabelief_random_search                       -0.3871     (0/0) 
+  adamw                                         -0.2922     (0/0) 
+  adam                                          -0.2916     (0/0) 
+  adam_random_search                            -0.2554     (0/0) 
+  adabelief                                     -0.2453     (0/0) 
+  evolved: Hodges-Lehmann estimate (pseudo-median of the differences) below zero against every tuned seed rule (20 rules) in every family of mixture_classification_streaming: no; smallest share of problems on which it is lower 0.33; intersection-union one-sided p 0.75
+      mixture_classification_str against adamw_random_search        Hodges-Lehmann +0.0070, no one-sided upper bound, lower on 1, higher on 2 of 3; one-sided p 0.75, Holm over 21 rules 1
+      mixture_classification_str against adagrad                    Hodges-Lehmann -0.0247, no one-sided upper bound, lower on 1, higher on 2 of 3; one-sided p 0.625, Holm over 21 rules 1
+      mixture_classification_str against rmsprop                    Hodges-Lehmann -0.0256, no one-sided upper bound, lower on 1, higher on 2 of 3; one-sided p 0.625, Holm over 21 rules 1
+  constants_only: Hodges-Lehmann estimate (pseudo-median of the differences) below zero against every tuned seed rule (20 rules) in every family of mixture_classification_streaming: no; smallest share of problems on which it is lower 0.00; intersection-union one-sided p 1
+      mixture_classification_str against sign_sgd                   Hodges-Lehmann +0.0397, no one-sided upper bound, lower on 0, higher on 3 of 3; one-sided p 1, Holm over 21 rules 1
+      mixture_classification_str against adagrad                    Hodges-Lehmann +0.1428, no one-sided upper bound, lower on 0, higher on 3 of 3; one-sided p 1, Holm over 21 rules 1
+      mixture_classification_str against rmsprop                    Hodges-Lehmann +0.1418, no one-sided upper bound, lower on 0, higher on 3 of 3; one-sided p 1, Holm over 21 rules 1
+
+held_out_8_steps, update scale retuned on mixture_classification_streaming: median log ratio of final_validation per family (lower is better;
+  in brackets: problems that diverged / problems that end above their initial validation loss)
+  ! = not valid in the check at 8 steps on the retuning problems of mixture_classification_streaming: before a rule, in some family; after the counts of a family, in that family
+  rule                                  mixture_classification_str
+  adamw_random_search                           -0.5739     (0/0) 
+  evolved                                       -0.5584     (0/0) 
+ !nesterov                                      -0.5502     (0/0)!
+ !nesterov_random_search                        -0.5502     (0/0)!
+  adagrad                                       -0.5497     (0/0) 
+  rmsprop                                       -0.5482     (0/0) 
+  rmsprop_random_search                         -0.5482     (0/0) 
+  constants_only                                -0.5417     (0/0) 
+  adagrad_random_search                         -0.5339     (0/0) 
+  lion                                          -0.5310     (0/0) 
+  lion_random_search                            -0.5310     (0/0) 
+  sign_sgd_random_search                        -0.5303     (0/0) 
+  sign_sgd                                      -0.5266     (0/0) 
+  adamw                                         -0.5117     (0/0) 
+  adam                                          -0.5111     (0/0) 
+  adabelief                                     -0.4999     (0/0) 
+  sgd                                           -0.4958     (0/0) 
+  sgd_random_search                             -0.4888     (0/0) 
+  adabelief_random_search                       -0.4809     (0/0) 
+  momentum                                      -0.4708     (0/0) 
+  momentum_random_search                        -0.4708     (0/0) 
+  adam_random_search                            -0.4229     (0/0) 
+  evolved: 2 tests in final_validation_log_ratio with a rule not valid in that check are reported separately (tests_reported_separately) and are in no claim
+  evolved: Hodges-Lehmann estimate (pseudo-median of the differences) below zero against every tuned seed rule (18 rules) in every family of mixture_classification_streaming: yes; smallest share of problems on which it is lower 0.33; intersection-union one-sided p 0.625
+      mixture_classification_str against adam_random_search         Hodges-Lehmann -0.0130, no one-sided upper bound, lower on 1, higher on 2 of 3; one-sided p 0.625, Holm over 19 rules 1
+      mixture_classification_str against adamw_random_search        Hodges-Lehmann -0.0082, no one-sided upper bound, lower on 1, higher on 2 of 3; one-sided p 0.625, Holm over 19 rules 1
+      mixture_classification_str against adagrad                    Hodges-Lehmann -0.0933, no one-sided upper bound, lower on 2, higher on 1 of 3; one-sided p 0.375, Holm over 19 rules 1
+  constants_only: 2 tests in final_validation_log_ratio with a rule not valid in that check are reported separately (tests_reported_separately) and are in no claim
+  constants_only: Hodges-Lehmann estimate (pseudo-median of the differences) below zero against every tuned seed rule (18 rules) in every family of mixture_classification_streaming: no; smallest share of problems on which it is lower 0.00; intersection-union one-sided p 1
+      mixture_classification_str against adamw_random_search        Hodges-Lehmann +0.0940, no one-sided upper bound, lower on 0, higher on 3 of 3; one-sided p 1, Holm over 19 rules 1
+      mixture_classification_str against adagrad                    Hodges-Lehmann +0.0089, no one-sided upper bound, lower on 1, higher on 2 of 3; one-sided p 0.75, Holm over 19 rules 1
+      mixture_classification_str against rmsprop                    Hodges-Lehmann +0.0083, no one-sided upper bound, lower on 1, higher on 2 of 3; one-sided p 0.75, Holm over 19 rules 1
+
+held_out_5_steps, update scale retuned on noisy_regression_full_batch: median log ratio of final_validation per family (lower is better;
+  in brackets: problems that diverged / problems that end above their initial validation loss)
+  rule                                  noisy_regression_full_batc
+  adabelief                                     -0.3836     (0/1) 
+  adam                                          -0.3809     (0/1) 
+  adamw                                         -0.3808     (0/1) 
+  adam_random_search                            -0.3781     (0/0) 
+  momentum                                      -0.3580     (0/1) 
+  momentum_random_search                        -0.3580     (0/1) 
+  rmsprop                                       -0.3294     (0/0) 
+  rmsprop_random_search                         -0.3294     (0/0) 
+  adagrad                                       -0.3293     (0/0) 
+  evolved                                       -0.3123     (0/0) 
+  adamw_random_search                           -0.3101     (0/0) 
+  nesterov                                      -0.2973     (0/0) 
+  nesterov_random_search                        -0.2973     (0/0) 
+  constants_only                                -0.2958     (0/0) 
+  adagrad_random_search                         -0.2920     (0/0) 
+  sign_sgd                                      -0.2861     (0/0) 
+  lion                                          -0.2722     (0/0) 
+  lion_random_search                            -0.2722     (0/0) 
+  sgd                                           -0.2706     (0/0) 
+  sgd_random_search                             -0.2690     (0/0) 
+  adabelief_random_search                       -0.2620     (0/0) 
+  sign_sgd_random_search                        -0.2594     (0/0) 
+  evolved: Hodges-Lehmann estimate (pseudo-median of the differences) below zero against every tuned seed rule (20 rules) in every family of noisy_regression_full_batch: yes; smallest share of problems on which it is lower 0.33; intersection-union one-sided p 0.625
+      noisy_regression_full_batc against adagrad                    Hodges-Lehmann -0.0188, no one-sided upper bound, lower on 1, higher on 2 of 3; one-sided p 0.625, Holm over 21 rules 1
+      noisy_regression_full_batc against rmsprop                    Hodges-Lehmann -0.0191, no one-sided upper bound, lower on 1, higher on 2 of 3; one-sided p 0.625, Holm over 21 rules 1
+      noisy_regression_full_batc against rmsprop_random_search      Hodges-Lehmann -0.0191, no one-sided upper bound, lower on 1, higher on 2 of 3; one-sided p 0.625, Holm over 21 rules 1
+  constants_only: Hodges-Lehmann estimate (pseudo-median of the differences) below zero against every tuned seed rule (20 rules) in every family of noisy_regression_full_batch: no; smallest share of problems on which it is lower 0.00; intersection-union one-sided p 1
+      noisy_regression_full_batc against nesterov                   Hodges-Lehmann +0.0013, no one-sided upper bound, lower on 0, higher on 3 of 3; one-sided p 1, Holm over 21 rules 1
+      noisy_regression_full_batc against nesterov_random_search     Hodges-Lehmann +0.0013, no one-sided upper bound, lower on 0, higher on 3 of 3; one-sided p 1, Holm over 21 rules 1
+      noisy_regression_full_batc against evolved                    Hodges-Lehmann +0.0095, no one-sided upper bound, lower on 1, higher on 2 of 3; one-sided p 0.75, Holm over 21 rules 1
+
+held_out_8_steps, update scale retuned on noisy_regression_full_batch: median log ratio of final_validation per family (lower is better;
+  in brackets: problems that diverged / problems that end above their initial validation loss)
+  rule                                  noisy_regression_full_batc
+  sign_sgd_random_search                        -0.3707     (0/0) 
+  sign_sgd                                      -0.3565     (0/0) 
+  nesterov                                      -0.3466     (0/0) 
+  nesterov_random_search                        -0.3466     (0/0) 
+  evolved                                       -0.3338     (0/0) 
+  constants_only                                -0.3295     (0/0) 
+  adamw                                         -0.3256     (0/1) 
+  adam                                          -0.3255     (0/1) 
+  adagrad_random_search                         -0.3224     (0/0) 
+  adagrad                                       -0.3217     (0/0) 
+  adamw_random_search                           -0.3217     (0/0) 
+  rmsprop                                       -0.3212     (0/0) 
+  rmsprop_random_search                         -0.3212     (0/0) 
+  sgd                                           -0.3064     (0/0) 
+  sgd_random_search                             -0.3017     (0/0) 
+  adabelief                                     -0.2977     (0/0) 
+  adabelief_random_search                       -0.2971     (0/0) 
+  adam_random_search                            -0.2848     (0/1) 
+  lion                                          -0.2519     (0/0) 
+  lion_random_search                            -0.2519     (0/0) 
+  momentum                                      -0.2200     (0/0) 
+  momentum_random_search                        -0.2200     (0/0) 
+  evolved: Hodges-Lehmann estimate (pseudo-median of the differences) below zero against every tuned seed rule (20 rules) in every family of noisy_regression_full_batch: no; smallest share of problems on which it is lower 0.33; intersection-union one-sided p 0.875
+      noisy_regression_full_batc against nesterov                   Hodges-Lehmann +0.0119, no one-sided upper bound, lower on 1, higher on 2 of 3; one-sided p 0.875, Holm over 21 rules 1
+      noisy_regression_full_batc against nesterov_random_search     Hodges-Lehmann +0.0119, no one-sided upper bound, lower on 1, higher on 2 of 3; one-sided p 0.875, Holm over 21 rules 1
+      noisy_regression_full_batc against constants_only             Hodges-Lehmann +0.0195, no one-sided upper bound, lower on 1, higher on 2 of 3; one-sided p 0.875, Holm over 21 rules 1
+  constants_only: Hodges-Lehmann estimate (pseudo-median of the differences) below zero against every tuned seed rule (20 rules) in every family of noisy_regression_full_batch: no; smallest share of problems on which it is lower 0.33; intersection-union one-sided p 0.75
+      noisy_regression_full_batc against sgd                        Hodges-Lehmann +0.0012, no one-sided upper bound, lower on 1, higher on 2 of 3; one-sided p 0.75, Holm over 21 rules 1
+      noisy_regression_full_batc against sgd_random_search          Hodges-Lehmann +0.0007, no one-sided upper bound, lower on 2, higher on 1 of 3; one-sided p 0.625, Holm over 21 rules 1
+      noisy_regression_full_batc against adabelief_random_search    Hodges-Lehmann -0.0013, no one-sided upper bound, lower on 2, higher on 1 of 3; one-sided p 0.625, Holm over 21 rules 1
+
+Primary analysis (fixed in protocol.json): evolved, held_out_5_steps, families teacher_student_streaming, least_squares, final_validation_log_ratio, one-sided level 0.05
+  lower_than_the_best_tuned_seed (nesterov): teacher_student_streaming: Hodges-Lehmann -0.0141, lower on 2 of 3, one-sided p 0.625; least_squares: Hodges-Lehmann -0.2806, lower on 3 of 3, one-sided p 0.125
+      intersection-union p 0.625, Holm-adjusted over the two claims 1; holds: no (the Holm-adjusted p-value is above the level 0.05)
+  lower_than_constants_only (constants_only): teacher_student_streaming: Hodges-Lehmann +0.0088, lower on 2 of 3, one-sided p 0.625; least_squares: Hodges-Lehmann -0.3536, lower on 3 of 3, one-sided p 0.125
+      intersection-union p 0.625, Holm-adjusted over the two claims 1; holds: no (the Holm-adjusted p-value is above the level 0.05)
+
+total 13s; results in /tmp/claude-0/s/053510900313/scratchpad/lead/claims/work/ci_small_run

@@ -1,0 +1,19 @@
+
+=== kl0 | {'graphs': ['sgd', 'sign_sgd', 'momentum'], 'epochs': 200, 'batch_size': 16, 'kl_weight': 0.0, 'latent': 16, 'fitness_weight': 1.5, 'min_active_dims': 5, 'recon_scale': 1.0, 'learning_rate': 0.001, 'seed': 0, 'patches': []} | 208.0 s, 200 optimizer steps, prunes=[]
+  epoch    1 trainer terms [0.9029, 4.1972, 0.0, 51.8208, 0.0, 0.0] | stop:loss=0.731,acc=0.062(n=48) node_type:loss=4.197,acc=0.000(n=45) edge:loss=0.702,acc=0.047(n=319) | type-mismatch skips 17
+  epoch    2 trainer terms [0.7467, 7.385, 0.0, 52.544, 0.0, 0.0] | stop:loss=0.720,acc=0.062(n=48) node_type:loss=4.164,acc=0.156(n=45) edge:loss=0.689,acc=0.734(n=319) attr_name:loss=1.610,acc=0.333(n=3) attr_value:loss=0.998,mae=0.999(n=2) | type-mismatch skips 12
+  epoch    5 trainer terms [0.6781, 8.0392, 0.0, 51.458, 0.0, 0.0] | stop:loss=0.686,acc=0.542(n=48) node_type:loss=4.057,acc=0.356(n=45) edge:loss=0.650,acc=0.953(n=319) attr_name:loss=1.645,acc=0.238(n=21) attr_value:loss=1.165,mae=0.656(n=16) | type-mismatch skips 10
+  epoch   10 trainer terms [0.634, 7.8058, 0.0, 50.809, 0.0, 0.0] | stop:loss=0.630,acc=0.938(n=48) node_type:loss=3.799,acc=0.356(n=45) edge:loss=0.579,acc=0.956(n=319) attr_name:loss=1.626,acc=0.381(n=21) attr_value:loss=1.153,mae=0.647(n=16) | type-mismatch skips 8
+  epoch   25 trainer terms [0.435, 4.172, 0.0, 47.8855, 0.0, 0.0] | stop:loss=0.377,acc=0.938(n=48) node_type:loss=2.005,acc=0.356(n=45) edge:loss=0.235,acc=0.956(n=319) attr_name:loss=0.799,acc=0.615(n=26) attr_value:loss=0.762,mae=0.695(n=20) | type-mismatch skips 11
+  epoch   50 trainer terms [0.3303, 2.7249, 0.0, 38.7657, 0.0, 0.0] | stop:loss=0.164,acc=0.938(n=48) node_type:loss=1.108,acc=0.600(n=45) edge:loss=0.134,acc=0.956(n=319) attr_name:loss=0.037,acc=1.000(n=27) attr_value:loss=0.740,mae=0.711(n=16) | type-mismatch skips 2
+  epoch  100 trainer terms [0.3192, 2.3267, 0.0, 0.8143, 0.0, 0.0] | stop:loss=0.142,acc=0.938(n=48) node_type:loss=0.638,acc=0.756(n=45) edge:loss=0.122,acc=0.953(n=319) attr_name:loss=0.001,acc=1.000(n=27) attr_value:loss=0.755,mae=0.718(n=16) | type-mismatch skips 2
+  epoch  150 trainer terms [0.3145, 2.0713, 0.0, 0.2067, 0.0, 0.0] | stop:loss=0.138,acc=0.938(n=48) node_type:loss=0.424,acc=0.822(n=45) edge:loss=0.112,acc=0.962(n=319) attr_name:loss=0.001,acc=1.000(n=28) attr_value:loss=0.750,mae=0.716(n=16) | type-mismatch skips 1
+  epoch  200 trainer terms [0.3055, 2.012, 0.0, 0.1702, 0.0, 0.0] | stop:loss=0.126,acc=0.938(n=48) node_type:loss=0.370,acc=0.822(n=45) edge:loss=0.109,acc=0.969(n=319) attr_name:loss=0.001,acc=1.000(n=33) attr_value:loss=0.763,mae=0.721(n=20) | type-mismatch skips 4
+  [after 200 epochs (final)]
+    teacher-forced from latent mean: stop[n=48]:acc=0.9375,recall+=0.333,p+=0.41438,p-=0.05758 | node_type[n=45]:acc=0.8222 | edge[n=319]:acc=0.9718,recall+=0.500,p+=0.36392,p-=0.03605 | attr_name[n=89]:acc=1.0000 | attr_value[n=52]:mae=0.708,mse=0.749
+    teacher-forced from posterior samples: stop[n=240]:acc=0.9375,recall+=0.333,p+=0.41436,p-=0.05754 | node_type[n=225]:acc=0.8222 | edge[n=1595]:acc=0.9718,recall+=0.500,p+=0.36417,p-=0.03607 | attr_name[n=445]:acc=1.0000 | attr_value[n=260]:mae=0.708,mse=0.749
+    teacher-forced graphs with every decision right: types 0/3, edges 0/3, stops 0/3
+    sampled decodes (script's mode): node count right 5/30, types+edges exact 0/30, readable 24/30, same structure 0/30, same rule incl. constants 0/30
+    greedy decode: types+edges exact 0/3, readable 3/3, same structure 0/3, same rule incl. constants 0/3, deterministic=True
+    latent: active dims 16, pairwise distance of means mean=1.23135244846344 min=0.4790399372577667, posterior std per dim 0.102, |posterior std| 0.460
+    repair categories over readable sampled decodes: {'second claim on an output slot made hidden': 117, 'missing state output added as constant zero': 48, 'direct edge read as weight 1': 136}

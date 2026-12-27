@@ -1,14 +1,31 @@
 neat-python @ git+https://github.com/CodeReclaimers/neat-python@37bc8bb73fd6153a115001c2646f9f02bac3ad81
-numpy>=1.23,<2
-torch
+# numpy 1.26 has no wheels for Python 3.13 or newer. Checked 25 December 2026: the tests pass and a small
+# update-rule search gives the same numbers under numpy 1.26.4 (Python 3.12) and numpy 2.5.5 (Python 3.13).
+numpy>=1.23
+# torch 2.16.0 no longer exposes torch.jit.script, which torch_geometric 2.8.1, the newest release on
+# 25 December 2026, calls when it is imported (torch_geometric/nn/pool/select/base.py:65), so under torch
+# 2.16.0 search_space_compression.py (the graph VAE) and update_rule_vae_bridge.py cannot be imported. The pin
+# had a second reason, the TorchScript pipeline (torch.jit.script, torch.jit.load and torch.jit.save), which
+# was deleted after commit 2066118. Since tests/test_genes.py and the code of genes.py that read TorchScript
+# nodes and operator schemas were deleted on 27 December 2026, no module, script or test outside
+# docs/audit-2026-12 calls torch.jit or torch._C. Checked 27 December 2026: 2.15.0 runs the test suite.
+# Neither job of .github/workflows/ci.yml installs torch 2.16 or newer, so the code is not tested with it.
+torch<2.16
 torch_geometric
 fbm
 astropy
 pyentrp
 scipy
 pre-commit
-black
+# the formatter versions of .pre-commit-config.yaml; another version of black formats other files
+black==23.9.1
+isort==5.12.0
+# checks for undefined names, redefinitions and star imports (see .github/workflows/ci.yml)
+ruff==0.17.8
 scikit-learn
-mlflow
+# imported by data.py
+matplotlib
 pytest
 pytest-cov
+# imported by tests/test_update_rule_protocol.py
+PyYAML

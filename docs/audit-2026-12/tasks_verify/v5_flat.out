@@ -1,0 +1,12 @@
+activations among required nodes of the rule set: {'abs': 4, 'clamp': 2, 'exp': 31, 'identity': 372, 'log': 7, 'reciprocal': 61, 'sign': 10, 'sqrt': 31, 'square': 31}
+rules checked: 60 ; largest |difference| of either objective: vector model 0.000e+00, concatenate-around-step 0.000e+00
+rules with a non-zero difference: [] ... total 0
+seconds per rule evaluation (8 problems x 30 steps), mean over 60 rules: wall  repository 0.213 | vector model 0.110 | concatenate 0.103
+                                                                      CPU   repository 0.213 | vector model 0.110 | concatenate 0.103 ; ratio repo/vector 1.94, repo/concat 2.07
+per-seed CPU seconds per rule evaluation (best of 3):
+   sgd        repository 0.104 (0.44 ms/step) | vector 0.083 (0.35 ms/step) | ratio 1.25
+   momentum   repository 0.127 (0.53 ms/step) | vector 0.088 (0.37 ms/step) | ratio 1.44
+   lion       repository 0.149 (0.62 ms/step) | vector 0.093 (0.39 ms/step) | ratio 1.60
+   adabelief  repository 0.347 (1.45 ms/step) | vector 0.136 (0.57 ms/step) | ratio 2.55
+   adam       repository 0.402 (1.68 ms/step) | vector 0.201 (0.84 ms/step) | ratio 2.00
+forward + backward only: 0.26 ms/step

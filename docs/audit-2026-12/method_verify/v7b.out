@@ -1,0 +1,12 @@
+240 evaluations in 186s; valid 193; grid-tuned AdaBelief meta area -0.2791; evolved meta area -0.3923
+trials 1-60     best meta area -0.3046 (final -0.1485) lr=0.01475 b1=0.585 b2=0.9970 eps=1e-08 | held-out 30: area 0.6335 val 0.7578 | gap closed  31% | evolved faster on 28/40, diff -0.0619, p=0.00251
+trials 61-120   best meta area -0.3044 (final -0.1080) lr=0.02781 b1=0.740 b2=0.9241 eps=2.1e-06 | held-out 30: area 0.6240 val 0.7764 | gap closed  48% | evolved faster on 30/40, diff -0.0469, p=0.00405
+trials 121-180  best meta area -0.2961 (final -0.1581) lr=0.01571 b1=0.758 b2=0.9218 eps=4e-05 | held-out 30: area 0.6452 val 0.7543 | gap closed  10% | evolved faster on 28/40, diff -0.0803, p=0.000206
+trials 181-240  best meta area -0.3119 (final -0.1045) lr=0.02107 b1=0.722 b2=0.7983 eps=1e-08 | held-out 30: area 0.6225 val 0.7792 | gap closed  50% | evolved faster on 28/40, diff -0.0444, p=0.00758
+first 120       best meta area -0.3046 (final -0.1485) lr=0.01475 b1=0.585 b2=0.9970 eps=1e-08 | held-out 30: area 0.6335 val 0.7578 | gap closed  31% | evolved faster on 28/40, diff -0.0619, p=0.00251
+all 240         best meta area -0.3119 (final -0.1045) lr=0.02107 b1=0.722 b2=0.7983 eps=1e-08 | held-out 30: area 0.6225 val 0.7792 | gap closed  50% | evolved faster on 28/40, diff -0.0444, p=0.00758
+all 240, held-out 150: area 0.2909 val 1.3223 | gap closed 34% | evolved faster on 37/40, diff -0.2217, p=6e-11
+   beta2 in [0.00, 0.80):  28 valid trials, best meta area -0.3119, median -0.2719
+   beta2 in [0.80, 0.95):  38 valid trials, best meta area -0.3044, median -0.2645
+   beta2 in [0.95, 0.99):  51 valid trials, best meta area -0.3024, median -0.2503
+   beta2 in [0.99, 1.00):  76 valid trials, best meta area -0.3046, median -0.2474

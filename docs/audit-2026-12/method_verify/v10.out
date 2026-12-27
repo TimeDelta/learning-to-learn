@@ -1,0 +1,13 @@
+validation-tuned factors: {'sgd': 3.0, 'sign_sgd': 0.3, 'momentum': 10.0, 'nesterov': 3.0, 'adagrad': 1.0, 'rmsprop': 0.1, 'adam': 3.0, 'adamw': 3.0, 'adabelief': 1.0, 'lion': 30.0} (21s)
+held-out validation ratio (30 steps), validation-tuned: {'sgd': 0.6975, 'sign_sgd': 0.7, 'momentum': 0.7031, 'nesterov': 0.698, 'adagrad': 0.6992, 'rmsprop': 0.699, 'adam': 0.7104, 'adamw': 0.7103, 'adabelief': 0.7159, 'lion': 0.716}
+Friedman over the 10 validation-tuned seeds: p = 8.86e-06
+pairwise Wilcoxon: 45 pairs, p<0.05: 20, Bonferroni (0.0011): 6, Holm: 6
+best sgd 0.6975 worst lion 0.7160 spread 2.7% (log 0.0262)
+curves: 20s
+adabelief (area-tuned)   val ratio @30 0.7531 @150 1.3631 | median best step 9 (IQR 5-22) | train<noise var @30: 2/40, @150: 30/40 | val@150 > val@30 on 39/40 | val@30 > min-over-steps on 39/40 | area30 0.6511
+sgd (validation-tuned)   val ratio @30 0.6975 @150 0.7202 | median best step 19 (IQR 4-138) | train<noise var @30: 0/40, @150: 2/40 | val@150 > val@30 on 26/40 | val@30 > min-over-steps on 40/40 | area30 0.6890
+adam (validation-tuned)  val ratio @30 0.7104 @150 0.7762 | median best step 25 (IQR 7-57) | train<noise var @30: 0/40, @150: 3/40 | val@150 > val@30 on 29/40 | val@30 > min-over-steps on 40/40 | area30 0.7631
+hindsight oracle over 3 rules x 151 steps: 0.6668 | validation-tuned SGD @30: 0.6975 | gap 0.0449 log units | oracle < 0.95*SGD on 11/40
+   early stopping with hindsight, adabelief (area-tuned) alone: 0.6697
+   early stopping with hindsight, sgd (validation-tuned) alone: 0.6766
+   early stopping with hindsight, adam (validation-tuned) alone: 0.6778

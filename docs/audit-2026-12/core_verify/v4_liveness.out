@@ -1,0 +1,9 @@
+1. sgd + dead accumulator: same trajectory True | rule_complexity 1 -> 5 | live complexity 1 | structure_signature differs True
+   required_node_keys(sgd) = [0, 1, 2, 3] (all four outputs, whatever is connected)
+2. 1000 children (1-4 mutate() calls; 0 cyclic): rule_complexity > live complexity in 230 (23%); mean excess 3.46, max 14
+   trajectory changed when every enabled edge outside the live part is disabled: 0
+   inflated children per seed (of 100): {'sgd': 19, 'sign_sgd': 26, 'momentum': 25, 'nesterov': 27, 'adagrad': 32, 'rmsprop': 25, 'adam': 19, 'adamw': 16, 'adabelief': 16, 'lion': 25}
+3. forced add_connection: 2079 added, 659 (32%) end on a node that cannot reach parameter_update
+4. forced add_node on seeds: 200 children; structure_signature differs from parent 200; identical trajectory 200; same key-free live shape 200
+   distinct key-free live shapes among the ten seeds: 9 | equal pairs: [('adagrad', 'rmsprop')]
+   distinct structure_signature among the ten seeds: 10

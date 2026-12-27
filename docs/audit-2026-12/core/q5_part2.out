@@ -1,0 +1,16 @@
+[14] NOT DETECTED  interpreter: a None gradient is not replaced by zeros
+[15] NOT DETECTED  interpreter: reset() keeps the state and the step count
+[16] NOT DETECTED  interpreter: loss and previous_loss swapped
+[17] detected      interpreter: step input is always 1 for a second parameter-independent reason (step not advanced)   <- FAILED test_first_part.py::test_seed_rule_matches_the_torch_optimizer[adam]
+[18] detected      interpreter: state slots 1 and 2 swapped when stored   <- FAILED test_first_part.py::test_seed_rule_matches_the_torch_optimizer[adagrad]
+[19] NOT DETECTED  aggregation max computes min
+[20] NOT DETECTED  aggregation product computes sum for more than two inputs... (product of first two only)
+[21] NOT DETECTED  activation abs is the identity
+[22] NOT DETECTED  activation tanh is the identity
+[23] NOT DETECTED  activation clamp clamps to [0, 1]
+[24] NOT DETECTED  activation log without the floor (log(0) = -inf)
+[25] NOT DETECTED  activation sqrt without abs (NaN for negative input)
+[26] NOT DETECTED  activation reciprocal loses the sign of negative input
+[27] NOT DETECTED  activation reciprocal without the floor (1/0 = inf)
+
+12 of 14 faults not detected by the 15 tests in scope

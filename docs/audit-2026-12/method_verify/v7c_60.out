@@ -1,0 +1,6 @@
+after 60 random: start best meta area -0.3046
+   round 2 (60 refinement evaluations, 24s): best meta area -0.3231 lr=0.02862 b1=0.711 b2=0.5423 eps=2.1e-08
+   refined (60 + 60)      held-out  30: area 0.6070 val 0.8160 | gap closed  78% | evolved faster on 29/40, diff -0.0193, p=0.0269
+   round 6 (180 refinement evaluations, 95s): best meta area -0.3302 lr=0.03733 b1=0.653 b2=0.3932 eps=1.5e-07
+   refined (60 + 180)     held-out  30: area 0.6117 val 0.8417 | gap closed  70% | evolved faster on 31/40, diff -0.0270, p=0.00444
+   refined (60 + 180)     held-out 150: area 0.2651 val 1.2073 | gap closed  61% | evolved faster on 37/40, diff -0.1287, p=1.27e-10

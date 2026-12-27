@@ -1,0 +1,4 @@
+s3_A_unmodified.pt
+   decoded nodes with >= 2 attributes: 40 | of these, all attribute values identical: 40 | training-graph nodes whose attributes are NOT all equal: 20
+base_e200.pt
+   decoded nodes with >= 2 attributes: 2278 | of these, all attribute values identical: 2278 | training-graph nodes whose attributes are NOT all equal: 190

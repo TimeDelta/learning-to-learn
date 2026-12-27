@@ -1,0 +1,61 @@
+{
+  "entries": [
+    {
+      "genome_id": 22,
+      "species_id": 1,
+      "fitness": 5.5881547143083115,
+      "invalid_graph": false,
+      "invalid_reason": null
+    },
+    {
+      "genome_id": 16,
+      "species_id": 4,
+      "fitness": 5.538449610474376,
+      "invalid_graph": false,
+      "invalid_reason": null
+    },
+    {
+      "genome_id": 3,
+      "species_id": 3,
+      "fitness": 5.4547360799459605,
+      "invalid_graph": false,
+      "invalid_reason": null
+    }
+  ],
+  "snapshot_path": "/tmp/claude-0/s/053510900313/scratchpad/audit/legacy_verify/run3/final_population/population_gen00002_20261225-053928.pt",
+  "output_dir": "/tmp/claude-0/s/053510900313/scratchpad/audit/legacy_verify/viz/full_load",
+  "generation": 2,
+  "task": "RegressionTask",
+  "artifacts": [
+    {
+      "genome_id": 22,
+      "species_id": 1,
+      "fitness": 5.5881547143083115,
+      "mermaid": [
+        "gen00002_rank01_g00022_repaired.mmd"
+      ],
+      "invalid_graph": false,
+      "invalid_reason": null
+    },
+    {
+      "genome_id": 16,
+      "species_id": 4,
+      "fitness": 5.538449610474376,
+      "mermaid": [
+        "gen00002_rank02_g00016_repaired.mmd"
+      ],
+      "invalid_graph": false,
+      "invalid_reason": null
+    },
+    {
+      "genome_id": 3,
+      "species_id": 3,
+      "fitness": 5.4547360799459605,
+      "mermaid": [
+        "gen00002_rank03_g00003_repaired.mmd"
+      ],
+      "invalid_graph": false,
+      "invalid_reason": null
+    }
+  ]
+}

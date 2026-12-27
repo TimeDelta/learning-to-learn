@@ -1,0 +1,79 @@
+name: ci
+
+on:
+  push:
+    # claude/** are the development branches; without them a change is first checked when a pull request opens
+    branches: [main, "claude/**"]
+  pull_request:
+  schedule:
+    # Mondays 05:17 UTC: the job `newest-dependencies` below
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            constraints-py312-cpu.txt
+      - name: Install the tested versions (CPU build of torch)
+        run: |
+          python -m pip install --upgrade pip
+          pip install --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt -c constraints-py312-cpu.txt
+      - name: Formatting
+        run: |
+          black --check .
+          isort --check-only .
+      - name: Undefined names, redefinitions and star imports
+        run: ruff check --select F821,F811,F823,F403,F405 .
+      - name: Tests
+        run: python -m pytest -q
+      - name: Entry points answer --help
+        run: |
+          for script in evolve_update_rules.py scripts/*.py; do
+            echo "$script"
+            python "$script" --help > /dev/null
+          done
+      - name: Small run of the update-rule search
+        run: >
+          python evolve_update_rules.py --generations 2 --steps 5 --long-horizon-steps 8
+          --meta-training-problems 2 --selection-problems 2 --held-out-problems 3 --retuning-problems 2
+          --random-seed 0 --output-dir "$RUNNER_TEMP/update_rules_small_run"
+
+  # The job above installs the versions of the constraints file. This one installs the newest versions that
+  # requirements.txt allows, so that a release that breaks the code shows up here and not on a user's machine.
+  newest-dependencies:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install the newest versions that requirements.txt allows (CPU build of torch)
+        run: |
+          python -m pip install --upgrade pip
+          pip install --upgrade --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt
+          pip freeze
+      - name: Tests
+        run: python -m pytest -q
