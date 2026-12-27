@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import logging
 import os
-import random
-import string
 import sys
 import time
 from contextlib import contextmanager
@@ -40,12 +38,6 @@ def repository_file(path: str) -> str:
         return str(path)
     file_in_repository = REPOSITORY_ROOT / candidate
     return str(file_in_repository) if file_in_repository.exists() else str(path)
-
-
-def generate_random_string(length):
-    characters = string.ascii_letters
-    random_string = "".join(random.choice(characters) for _ in range(length))
-    return random_string
 
 
 class TimingScope:
@@ -155,4 +147,4 @@ class MemoryUsageTracker:
             )
 
 
-__all__ = ["generate_random_string", "log_timing", "TimingScope", "MemoryUsageTracker"]
+__all__ = ["log_timing", "TimingScope", "MemoryUsageTracker"]

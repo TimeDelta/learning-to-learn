@@ -105,10 +105,10 @@ def register_update_rule_vocabulary() -> Dict[str, int]:
     for type_name in INPUT_NODE_TYPES + [WEIGHT_NODE_TYPE] + COMPUTING_NODE_TYPES + OUTPUT_NODE_TYPES:
         type_index_by_name[type_name] = genes.ensure_node_type_registered(type_name)
     for attribute_name in WEIGHT_ATTRIBUTE_NAMES:
-        genes.register_attribute_name(WEIGHT_NODE_TYPE, attribute_name, "float")
+        genes.register_attribute_name(WEIGHT_NODE_TYPE, attribute_name)
     for type_name in COMPUTING_NODE_TYPES:
         for attribute_name in COMPUTING_ATTRIBUTE_NAMES:
-            genes.register_attribute_name(type_name, attribute_name, "float")
+            genes.register_attribute_name(type_name, attribute_name)
     return type_index_by_name
 
 
