@@ -29,7 +29,7 @@ from torch_geometric.utils import add_self_loops, degree, softmax, to_dense_adj,
 import genes
 from metrics import canonical_log_distance, sort_metrics_by_name
 from tasks import TASK_FEATURE_DIMS, TASK_INDEX_TO_DIM, TASK_TYPE_TO_INDEX
-from utility import MemoryUsageTracker, generate_random_string
+from utility import MemoryUsageTracker
 
 
 def _env_flag(name: str) -> bool:
@@ -1158,21 +1158,6 @@ class GraphEncoder(nn.Module):
         mu = self.lin_mu(x)
         logvar = self.lin_logvar(x)
         return mu, logvar
-
-    def prune_latent_dims(self, kept_idx: torch.LongTensor):
-        """
-        Keep only the latent dims in `kept_idx` for lin_mu and lin_logvar.
-        """
-
-        def prune_lin(old):
-            layer = nn.Linear(old.in_features, kept_idx.numel()).to(old.weight.device)
-            layer.weight.data = old.weight.data[kept_idx]
-            layer.bias.data = old.bias.data[kept_idx]
-            return layer
-
-        self.lin_mu = prune_lin(self.lin_mu)
-        self.lin_logvar = prune_lin(self.lin_logvar)
-        self.latent_dim = len(kept_idx)
 
 
 class GraphDeconvNet(MessagePassing):
@@ -2763,13 +2748,6 @@ class InputConvexLayer(nn.Module):
             z_term = F.linear(z_prev, F.softplus(self.z_weight), bias=None)
         return self.activation(self.x_linear(x) + z_term + self.bias)
 
-    def prune_input(self, kept_idx: torch.LongTensor):
-        kept = kept_idx.to(self.x_linear.weight.device)
-        new_linear = nn.Linear(len(kept), self.x_linear.out_features).to(self.x_linear.weight.device)
-        new_linear.weight.data.copy_(self.x_linear.weight.data[:, kept])
-        new_linear.bias.data.copy_(self.x_linear.bias.data)
-        self.x_linear = new_linear
-
 
 class InputConvexNN(nn.Module):
     """Input Convex Neural Network surrogate f(z)."""
@@ -2799,15 +2777,6 @@ class InputConvexNN(nn.Module):
         if z is not None and self.final_z_weight is not None:
             z_term = F.linear(z, F.softplus(self.final_z_weight), bias=None)
         return z_term + self.final_linear(x) + self.final_bias
-
-    def prune_latent_dims(self, kept_idx: torch.LongTensor):
-        for layer in self.layers:
-            layer.prune_input(kept_idx)
-        kept = kept_idx.to(self.final_linear.weight.device)
-        new_final = nn.Linear(len(kept), self.final_linear.out_features).to(self.final_linear.weight.device)
-        new_final.weight.data.copy_(self.final_linear.weight.data[:, kept])
-        new_final.bias.data.copy_(self.final_linear.bias.data)
-        self.final_linear = new_final
 
 
 class FitnessPredictor(nn.Module):
@@ -2843,10 +2812,6 @@ class FitnessPredictor(nn.Module):
         pred = self.icnn(z_graph)
         log_scales = self.log_metric_scale.unsqueeze(0).expand(pred.size(0), -1)
         return pred, log_scales
-
-    def prune_latent_dims(self, kept_idx: torch.LongTensor):
-        self.icnn.prune_latent_dims(kept_idx)
-        self.latent_dim = len(kept_idx)
 
 
 class SelfCompressingFitnessRegularizedDAGVAE(nn.Module):
@@ -2979,23 +2944,6 @@ class SelfCompressingFitnessRegularizedDAGVAE(nn.Module):
             return torch.tensor(latent_mask)
 
         self.graph_latent_mask.copy_(prune(self.graph_latent_mask, self.log_alpha_g, "graph"))
-
-    def resize_bottleneck(self):
-        """
-        Permanently shrink bottleneck to active dims via the per-module prune methods.
-        """
-        graph_kept_idx = self.graph_latent_mask.nonzero(as_tuple=True)[0]
-        old_graph_dim = self.graph_latent_mask.numel()
-        new_graph_dim = graph_kept_idx.numel()
-        if new_graph_dim == old_graph_dim:
-            logger.info("No graph latent dims to permanently prune.")
-            return
-        self.graph_encoder.prune_latent_dims(graph_kept_idx)
-        self.decoder.prune_latent_dims(graph_kept_idx)
-        self.fitness_predictor.prune_latent_dims(graph_kept_idx)
-        self.log_alpha_g = nn.Parameter(self.log_alpha_g.data[graph_kept_idx].clone())
-        self.register_buffer("graph_latent_mask", torch.ones(graph_kept_idx.numel()))
-        logger.info("Permanently resizing graph bottleneck: %s -> %s", old_graph_dim, new_graph_dim)
 
 
 @dataclass
@@ -4227,100 +4175,3 @@ class OnlineTrainer:
                     node_type_tokens=node_type_tokens_value,
                 )
             loader = None
-
-    def resize_bottleneck(self):
-        """Rebuild all modules to permanently prune inactive dims."""
-        self.model.resize_bottleneck()
-        # reinit optimizer so it only holds new params
-        lr = self.optimizer.defaults.get("lr", 1e-3)
-        self.optimizer = torch.optim.Adam(self.model.parameters(), lr=lr)
-        logger.info("Optimizer reinitialized")
-
-
-if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
-    from attributes import FloatAttribute, IntAttribute, StringAttribute
-
-    num_node_types = 3
-    max_nodes = 10
-    graph_latent_dim = 32
-    fitness_dim = 2
-    attr_name_vocab_size = 50
-    attr_name_vocab = [generate_random_string(5) for _ in range(attr_name_vocab_size)]
-    shared_attr_vocab = SharedAttributeVocab(attr_name_vocab, 50)
-    attr_encoder = NodeAttributeDeepSetEncoder(shared_attr_vocab, encoder_hdim=10, aggregator_hdim=20, out_dim=20)
-
-    graph_encoder = GraphEncoder(num_node_types, attr_encoder, graph_latent_dim, hidden_dims=[32, 32])
-    decoder = GraphDecoder(num_node_types, graph_latent_dim, shared_attr_vocab)
-    predictor = FitnessPredictor(
-        latent_dim=graph_latent_dim,
-        hidden_dim=64,
-        icnn_hidden_dims=(graph_latent_dim, graph_latent_dim // 2 or 1),
-    )
-    model = SelfCompressingFitnessRegularizedDAGVAE(graph_encoder, decoder, predictor)
-    optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
-
-    # Synthetic DAG generator
-    import random
-
-    def generate_random_dag(num_nodes, num_node_types, edge_prob=0.3):
-        # each node gets a random type in [0, num_node_types)
-        types = torch.randint(0, num_node_types, (num_nodes,), dtype=torch.long)
-        edges = []
-        for i in range(num_nodes):
-            for j in range(i + 1, num_nodes):
-                if random.random() < edge_prob:
-                    edges.append([i, j])
-        edge_index = (
-            torch.tensor(edges, dtype=torch.long).t().contiguous() if edges else torch.empty((2, 0), dtype=torch.long)
-        )
-        dyn_attrs = []
-        for _ in range(num_nodes):
-            attributes = {}
-            for _ in range(random.randint(0, 5)):
-                if random.random() <= 0.5:
-                    attributes[IntAttribute(random.choice(attr_name_vocab))] = random.randint(0, 10)
-                if random.random() <= 0.5:
-                    attributes[FloatAttribute(random.choice(attr_name_vocab))] = random.random() * 5.0
-                if random.random() <= 0.5:
-                    attributes[StringAttribute(random.choice(attr_name_vocab))] = random.choice(attr_name_vocab)
-            dyn_attrs.append(attributes)
-        return Data(node_types=types, edge_index=edge_index, node_attributes=dyn_attrs)
-
-    # Create synthetic dataset
-    class Metric:
-        def __init__(self, name, objective):
-            self.name = name
-            self.objective = objective
-
-    logger.info("Generating random training data")
-
-    def generate_data(num_samples):
-        graphs, fitnesses = [], []
-        task_type = random.choice(list(TASK_FEATURE_DIMS.keys()))
-        task_features = torch.randn((TASK_FEATURE_DIMS[task_type],))
-        for _ in range(num_samples):
-            graph = generate_random_dag(random.randint(3, max_nodes), num_node_types, edge_prob=0.4)
-            graphs.append(graph)
-            fitnesses.append(
-                {Metric(str(i), "min"): graph.edge_index.size(1) + 0.1 * random.random() for i in range(fitness_dim)}
-            )
-        return graphs, fitnesses, task_type, torch.randn((TASK_FEATURE_DIMS[task_type],))
-
-    graphs, fitnesses, *_ = generate_data(50)
-    metric_keys = sort_metrics_by_name(fitnesses[0].keys()) if fitnesses else []
-    trainer = OnlineTrainer(model, optimizer, metric_keys=metric_keys)
-    trainer.configure_kl_scheduler(
-        StagedBetaSchedule(start_beta=0.0, target_beta=0.1, warmup_epochs=10, ramp_epochs=30, hold_epochs=10),
-        reset_state=True,
-    )
-    trainer.add_data(graphs, fitnesses)
-    logger.info("Training")
-    trainer.train(epochs=None, batch_size=8, kl_weight=0.1, warmup_epochs=10, stop_epsilon=1)
-    trainer.resize_bottleneck()
-
-    # Continue training with new data
-    graphs_new, fitnesses_new, *_ = generate_data(10)
-    trainer.add_data(graphs_new, fitnesses_new)
-    logger.info("Continuing training")
-    trainer.train(epochs=3, batch_size=8, kl_weight=0.1)
