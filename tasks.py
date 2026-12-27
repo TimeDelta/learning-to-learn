@@ -1,12 +1,10 @@
 import logging
 import random
 from typing import Dict, List
-from warnings import warn
 
 import numpy as np
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
 from scipy.stats import kurtosis, skew
 from torch.utils.data import DataLoader, Dataset
 
@@ -34,10 +32,15 @@ class TaskDataset(Dataset):
 
     @property
     def num_output_features(self):
-        return self.inputs[0].shape[-1]
+        return self.outputs[0].shape[-1]
 
 
 class Task:
+    # The number of feature functions of a task of the class, the four that Task.__init__ appends included. Every
+    # subclass sets it; TASK_FEATURE_DIMS is computed from it for the classes of TASK_TYPE_TO_CLASS, so that importing
+    # this module builds no task.
+    FEATURE_FUNCTION_COUNT: int
+
     @staticmethod
     def random_init():
         raise NotImplementedError()
@@ -65,6 +68,11 @@ class Task:
         self.feature_functions.append(lambda _: self.train_ratio)
         self.feature_functions.append(lambda _: self.train_data.num_input_features)
         self.feature_functions.append(lambda _: self.train_data.num_output_features)
+        if len(self.feature_functions) != self.FEATURE_FUNCTION_COUNT:
+            raise ValueError(
+                f"{self.name()} has {len(self.feature_functions)} feature functions, but its FEATURE_FUNCTION_COUNT is "
+                f"{self.FEATURE_FUNCTION_COUNT}"
+            )
         # TODO: include metrics in task feature_functions for the task embedding to have access
         if not silent:
             logger.info("  Calculating Task Features")
@@ -81,7 +89,6 @@ class Task:
         if not silent:
             logger.info("    Validation Data Outputs")
         self.features.append([np.mean(func(self.valid_data.outputs)) for func in self.feature_functions])
-        self.check_partition_similarity()
 
     def evaluate_metrics(self, model: nn.Module, dataset: TaskDataset) -> Dict[str, float]:
         """Return stacked metric tensors so autograd gradients flow to the model."""
@@ -92,21 +99,11 @@ class Task:
         tensors = [value for _, value in metric_pairs]
         return torch.stack(tensors).to(dtype=torch.float32)
 
-    def check_partition_similarity(self):
-        train_in_feats, train_out_feats, valid_in_feats, valid_out_feats = self.features
-        cos_sim = F.cosine_similarity(torch.tensor(train_in_feats), torch.tensor(valid_in_feats), dim=0)
-        if cos_sim < 0.85:
-            warn(f"Cosine similarity of task data partitions' inputs low (cos={cos_sim:.3f})")
-        elif cos_sim == 1.0:
-            warn(f"Exact match for cosine similarity of task data partitions' inputs")
-        cos_sim = F.cosine_similarity(torch.tensor(train_out_feats), torch.tensor(valid_out_feats), dim=0)
-        if cos_sim < 0.85:
-            warn(f"Cosine similarity of task data partitions' outputs low (cos={cos_sim:.3f})")
-        elif cos_sim == 1.0:
-            warn(f"Exact match for cosine similarity of task data partitions' outputs")
-
 
 class RegressionTask(Task):
+    # the 14 feature functions below and the 4 of Task.__init__
+    FEATURE_FUNCTION_COUNT = 18
+
     @staticmethod
     def random_init(num_samples=None, silent=False):
         return RegressionTask(
@@ -144,6 +141,9 @@ class RegressionTask(Task):
 
 
 class HurstTargetTimeSeriesTransformTask(Task):
+    # SERIES_STATS, the 6 other feature functions below and the 4 of Task.__init__
+    FEATURE_FUNCTION_COUNT = len(SERIES_STATS) + 10
+
     @staticmethod
     def random_init(num_samples=None, silent=False):
         num_features = random.randint(1, 10)
@@ -203,9 +203,9 @@ TASK_TYPE_TO_CLASS = {
     RegressionTask.name(): RegressionTask,
     # HurstTargetTimeSeriesTransformTask.name(): HurstTargetTimeSeriesTransformTask,
 }
-TASK_FEATURE_DIMS = {
-    n: 4 * len(c.random_init(num_samples=4, silent=True).feature_functions) for n, c in TASK_TYPE_TO_CLASS.items()
-}
+# Task.features holds one value of every feature function for each of the training inputs, the training outputs, the
+# validation inputs and the validation outputs.
+TASK_FEATURE_DIMS = {name: 4 * task_class.FEATURE_FUNCTION_COUNT for name, task_class in TASK_TYPE_TO_CLASS.items()}
 TASK_TYPE_TO_INDEX = {k: i for i, k in enumerate(TASK_FEATURE_DIMS.keys())}
 TASK_INDEX_TO_TYPE = {i: k for k, i in TASK_TYPE_TO_INDEX.items()}
 TASK_INDEX_TO_DIM = {TASK_TYPE_TO_INDEX[name]: dim for name, dim in TASK_FEATURE_DIMS.items()}
