@@ -316,7 +316,7 @@ References
 Berger, R. L. (1982). Multiparameter Hypothesis Testing and Acceptance Sampling. Technometrics 24(4), 295-300.
 
 Holm, S. (1979). A Simple Sequentially Rejective Multiple Test Procedure. Scandinavian Journal of Statistics
-6(2), 65-70.
+6, 65-70.
 """
 
 from __future__ import annotations

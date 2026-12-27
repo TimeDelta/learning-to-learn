@@ -65,7 +65,7 @@ Hodges, J. L. and Lehmann, E. L. (1963). Estimates of Location Based on Rank Tes
 Statistics 34(2), 598-611.
 
 Holm, S. (1979). A Simple Sequentially Rejective Multiple Test Procedure. Scandinavian Journal of Statistics
-6(2), 65-70.
+6, 65-70.
 
 Pratt, J. W. (1959). Remarks on Zeros and Ties in the Wilcoxon Signed Rank Procedures. Journal of the American
 Statistical Association 54(287), 655-667.
