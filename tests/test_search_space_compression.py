@@ -61,10 +61,6 @@ class MinimalGuide(torch.nn.Module):
         self.log_alpha_g = torch.nn.Parameter(torch.zeros(4))
         self.register_buffer("graph_latent_mask", torch.ones(4))
 
-    @property
-    def graph_latent_dim(self):
-        return int(self.graph_latent_mask.numel())
-
     def prune_latent_dims(self, num_prune: int = 1):  # pragma: no cover - simple helper
         if num_prune <= 0:
             return
@@ -73,9 +69,6 @@ class MinimalGuide(torch.nn.Module):
             return
         drop = min(num_prune, active.numel())
         self.graph_latent_mask[active[-drop:]] = 0
-
-    def resize_bottleneck(self):  # pragma: no cover - noop for tests
-        return
 
     def forward(self, *args, **kwargs):  # pragma: no cover - not exercised here
         raise NotImplementedError

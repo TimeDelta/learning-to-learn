@@ -123,7 +123,6 @@ PER_RULE_OUTCOMES = (
     ("reconstruction", "same_structure_by_rule"),
 )
 SPLITS = ("train", "test")
-SPLIT_NAMES = {"train": "training rules", "test": "held-out rules"}
 
 
 class RunsRefused(ValueError):

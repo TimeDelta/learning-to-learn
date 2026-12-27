@@ -1,12 +1,10 @@
 import logging
 import random
-from typing import Dict, List
+from typing import List
 
 import numpy as np
-import torch
-import torch.nn as nn
 from scipy.stats import kurtosis, skew
-from torch.utils.data import DataLoader, Dataset
+from torch.utils.data import Dataset
 
 from complexity import SERIES_STATS
 from data import generate_complex_regression_data, generate_fbm_sequence
@@ -73,7 +71,6 @@ class Task:
                 f"{self.name()} has {len(self.feature_functions)} feature functions, but its FEATURE_FUNCTION_COUNT is "
                 f"{self.FEATURE_FUNCTION_COUNT}"
             )
-        # TODO: include metrics in task feature_functions for the task embedding to have access
         if not silent:
             logger.info("  Calculating Task Features")
         self.features = []
@@ -89,15 +86,6 @@ class Task:
         if not silent:
             logger.info("    Validation Data Outputs")
         self.features.append([np.mean(func(self.valid_data.outputs)) for func in self.feature_functions])
-
-    def evaluate_metrics(self, model: nn.Module, dataset: TaskDataset) -> Dict[str, float]:
-        """Return stacked metric tensors so autograd gradients flow to the model."""
-        metric_pairs = [
-            (m.name, m(model(torch.tensor(dataset.inputs, dtype=torch.float32)), dataset.outputs)) for m in self.metrics
-        ]
-        metric_pairs.sort(key=lambda item: item[0])
-        tensors = [value for _, value in metric_pairs]
-        return torch.stack(tensors).to(dtype=torch.float32)
 
 
 class RegressionTask(Task):

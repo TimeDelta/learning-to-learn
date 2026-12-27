@@ -20,16 +20,13 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from torch.nn.utils import clip_grad_norm_
-from torch.nn.utils.rnn import pad_sequence
 from torch_geometric.data import Data
 from torch_geometric.loader import DataLoader
 from torch_geometric.nn import MessagePassing, global_mean_pool
-from torch_geometric.utils import add_self_loops, degree, softmax, to_dense_adj, to_dense_batch
+from torch_geometric.utils import add_self_loops, degree, softmax, to_dense_adj
 
 import genes
 from metrics import canonical_log_distance, sort_metrics_by_name
-from tasks import TASK_FEATURE_DIMS, TASK_INDEX_TO_DIM, TASK_TYPE_TO_INDEX
-from utility import MemoryUsageTracker, generate_random_string
 
 
 def _env_flag(name: str) -> bool:
@@ -46,33 +43,12 @@ PIN_ROLE_INPUT = "input"
 PIN_ROLE_OUTPUT = "output"
 PIN_ROLE_HIDDEN = "hidden"
 PIN_ROLE_ORDER = [PIN_ROLE_INPUT, PIN_ROLE_HIDDEN, PIN_ROLE_OUTPUT]
-PIN_SLOT_SAFE_DEFAULT_VALUE = 1.0
-PIN_SLOT_MAX_MAGNITUDE = 1024.0
 LATENT_LOGVAR_MIN = -20.0
 LATENT_LOGVAR_MAX = 20.0
 LOG_ALPHA_MIN = -20.0
 LOG_ALPHA_MAX = 20.0
 LATENT_SAMPLE_CLAMP = 1_000.0
 LOSS_VALUE_CLAMP = 1_000_000.0
-
-
-def _normalize_pin_role(value: Any) -> str | None:
-    if isinstance(value, str):
-        role = value.strip().lower()
-        if role in {PIN_ROLE_INPUT, PIN_ROLE_HIDDEN, PIN_ROLE_OUTPUT}:
-            return role
-    return None
-
-
-def _sanitize_pin_slot_scalar(value: torch.Tensor) -> torch.Tensor:
-    """Clamp NaN/Inf pin-slot logits to a bounded, finite range."""
-    safe = torch.nan_to_num(
-        value,
-        nan=PIN_SLOT_SAFE_DEFAULT_VALUE,
-        posinf=PIN_SLOT_MAX_MAGNITUDE,
-        neginf=-PIN_SLOT_MAX_MAGNITUDE,
-    )
-    return safe.clamp(min=-PIN_SLOT_MAX_MAGNITUDE, max=PIN_SLOT_MAX_MAGNITUDE)
 
 
 def _sanitize_logvar(value: torch.Tensor) -> torch.Tensor:
@@ -92,32 +68,6 @@ def _sanitize_latent_sample(value: torch.Tensor) -> torch.Tensor:
 
 def _finite_loss(value: torch.Tensor, clamp: float = LOSS_VALUE_CLAMP) -> torch.Tensor:
     return torch.nan_to_num(value, nan=0.0, posinf=clamp, neginf=-clamp)
-
-
-def flatten_task_features(task_features, expected_len: Optional[int] = None) -> np.ndarray:
-    """Flatten heterogeneous task feature collections into a single 1D array with optional padding."""
-    if isinstance(task_features, torch.Tensor):
-        return task_features.detach().cpu().view(-1).numpy()
-    if isinstance(task_features, np.ndarray):
-        return task_features.reshape(-1)
-    flat_parts: List[np.ndarray] = []
-    for feat in task_features:
-        if isinstance(feat, np.ndarray):
-            flat_parts.append(feat.reshape(-1))
-        elif isinstance(feat, torch.Tensor):
-            flat_parts.append(feat.detach().cpu().view(-1).numpy())
-        else:
-            flat_parts.append(np.atleast_1d(np.asarray(feat)))
-    if not flat_parts:
-        flat = np.array([], dtype=float)
-    else:
-        flat = np.concatenate(flat_parts, axis=0)
-    if expected_len is not None:
-        if flat.size < expected_len:
-            flat = np.pad(flat, (0, expected_len - flat.size))
-        elif flat.size > expected_len:
-            flat = flat[:expected_len]
-    return flat
 
 
 def _node_attributes_in_node_order(node_attributes: Any, batch: torch.Tensor, num_graphs: int) -> List[Any]:
@@ -274,42 +224,6 @@ class DAGAttention(MessagePassing):
         return F.relu(aggr_out)
 
 
-class AsyncDAGLayer(nn.Module):
-    """Simple asynchronous message passing layer following a topological order."""
-
-    def __init__(self, in_channels, out_channels):
-        super().__init__()
-        self.lin = nn.Linear(in_channels, out_channels)
-
-    def forward(self, x, edge_index):
-        x = self.lin(x)
-        num_nodes = x.size(0)
-        device = x.device
-        indeg = torch.zeros(num_nodes, dtype=torch.long, device=device)
-        indeg.scatter_add_(0, edge_index[1], torch.ones(edge_index.size(1), dtype=torch.long, device=device))
-        preds = [[] for _ in range(num_nodes)]
-        for s, d in edge_index.t().tolist():
-            preds[d].append(s)
-        order = [n for n in range(num_nodes) if indeg[n] == 0]
-        i = 0
-        while i < len(order):
-            n = order[i]
-            mask = edge_index[0] == n
-            for dest in edge_index[1][mask].tolist():
-                indeg[dest] -= 1
-                if indeg[dest] == 0:
-                    order.append(dest)
-            i += 1
-        h = torch.zeros_like(x)
-        for n in order:
-            if preds[n]:
-                agg = h[preds[n]].mean(dim=0)
-                h[n] = F.relu(x[n] + agg)
-            else:
-                h[n] = F.relu(x[n])
-        return h
-
-
 def node_depths(edge_index: torch.Tensor, node_count: int) -> torch.Tensor:
     """Number of edges on the longest path that ends in each node (0 for a node without predecessors).
 
@@ -437,55 +351,6 @@ class AsynchronousDAGEncoding(nn.Module):
         return self.update(self.ending_node_features.expand(graph_count, -1), into_ending_node)
 
 
-class TasksEncoder(nn.Module):
-    def __init__(self, hidden_dim: int, latent_dim: int, type_embedding_dim: int):
-        super().__init__()
-        # Separate module per task type because each task has different number of features
-        # and features don't semantically align
-        self.latent_dim = latent_dim
-        self.embedder = nn.Embedding(len(TASK_FEATURE_DIMS), type_embedding_dim)
-        self.encoders = nn.ModuleDict(
-            {
-                str(TASK_TYPE_TO_INDEX[type]): nn.Sequential(
-                    nn.Linear(num_features + type_embedding_dim, hidden_dim),
-                    nn.ReLU(),
-                    nn.Linear(hidden_dim, hidden_dim),
-                    nn.ReLU(),
-                )
-                for type, num_features in TASK_FEATURE_DIMS.items()
-            }
-        )
-        # Shared mu/logvar heads
-        self.lin_mu = nn.Linear(hidden_dim, latent_dim)
-        self.lin_logvar = nn.Linear(hidden_dim, latent_dim)
-
-    def forward(self, task_types, feature_vecs):
-        mu_list, logvar_list = [], []
-        for task_type, feature_vec in zip(task_types, feature_vecs):
-            task_type_embedding = self.embedder(task_type)
-            feature_vec = torch.as_tensor(feature_vec, dtype=torch.float).flatten()
-            h = self.encoders[str(task_type.item())](torch.cat((task_type_embedding, feature_vec), dim=0))
-            mu_list.append(self.lin_mu(h))
-            logvar_list.append(self.lin_logvar(h))
-        return torch.stack(mu_list, dim=0), torch.stack(logvar_list, dim=0)
-
-    def reparameterize(self, mu, logvar):
-        std = torch.exp(0.5 * logvar)
-        z = mu + torch.randn_like(std) * std
-        return z if self.latent_mask is None else z * self.latent_mask
-
-    def prune_latent_dims(self, kept_idx: torch.LongTensor):
-        def prune_lin(old):
-            layer = nn.Linear(old.in_features, kept_idx.numel()).to(old.weight.device)
-            layer.weight.data = old.weight.data[kept_idx]
-            layer.bias.data = old.bias.data[kept_idx]
-            return layer
-
-        self.lin_mu = prune_lin(self.lin_mu)
-        self.lin_logvar = prune_lin(self.lin_logvar)
-        self.latent_dim = len(kept_idx)
-
-
 class SharedAttributeVocab(nn.Module):
     """
     Holds one name-to-index mapping plus a single Embedding that
@@ -603,8 +468,6 @@ class SharedAttributeVocab(nn.Module):
 
 
 def attribute_key_to_name(attr_key: Any) -> str:
-    if hasattr(attr_key, "name"):
-        return attr_key.name  # neat attribute objects
     if isinstance(attr_key, str):
         return attr_key
     return str(attr_key)
@@ -700,16 +563,6 @@ def graph_signature_from_data(graph: Data) -> str:
         getattr(graph, "node_types", None),
         getattr(graph, "edge_index", None),
         getattr(graph, "node_attributes", None),
-    )
-
-
-def graph_signature_from_dict(graph_dict: Dict[str, Any]) -> str:
-    if not graph_dict:
-        return hashlib.sha256(b"{}").hexdigest()
-    return graph_signature_from_components(
-        graph_dict.get("node_types"),
-        graph_dict.get("edge_index"),
-        graph_dict.get("node_attributes"),
     )
 
 
@@ -1158,21 +1011,6 @@ class GraphEncoder(nn.Module):
         mu = self.lin_mu(x)
         logvar = self.lin_logvar(x)
         return mu, logvar
-
-    def prune_latent_dims(self, kept_idx: torch.LongTensor):
-        """
-        Keep only the latent dims in `kept_idx` for lin_mu and lin_logvar.
-        """
-
-        def prune_lin(old):
-            layer = nn.Linear(old.in_features, kept_idx.numel()).to(old.weight.device)
-            layer.weight.data = old.weight.data[kept_idx]
-            layer.bias.data = old.bias.data[kept_idx]
-            return layer
-
-        self.lin_mu = prune_lin(self.lin_mu)
-        self.lin_logvar = prune_lin(self.lin_logvar)
-        self.latent_dim = len(kept_idx)
 
 
 class GraphDeconvNet(MessagePassing):
@@ -2763,13 +2601,6 @@ class InputConvexLayer(nn.Module):
             z_term = F.linear(z_prev, F.softplus(self.z_weight), bias=None)
         return self.activation(self.x_linear(x) + z_term + self.bias)
 
-    def prune_input(self, kept_idx: torch.LongTensor):
-        kept = kept_idx.to(self.x_linear.weight.device)
-        new_linear = nn.Linear(len(kept), self.x_linear.out_features).to(self.x_linear.weight.device)
-        new_linear.weight.data.copy_(self.x_linear.weight.data[:, kept])
-        new_linear.bias.data.copy_(self.x_linear.bias.data)
-        self.x_linear = new_linear
-
 
 class InputConvexNN(nn.Module):
     """Input Convex Neural Network surrogate f(z)."""
@@ -2799,15 +2630,6 @@ class InputConvexNN(nn.Module):
         if z is not None and self.final_z_weight is not None:
             z_term = F.linear(z, F.softplus(self.final_z_weight), bias=None)
         return z_term + self.final_linear(x) + self.final_bias
-
-    def prune_latent_dims(self, kept_idx: torch.LongTensor):
-        for layer in self.layers:
-            layer.prune_input(kept_idx)
-        kept = kept_idx.to(self.final_linear.weight.device)
-        new_final = nn.Linear(len(kept), self.final_linear.out_features).to(self.final_linear.weight.device)
-        new_final.weight.data.copy_(self.final_linear.weight.data[:, kept])
-        new_final.bias.data.copy_(self.final_linear.bias.data)
-        self.final_linear = new_final
 
 
 class FitnessPredictor(nn.Module):
@@ -2843,10 +2665,6 @@ class FitnessPredictor(nn.Module):
         pred = self.icnn(z_graph)
         log_scales = self.log_metric_scale.unsqueeze(0).expand(pred.size(0), -1)
         return pred, log_scales
-
-    def prune_latent_dims(self, kept_idx: torch.LongTensor):
-        self.icnn.prune_latent_dims(kept_idx)
-        self.latent_dim = len(kept_idx)
 
 
 class SelfCompressingFitnessRegularizedDAGVAE(nn.Module):
@@ -2980,23 +2798,6 @@ class SelfCompressingFitnessRegularizedDAGVAE(nn.Module):
 
         self.graph_latent_mask.copy_(prune(self.graph_latent_mask, self.log_alpha_g, "graph"))
 
-    def resize_bottleneck(self):
-        """
-        Permanently shrink bottleneck to active dims via the per-module prune methods.
-        """
-        graph_kept_idx = self.graph_latent_mask.nonzero(as_tuple=True)[0]
-        old_graph_dim = self.graph_latent_mask.numel()
-        new_graph_dim = graph_kept_idx.numel()
-        if new_graph_dim == old_graph_dim:
-            logger.info("No graph latent dims to permanently prune.")
-            return
-        self.graph_encoder.prune_latent_dims(graph_kept_idx)
-        self.decoder.prune_latent_dims(graph_kept_idx)
-        self.fitness_predictor.prune_latent_dims(graph_kept_idx)
-        self.log_alpha_g = nn.Parameter(self.log_alpha_g.data[graph_kept_idx].clone())
-        self.register_buffer("graph_latent_mask", torch.ones(graph_kept_idx.numel()))
-        logger.info("Permanently resizing graph bottleneck: %s -> %s", old_graph_dim, new_graph_dim)
-
 
 @dataclass
 class StagedBetaSchedule:
@@ -3078,12 +2879,10 @@ class OnlineTrainer:
         decoder_excess_node_penalty: float = 0.0,
         decoder_stop_loss_weight: float = 1.0,
         grad_clip_norm: float = 5.0,
-        memory_tracker: MemoryUsageTracker | None = None,
     ):
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         self.model = model.to(self.device)
         self.optimizer = optimizer
-        self.memory_tracker = memory_tracker
         self.dataset = []
         self.invalid_dataset = []
         self._graph_signatures: Set[str] = set()
@@ -3109,7 +2908,6 @@ class OnlineTrainer:
         self.invalid_target_ratio = 0.2
         self.invalid_ratio_warmup = 5
         self.progress_callback = None
-        self.prune_callback = None
         self.decoder_empty_penalty = float(decoder_empty_penalty or 0.0)
         self.decoder_missing_node_penalty = float(decoder_missing_node_penalty or 0.0)
         self.decoder_excess_node_penalty = float(decoder_excess_node_penalty or 0.0)
@@ -3535,10 +3333,6 @@ class OnlineTrainer:
     def set_progress_callback(self, callback):
         """Register a callable invoked after each epoch with loss summaries."""
         self.progress_callback = callback
-
-    def set_prune_callback(self, callback):
-        """Register a callable invoked whenever latent dims are pruned."""
-        self.prune_callback = callback
 
     def configure_kl_scheduler(self, scheduler: Optional[StagedBetaSchedule], reset_state: bool = False):
         """Attach a KL scheduler; optionally reset the accumulated epoch counter."""
@@ -4059,20 +3853,6 @@ class OnlineTrainer:
                         active_after,
                         pruned_dims,
                     )
-                    if self.prune_callback is not None:
-                        try:
-                            self.prune_callback(
-                                {
-                                    "generation": generation,
-                                    "epoch": epoch,
-                                    "global_epoch": self._kl_global_epoch,
-                                    "active_before": active_before,
-                                    "active_after": active_after,
-                                    "pruned_dims": pruned_dims,
-                                }
-                            )
-                        except Exception:  # pragma: no cover - defensive logging
-                            logger.exception("Latent prune callback failed")
                     self.last_prune_epoch = epoch
                     self._reset_initial_loss(seed_value=smoothed_loss)
 
@@ -4227,100 +4007,3 @@ class OnlineTrainer:
                     node_type_tokens=node_type_tokens_value,
                 )
             loader = None
-
-    def resize_bottleneck(self):
-        """Rebuild all modules to permanently prune inactive dims."""
-        self.model.resize_bottleneck()
-        # reinit optimizer so it only holds new params
-        lr = self.optimizer.defaults.get("lr", 1e-3)
-        self.optimizer = torch.optim.Adam(self.model.parameters(), lr=lr)
-        logger.info("Optimizer reinitialized")
-
-
-if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
-    from attributes import FloatAttribute, IntAttribute, StringAttribute
-
-    num_node_types = 3
-    max_nodes = 10
-    graph_latent_dim = 32
-    fitness_dim = 2
-    attr_name_vocab_size = 50
-    attr_name_vocab = [generate_random_string(5) for _ in range(attr_name_vocab_size)]
-    shared_attr_vocab = SharedAttributeVocab(attr_name_vocab, 50)
-    attr_encoder = NodeAttributeDeepSetEncoder(shared_attr_vocab, encoder_hdim=10, aggregator_hdim=20, out_dim=20)
-
-    graph_encoder = GraphEncoder(num_node_types, attr_encoder, graph_latent_dim, hidden_dims=[32, 32])
-    decoder = GraphDecoder(num_node_types, graph_latent_dim, shared_attr_vocab)
-    predictor = FitnessPredictor(
-        latent_dim=graph_latent_dim,
-        hidden_dim=64,
-        icnn_hidden_dims=(graph_latent_dim, graph_latent_dim // 2 or 1),
-    )
-    model = SelfCompressingFitnessRegularizedDAGVAE(graph_encoder, decoder, predictor)
-    optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
-
-    # Synthetic DAG generator
-    import random
-
-    def generate_random_dag(num_nodes, num_node_types, edge_prob=0.3):
-        # each node gets a random type in [0, num_node_types)
-        types = torch.randint(0, num_node_types, (num_nodes,), dtype=torch.long)
-        edges = []
-        for i in range(num_nodes):
-            for j in range(i + 1, num_nodes):
-                if random.random() < edge_prob:
-                    edges.append([i, j])
-        edge_index = (
-            torch.tensor(edges, dtype=torch.long).t().contiguous() if edges else torch.empty((2, 0), dtype=torch.long)
-        )
-        dyn_attrs = []
-        for _ in range(num_nodes):
-            attributes = {}
-            for _ in range(random.randint(0, 5)):
-                if random.random() <= 0.5:
-                    attributes[IntAttribute(random.choice(attr_name_vocab))] = random.randint(0, 10)
-                if random.random() <= 0.5:
-                    attributes[FloatAttribute(random.choice(attr_name_vocab))] = random.random() * 5.0
-                if random.random() <= 0.5:
-                    attributes[StringAttribute(random.choice(attr_name_vocab))] = random.choice(attr_name_vocab)
-            dyn_attrs.append(attributes)
-        return Data(node_types=types, edge_index=edge_index, node_attributes=dyn_attrs)
-
-    # Create synthetic dataset
-    class Metric:
-        def __init__(self, name, objective):
-            self.name = name
-            self.objective = objective
-
-    logger.info("Generating random training data")
-
-    def generate_data(num_samples):
-        graphs, fitnesses = [], []
-        task_type = random.choice(list(TASK_FEATURE_DIMS.keys()))
-        task_features = torch.randn((TASK_FEATURE_DIMS[task_type],))
-        for _ in range(num_samples):
-            graph = generate_random_dag(random.randint(3, max_nodes), num_node_types, edge_prob=0.4)
-            graphs.append(graph)
-            fitnesses.append(
-                {Metric(str(i), "min"): graph.edge_index.size(1) + 0.1 * random.random() for i in range(fitness_dim)}
-            )
-        return graphs, fitnesses, task_type, torch.randn((TASK_FEATURE_DIMS[task_type],))
-
-    graphs, fitnesses, *_ = generate_data(50)
-    metric_keys = sort_metrics_by_name(fitnesses[0].keys()) if fitnesses else []
-    trainer = OnlineTrainer(model, optimizer, metric_keys=metric_keys)
-    trainer.configure_kl_scheduler(
-        StagedBetaSchedule(start_beta=0.0, target_beta=0.1, warmup_epochs=10, ramp_epochs=30, hold_epochs=10),
-        reset_state=True,
-    )
-    trainer.add_data(graphs, fitnesses)
-    logger.info("Training")
-    trainer.train(epochs=None, batch_size=8, kl_weight=0.1, warmup_epochs=10, stop_epsilon=1)
-    trainer.resize_bottleneck()
-
-    # Continue training with new data
-    graphs_new, fitnesses_new, *_ = generate_data(10)
-    trainer.add_data(graphs_new, fitnesses_new)
-    logger.info("Continuing training")
-    trainer.train(epochs=3, batch_size=8, kl_weight=0.1)

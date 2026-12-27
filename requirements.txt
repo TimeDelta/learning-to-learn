@@ -6,11 +6,10 @@ numpy>=1.23
 # 25 December 2026, calls when it is imported (torch_geometric/nn/pool/select/base.py:65), so under torch
 # 2.16.0 search_space_compression.py (the graph VAE) and update_rule_vae_bridge.py cannot be imported. The pin
 # had a second reason, the TorchScript pipeline (torch.jit.script, torch.jit.load and torch.jit.save), which
-# was deleted after commit 2066118. tests/test_genes.py still calls torch.jit.trace to build the TorchScript
-# nodes that genes.NodeGene and genes.register_schema_argument_names read; torch 2.15.0 warns that
-# torch.jit.trace is deprecated, and whether torch 2.16.0 still has it was not checked. Checked 25 December 2026:
-# 2.15.0 runs the test suite. Neither job of .github/workflows/ci.yml installs torch 2.16 or newer, so the code
-# is not tested with it.
+# was deleted after commit 2066118. Since tests/test_genes.py and the code of genes.py that read TorchScript
+# nodes and operator schemas were deleted on 27 December 2026, no module, script or test outside
+# docs/audit-2026-12 calls torch.jit or torch._C. Checked 27 December 2026: 2.15.0 runs the test suite.
+# Neither job of .github/workflows/ci.yml installs torch 2.16 or newer, so the code is not tested with it.
 torch<2.16
 torch_geometric
 fbm
@@ -24,9 +23,8 @@ isort==5.12.0
 # checks for undefined names, redefinitions and star imports (see .github/workflows/ci.yml)
 ruff==0.17.8
 scikit-learn
-# imported by data.py and utility.py
+# imported by data.py
 matplotlib
-psutil
 pytest
 pytest-cov
 # imported by tests/test_update_rule_protocol.py
