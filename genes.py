@@ -8,10 +8,10 @@ canonical_attribute_names_for_kind and rebuilds its cache when ATTRIBUTE_NAMES_V
 
 from typing import Dict, Set
 
-# The first 20 node types are operator kinds of the TorchScript genomes, whose pipeline was removed after commit
-# 2066118 (see the History section of README.md). They stay so that the node types of the update rules keep the
-# indices 20 to 72 and the VAE of scripts/evaluate_latent_guidance.py keeps its 73 node types: the sizes of its
-# layers, and so the numbers of its runs, depend on that count.
+# The first 20 node types are those of the TorchScript genomes: 19 operator kinds (aten::add to prim::min) and tensor.
+# Their pipeline was removed after commit 2066118 (see the History section of README.md). They stay so that the node
+# types of the update rules keep the indices 20 to 72 and the VAE of scripts/evaluate_latent_guidance.py keeps its 73
+# node types: the sizes of its layers, and so the numbers of its runs, depend on that count.
 NODE_TYPE_OPTIONS = [
     "aten::add",
     "aten::sub",
