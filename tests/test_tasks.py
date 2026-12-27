@@ -1,4 +1,4 @@
-"""Tasks of the task embedding: their feature counts and data widths, and that importing tasks.py raises no
+"""The tasks of tasks.py: their feature counts and data widths, and that importing tasks.py raises no
 UserWarning and leaves the global random number generators of Python, NumPy and torch as they were."""
 
 import json

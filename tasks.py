@@ -71,7 +71,6 @@ class Task:
                 f"{self.name()} has {len(self.feature_functions)} feature functions, but its FEATURE_FUNCTION_COUNT is "
                 f"{self.FEATURE_FUNCTION_COUNT}"
             )
-        # TODO: include metrics in task feature_functions for the task embedding to have access
         if not silent:
             logger.info("  Calculating Task Features")
         self.features = []
