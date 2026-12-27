@@ -163,22 +163,29 @@ holds the home directory /a/a twice) by one "~". Then every e-mail address is re
 one that the replacement of a path made, such as x@y from x@/y. Last, until the string no longer changes, every home
 directory that is still left is replaced by "~" and then, when every occurrence of the user name, the last component of
 the home directory, as a whole name (with no letter, digit, ".", "_" or "-" directly before or after it) in the string
-of the entry lies inside an occurrence of the home directory, so is every occurrence of the user name as a whole name
-outside the texts <e-mail address> (without_the_user_name). The steps before leave the home directory when a "~" that
-replaces one occurrence completes another, as in Q/x/x/x~ with the home directory /x~, which becomes Q~, or when the
-second replacement of the e-mail addresses leaves one without such a character after it, as in x/home/x~a@/b with the
-home directory /home/x~. They leave the user name when a path begins inside the home directory, after a component of it
-before the last that ends with a character other than a letter, a digit, ".", "_" or "-", as in x/home/c++/<user name>
-with the home directory /home/c++/<user name>, which becomes x/home/c++~, and when the user name is an earlier component
-of the home directory as well: with the home directory /home/home, x/home/homex becomes x/~/homex. A "~" that replaces a
-home directory can complete the user name as well: x/home/x~a@/b becomes x~<e-mail address> and then ~<e-mail address>.
-No step writes a "~" when the home directory is "/". So the ledger holds no home directory other than "/", no e-mail
-address and no absolute path as section 6 defines it except the rest of a path after a "~" that replaced a home
-directory or the user name, such as /include in -I~/include, and a string of it holds the user name as a whole name
-outside the texts <e-mail address> only when the string of the entry held it as a whole name outside the home directory.
-A path outside the home directory that follows a letter, digit, ".", "_" or "-", such as /usr/include in -I/usr/include,
-is kept but for the user name that the last step replaces, and so is the rest of a path after a whitespace character,
-where an absolute path ends.
+of the entry lies inside an occurrence of the home directory or has a character that the first two steps drop, so is
+every occurrence of the user name as a whole name outside the texts <e-mail address> (without_the_user_name). The first
+two steps drop every character of an e-mail address and, of an absolute path of the string that the first step makes,
+the part before the suffix that last_component keeps and every "/" that it takes off at its end (dropped_positions): the
+user name of <user name>@example.org is dropped, and so is that of /srv/<user name>/x, which the second step makes x.
+The steps before leave the home directory when a "~" that replaces one occurrence completes another, as in Q/x/x/x~ with
+the home directory /x~, which becomes Q~, or when the second replacement of the e-mail addresses leaves one without such
+a character after it, as in x/home/x~a@/b with the home directory /home/x~. They leave the user name when a path begins
+inside the home directory, after a component of it before the last that ends with a character other than a letter, a
+digit, ".", "_" or "-", as in x/home/c++/<user name> with the home directory /home/c++/<user name>, which becomes
+x/home/c++~, and when the user name is an earlier component of the home directory as well: with the home directory
+/home/home, x/home/homex becomes x/~/homex. An occurrence of the user name that the first two steps drop does not stop
+the last step: with the home directory /home/c++/<user name>, the string "/srv/<user name>/x x/home/c++/<user name>"
+becomes "x x/home/c++~" and, with the home directory /home/home, "home@host x/home/homex" becomes
+"<e-mail address> x/~/homex". A "~" that replaces a home directory can complete the user name as well: x/home/x~a@/b
+becomes x~<e-mail address> and then ~<e-mail address>. No step writes a "~" when the home directory is "/". So the
+ledger holds no home directory other than "/", no e-mail address and no absolute path as section 6 defines it except the
+rest of a path after a "~" that replaced a home directory or the user name, such as /include in -I~/include, and a
+string of it holds the user name as a whole name outside the texts <e-mail address> only when the string of the entry
+held it as a whole name outside the home directory with no character that the first two steps drop. A path outside the
+home directory that follows a letter, digit, ".", "_" or "-", such as /usr/include in -I/usr/include, is kept but for
+the user name that the last step replaces, and so is the rest of a path after a whitespace character, where an absolute
+path ends.
 
 Exit status 0: every task seed of the stage has a finished run or is without a rule.
 """
@@ -198,7 +205,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Set, Tuple
 
 STAGES = ("pilot", "confirmatory")
 # the parent of the output directory that resolve_arguments of evolve_update_rules.py gives a run without --output-dir
@@ -542,6 +549,21 @@ def push(results_checkout: Path, push_target: str, after_the_last_try: str) -> b
         time.sleep(wait_seconds)
 
 
+def kept_part(path: str, home_directory: str) -> Tuple[str, int, int]:
+    """The text that last_component writes in place of the absolute path ``path`` before the part of the path that it
+    keeps, and the start and the end of that part in ``path``: "~" and the rest after the home directory or "" and the
+    last component, as last_component says. last_component drops the part of the path before that part and every "/"
+    at the end of the path."""
+    without_the_end = path.rstrip("/")
+    end = len(without_the_end)
+    if home_directory != os.sep:
+        # the rest after the home directory holds no "/", so the home directory ends at the last component of the path
+        at_the_end = re.search(re.escape(home_directory) + rf"(?!{NAME_CHARACTER})([^/]*)\Z", without_the_end)
+        if at_the_end is not None:
+            return "~", at_the_end.start(1), end
+    return "", end - len(os.path.basename(without_the_end)), end
+
+
 def last_component(path: str, home_directory: str) -> str:
     """The replacement of an absolute path (section 6). Every "/" at the end of the path is taken off first. Unless the
     home directory is "/", the path then becomes "~" and a rest when it ends with the home directory and that rest: a
@@ -552,14 +574,9 @@ def last_component(path: str, home_directory: str) -> str:
     its last component, the user name. Every other path becomes its last component, os.path.basename of the path
     without the "/" at its end: the part after its last "/", which is "" for a path that holds nothing but "/". So
     <home directory>) becomes ~), and so does /usr/bin:<home directory>); a path below the home directory, such as
-    <home directory>/x, becomes x, and so does <home directory>)/x; /srv/alice/ becomes alice."""
-    path = path.rstrip("/")
-    if home_directory != os.sep:
-        # the rest after the home directory holds no "/", so the home directory ends at the last component of the path
-        at_the_end = re.search(re.escape(home_directory) + rf"(?!{NAME_CHARACTER})([^/]*)\Z", path)
-        if at_the_end is not None:
-            return "~" + at_the_end[1]
-    return os.path.basename(path)
+    <home directory>/x, becomes x, and so does <home directory>)/x; /srv/alice/ becomes alice (kept_part)."""
+    written, start, end = kept_part(path, home_directory)
+    return written + path[start:end]
 
 
 def without_the_home_directory(text: str, home_directory: str) -> str:
@@ -589,45 +606,78 @@ def whole_user_name(home_directory: str) -> re.Pattern:
     return re.compile(rf"(?<!{NAME_CHARACTER}){user_name}(?!{NAME_CHARACTER})")
 
 
-def holds_the_user_name_only_inside_the_home_directory(text: str, home_directory: str) -> bool:
+def dropped_positions(text: str, home_directory: str) -> Set[int]:
+    """The positions in ``text`` of the characters that the first two steps of without_absolute_paths drop: those of
+    every e-mail address (E_MAIL_ADDRESS) and, in the text that the replacement of the e-mail addresses makes, those of
+    every absolute path (TEXT_ABSOLUTE_PATH) that last_component does not keep, before the part that it keeps or among
+    the "/" that it takes off at its end (kept_part), given as their positions in ``text``; a character of a text
+    <e-mail address> that the first step wrote has none."""
+    dropped: Set[int] = set()
+    # origin[i]: the position in text of character i of the text that the replacement of the e-mail addresses makes;
+    # None for a character of a text <e-mail address> that it wrote
+    origin: List[Optional[int]] = []
+    position = 0
+    for address in E_MAIL_ADDRESS.finditer(text):
+        origin += [*range(position, address.start()), *[None] * len(E_MAIL_REPLACEMENT)]
+        dropped.update(range(address.start(), address.end()))
+        position = address.end()
+    origin += range(position, len(text))
+    for path in TEXT_ABSOLUTE_PATH.finditer(E_MAIL_ADDRESS.sub(E_MAIL_REPLACEMENT, text)):
+        _, start, end = kept_part(path[0], home_directory)
+        for index in (*range(start), *range(end, len(path[0]))):
+            if origin[path.start() + index] is not None:
+                dropped.add(origin[path.start() + index])
+    return dropped
+
+
+def holds_the_user_name_only_inside_the_home_directory_or_dropped(text: str, home_directory: str) -> bool:
     """Whether every occurrence of the user name as a whole name (whole_user_name) in ``text`` lies inside an
     occurrence of the home directory, overlapping occurrences and those that a letter, a digit, ".", "_" or "-"
-    follows included; also when ``text`` holds no such occurrence; False for the home directory "/". As
-    PathCheck.holds_the_user_name_only_inside_the_home_directory of scripts/copy_run_files.py (a test compares the
-    two)."""
+    follows included, or is dropped: has a character that the first two steps of without_absolute_paths drop
+    (dropped_positions), as the occurrences in someone@example.org and in /srv/someone/x have with the home directory
+    /home/c++/someone; also when ``text`` holds no such occurrence; False for the home directory "/". As
+    PathCheck.holds_the_user_name_only_inside_the_home_directory_or_dropped of scripts/copy_run_files.py where the two
+    replacements drop the same characters, as for a text without an e-mail address and a check without names of
+    untracked files (a test compares the two)."""
     if home_directory == os.sep:
         return False
     length = len(home_directory)
     starts = [occurrence.start() for occurrence in re.finditer(f"(?={re.escape(home_directory)})", text)]
-    return all(
-        any(start <= name.start() and name.end() <= start + length for start in starts)
+    outside = [
+        name
         for name in whole_user_name(home_directory).finditer(text)
-    )
+        if not any(start <= name.start() and name.end() <= start + length for start in starts)
+    ]
+    dropped = dropped_positions(text, home_directory) if outside else set()
+    return all(not dropped.isdisjoint(range(name.start(), name.end())) for name in outside)
 
 
 def without_the_user_name(original: str, text: str, home_directory: str) -> str:
     """``text``, the replacement of the string ``original``, with the home directory replaced as
     without_the_home_directory replaces it until none is left and then, when every occurrence of the user name as a
-    whole name in ``original`` lies inside the home directory (holds_the_user_name_only_inside_the_home_directory),
-    every occurrence of the user name as a whole name (whole_user_name) outside the texts <e-mail address> replaced by
-    "~"; both again until the text no longer changes, since each replacement can make another occurrence; ``text``
-    itself when the home directory is "/". The steps of without_absolute_paths before this one can leave the home
-    directory, as in Q/x/x~, which they make of Q/x/x/x~ with the home directory /x~: the "~" that replaces one
-    occurrence completes another. They can leave the user name where a path begins inside the home directory, after a
-    component of it before the last that ends with a character other than a letter, a digit, ".", "_" or "-", as in
-    x/home/c++someone, which they make of x/home/c++/someone with the home directory /home/c++/someone, and where the
-    user name is an earlier component of the home directory as well, as in x/home/homex with the home directory
-    /home/home, which they keep. A "~" that replaces a home directory, here or before, can complete the user name:
-    x/home/x~a@/b becomes x~<e-mail address> with the home directory /home/x~. This step makes Q~, x/home/c++~,
-    x/~/homex and ~<e-mail address> of these."""
+    whole name in ``original`` lies inside the home directory or is dropped by the first two steps of
+    without_absolute_paths (holds_the_user_name_only_inside_the_home_directory_or_dropped), every occurrence of the user
+    name as a whole name (whole_user_name) outside the texts <e-mail address> replaced by "~"; both again until the text
+    no longer changes, since each replacement can make another occurrence; ``text`` itself when the home directory is
+    "/". The steps of without_absolute_paths before this one can leave the home directory, as in Q/x/x~, which they make
+    of Q/x/x/x~ with the home directory /x~: the "~" that replaces one occurrence completes another. They can leave the
+    user name where a path begins inside the home directory, after a component of it before the last that ends with a
+    character other than a letter, a digit, ".", "_" or "-", as in x/home/c++someone, which they make of
+    x/home/c++/someone with the home directory /home/c++/someone, and where the user name is an earlier component of the
+    home directory as well, as in x/home/homex with the home directory /home/home, which they keep. A "~" that replaces
+    a home directory, here or before, can complete the user name: x/home/x~a@/b becomes x~<e-mail address> with the home
+    directory /home/x~. This step makes Q~, x/home/c++~, x/~/homex and ~<e-mail address> of these. An occurrence of the
+    user name that the first two steps drop, as in someone@example.org or in /srv/someone/x, does not stop this step:
+    with the home directory /home/c++/someone, they make "x x/home/c++someone" of "/srv/someone/x x/home/c++/someone",
+    and this step makes "x x/home/c++~" of it."""
     if home_directory == os.sep:
         return text
-    only_inside = holds_the_user_name_only_inside_the_home_directory(original, home_directory)
+    replaces_the_user_name = holds_the_user_name_only_inside_the_home_directory_or_dropped(original, home_directory)
     # a replacement of an e-mail address is matched first, so that the user name is never replaced inside it
     user_name = re.compile(f"{re.escape(E_MAIL_REPLACEMENT)}|{whole_user_name(home_directory).pattern}")
     while True:
         replaced = without_the_home_directory(text, home_directory)
-        if replaced == text and only_inside:
+        if replaced == text and replaces_the_user_name:
             replaced = user_name.sub(lambda match: match[0] if match[0] == E_MAIL_REPLACEMENT else "~", text)
         if replaced == text:
             return text
@@ -640,10 +690,11 @@ def without_absolute_paths(value, home_directory: Optional[str] = None):
     a letter, a digit, ".", "_" or "-" (-I<home directory>/include, for example), replaced by "~"
     (without_the_home_directory); then every e-mail address replaced by <e-mail address> once more: one that the
     replacement of a path made, such as x@y from x@/y; last the home directory that is still left and, where every
-    occurrence of the user name as a whole name in the string lay inside the home directory, the user name replaced by
-    "~" until the text no longer changes (without_the_user_name). The first replacement of the e-mail addresses leaves
-    none; the second makes no absolute path, since no "/" follows an address that the replacement of a path made; the
-    last step makes no e-mail address and no absolute path other than the rest of a path after a "~" that it wrote."""
+    occurrence of the user name as a whole name in the string lay inside the home directory or had a character that the
+    first two steps drop (dropped_positions), the user name replaced by "~" until the text no longer changes
+    (without_the_user_name). The first replacement of the e-mail addresses leaves none; the second makes no absolute
+    path, since no "/" follows an address that the replacement of a path made; the last step makes no e-mail address and
+    no absolute path other than the rest of a path after a "~" that it wrote."""
     if home_directory is None:
         home_directory = os.path.abspath(os.path.expanduser("~"))
     if isinstance(value, dict):
@@ -1214,10 +1265,10 @@ def make_the_runs(config: Dict) -> int:
                         " driver is started with the configuration of that commit and its run checkout and left to"
                         " end, so that it judges the attempt by the rules of section 7, and this is listed in section"
                         " 8.2; that driver goes on with the pilot at its commit as section 5 says, and only once it has"
-                        " ended is the driver at git_commit started again; if it ends again while an attempt of its"
-                        " commit has no end, for a cause that only a change of a file of that commit can remove, no"
-                        " confirmatory run starts and the pre-registration is revised, which is listed in section 8.2"
-                        " (section 7)",
+                        " ended is the driver at git_commit started again; if that driver ends again while an attempt"
+                        " of that commit has no end, for a cause that only a change of a file of that commit can"
+                        " remove, no confirmatory run starts and the pre-registration is revised, which is listed in"
+                        " section 8.2 (section 7)",
                         file=sys.stderr,
                     )
                     return EXIT_STATUS_REFUSED
