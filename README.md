@@ -520,6 +520,10 @@ Descriptive table: the median over the runs of each encoder, with the smallest a
   23 were right at every seed with attention and 26 with the asynchronous encoder, 19 of them with both.
 - Among the 320 decoded proposals of a run, the asynchronous encoder gave more distinct new valid structures than attention in 6 of the 8 pairs and fewer valid optimizers in 7; the plan did not include these comparisons.
 
+A third study, planned in [docs/vae_more_graphs_plan.md](docs/vae_more_graphs_plan.md) before any of its runs, asks whether 192 unscored training rules with new graphs lower the structure decisions that the decoder gets wrong on held-out rules whose graphs occur nowhere in training, against 192 unscored copies of the training rules and against training on the scored rules alone.
+It has not been run.
+Its options of `scripts/evaluate_latent_guidance.py` (`--split-by-graph`, `--unscored-training-rules`, `--unscored-copies-per-training-rule` and `--stop-before-training`) are off by default, and `scripts/compare_arms.py` computes its tests.
+
 ## History
 Until 26 December 2026 the repository also held the TorchScript pipeline, an earlier search for optimizers.
 `main.py` evolved optimizers as TorchScript graphs with NEAT (`population.GuidedPopulation`), starting from the 26 seed optimizers in `computation_graphs/optimizers/`.
