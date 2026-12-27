@@ -169,6 +169,68 @@ def test_a_share_of_structure_decisions_that_gives_no_whole_number_is_refused(mo
         exploration.load_comparisons(str(RESULTS_DIRECTORY))
 
 
+def test_the_readme_cites_the_numbers_of_the_note(comparisons):
+    """The held-out statements of the README section "Graph VAE on update-rule graphs" give the counts of the tables."""
+    readme_text = (REPOSITORY_ROOT / "README.md").read_text(encoding="utf-8")
+    first, replication = comparisons["98ed5a2"], comparisons["6d00399"]
+    runs = len(exploration.ENCODERS) * len(exploration.TRAINING_SEEDS)
+    measures = ("teacher_forced", "same_structure")
+
+    def counts(comparison, held_out_class, measure="teacher_forced"):
+        """Rules of the class, their rule-runs right and all their rule-runs."""
+        keys = exploration.held_out_keys_of_class(comparison, held_out_class)
+        return len(keys), exploration.runs_of_rules(comparison, keys, measure), len(keys) * runs
+
+    def runs_right(comparison, key, measure):
+        return sum(comparison.runs_right(key, encoder, measure) for encoder in exploration.ENCODERS)
+
+    # 98ed5a2: the classes, the held-out tuned seeds and the mutant with the graph of one of them
+    twins, seed_graphs, others = (counts(first, name) for name in exploration.HELD_OUT_CLASSES)
+    seeds = sorted((rule["key"], rule["tuned_seed"]) for rule in first.rules if rule["side"] == "held_out")
+    (first_seed, second_seed) = [(key, name) for key, name in seeds if name is not None]
+    (mutant,) = [key for key in exploration.held_out_keys_of_class(first, exploration.SEED_GRAPH) if key >= 10_000]
+    (mutant_seed,) = first.seed_names_by_graph[first.graph(mutant)]
+    # 98ed5a2: the structure form that held-out rules share with a training rule whose graph differs
+    (form_group,) = [
+        keys
+        for keys in exploration.structure_form_groups(first)
+        if any(first.rule_by_key[key]["side"] == "held_out" for key in keys)
+    ]
+    (training_key,) = [key for key in form_group if first.rule_by_key[key]["side"] == "training"]
+    held_out_keys = sorted(key for key in form_group if key != training_key)
+    ((right, decoded),) = {tuple(runs_right(first, key, measure) for measure in measures) for key in held_out_keys}
+    # 6d00399: the same counts under both measures, and no held-out rule with a seed graph but no twin
+    replication_twins, replication_others = (
+        {counts(replication, held_out_class, measure) for measure in measures}
+        for held_out_class in (exploration.TWIN, exploration.OTHER_GRAPH)
+    )
+    ((twin_count, twins_right, twin_rule_runs),) = replication_twins
+    ((other_count, others_right, other_rule_runs),) = replication_others
+    assert counts(replication, exploration.SEED_GRAPH)[0] == 0
+    differences = [
+        sum(exploration.per_run_cell(replication, "asynchronous", seed, "teacher_forced"))
+        - sum(exploration.per_run_cell(replication, "attention", seed, "teacher_forced"))
+        for seed in exploration.TRAINING_SEEDS
+    ]
+    tied, pairs = differences.count(0), len(differences)
+    fragments = [
+        f"the {twins[0]} held-out rules with the graph of a training rule are right in {twins[1]} of their {twins[2]}"
+        f" rule-runs ({twins[0]} rules in {runs} runs), the held-out tuned seeds `{first_seed[1]}` (key"
+        f" {first_seed[0]}) and `{second_seed[1]}` (key {second_seed[0]}) and rule {mutant}, which has the graph of"
+        f" `{mutant_seed}`, in {seed_graphs[1]} of their {seed_graphs[2]} and the {others[0]} held-out rules with any"
+        f" other graph in {others[1]} of their {others[2]}.",
+        f"rules {held_out_keys[0]} and {held_out_keys[1]} have the structure form of training rule {training_key},"
+        f" whose graph has one such output more, and they are decoded with the same structure in {decoded} of the"
+        f" {runs} runs each but right under teacher forcing in {right} each.",
+        f"With {tied} tied pairs among {pairs}, {exploration.smallest_two_sided_p(pairs, tied):g} is the smallest"
+        " two-sided p that the exact test can give.",
+        f"is one of the {twin_count} held-out rules with the graph of a training rule, which are right under teacher"
+        f" forcing in {twins_right} of their {twin_rule_runs} rule-runs, while the {other_count} held-out rules with"
+        f" other graphs are right in {others_right} of their {other_rule_runs} under either measure.",
+    ]
+    assert [fragment for fragment in fragments if fragment not in readme_text] == []
+
+
 RECORD_FILES = sorted(path for path in DATA_DIRECTORY.rglob("*") if path.is_file()) + [NOTE, SCRIPT]
 
 
