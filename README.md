@@ -270,6 +270,7 @@ Neither claim holds: the Holm-adjusted p-value of each of the two claims is 1, a
 Against the best tuned seed 5 of the 20 task seeds are lower in `teacher_student_streaming` and 2 in `least_squares`; against `constants_only` 7 are lower in `teacher_student_streaming` and 6 in `least_squares`; a claim needs at least 15 in every training family.
 By the reading of section 6 of the pre-registration, the runs show neither claim; this is not evidence that the rules end equally low.
 The five secondary tables of section 6 are in the results document as descriptions, without a level; none of them decides a claim.
+An exploratory diagnosis of the failed selections, made after this analysis and not pre-registered, is in [docs/exploration_failed_selections.md](docs/exploration_failed_selections.md); it decides nothing about the claims.
 
 ### Results on the first benchmark (commit 57d8c65)
 These runs used the code of commit `57d8c65` (25 December 2026): 3 random seeds, 40 generations, 60 genomes, 8 meta-training and 40 held-out `RegressionTask` problems, seeds tuned in their learning rate only and no control arms.

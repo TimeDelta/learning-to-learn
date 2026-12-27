@@ -1119,3 +1119,7 @@ The five secondary tables of the report are descriptions: they have no level, an
 This document reports no analysis that section 6 does not name, and no deviation of section 8.2 changed an analysis.
 
 Section 9 of the pre-registration says what the runs cannot show, whatever their outcome.
+
+## Exploratory diagnosis of the failed selections (not pre-registered)
+
+After this analysis an exploratory diagnosis, which was not pre-registered, looked into the failed selections of the evolved search; `docs/exploration_failed_selections.md` reports it and `results/update_rules_exploration/` holds its record. It decides nothing about the claims above. By its reading the evolved search settles on one momentum or Nesterov rule whose step lies at the edge of validity on its meta-training problems, and the selection problems of the failed runs hold problems past that edge, mostly `teacher_student_streaming` problems with input dimension 1; whether such a problem fails also depends on the batches that the rule sees.
