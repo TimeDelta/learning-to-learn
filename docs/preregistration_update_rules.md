@@ -1207,11 +1207,11 @@ except the wall times of the pilot, which follow the pilot.
 |---|---|---|
 | 27 December 2026 | outcome of the family rule: the training families and the held-out families, with the commit that the gate output records (`code.git_commit`): training families `teacher_student_streaming` and `least_squares`, held-out family `mixture_classification_streaming`, commit `f568759e4a51d9d6a05cce39da1b35942325dd5e` | 3 |
 | 27 December 2026 | `results/benchmark/check_problem_families.json` added, with the SHA-256 and the size of the original and of the committed file in `results/benchmark/README.md`, as `copy_run_files.py gate` printed them: original 950104 bytes, SHA-256 `9bb607b7fb097920d3001ea1e1f78dfa79da151cc0671dd4590ec615d4562233`; committed file 950059 bytes, SHA-256 `5fa0ddfa692af6dbfe3abbb4232c24480aa5cc401e1bd743329f0c50da6ad458` | 3 |
-| to be filled in | the commit of the runs | 4 |
-| to be filled in | `git diff --stat` from the parent of the commit that adds this document to the commit of the runs | 4 |
-| to be filled in | the `--help` check at the commit of the runs | 4 |
-| to be filled in | the value of `--workers` of the gate (`arguments.workers` of its output) and the values of `--workers` in the `run_arguments` of the configurations of the driver for the pilot and for the confirmatory runs | 4 |
-| to be filled in | the whole-run `--workers` check at the commit of the runs and the copy of its runs with `copy_run_files.py run` | 4 |
+| 27 December 2026 | the commit of the runs: `35d7cab7a61b20a7ee2e1fd5c49f2d0677cf15e2` | 4 |
+| 27 December 2026 | `git diff --stat` from the parent of the commit that adds this document to the commit of the runs: four files, all under `docs/` and `results/` (`docs/preregistration_update_rules.md`, `results/benchmark/README.md`, `results/benchmark/check_problem_families.json` and `results/benchmark/cost_estimate_task_seed_40_held_out_8.json`) | 4 |
+| 27 December 2026 | the `--help` check at the commit of the runs: `python evolve_update_rules.py --help` prints the 22 options of the table of section 4 | 4 |
+| 27 December 2026 | the value of `--workers` of the gate (`arguments.workers` of its output) and the values of `--workers` in the `run_arguments` of the configurations of the driver for the pilot and for the confirmatory runs: 3, 3 and 3 | 4 |
+| 27 December 2026 | the whole-run `--workers` check at the commit of the runs and the copy of its runs with `copy_run_files.py run`: with w = 3 the check passes, since the run with 3 workers differs from the run with 1 worker only in `arguments.workers` and `arguments.output_directory_name` of `protocol.json` and in the same two arguments and 11 values under keys named `seconds` of `summary.json`; `copy_run_files.py run` accepted each run (exit status 0) | 4 |
 | to be filled in | the wall times of the three pilot runs by stage and in total | 5 |
 
 ### 8.2 Deviations
