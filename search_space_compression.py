@@ -3165,8 +3165,11 @@ class OnlineTrainer:
         ``attribute_value_comparison_term`` adds the cells of a node in the iteration order of a set of attribute
         names, which depends on Python's hash seed (PYTHONHASHSEED). Two processes can therefore give it, and with
         it ``attribute_recon``, values that differ in their last bits unless PYTHONHASHSEED is fixed. The term has
-        no gradient, so the order changes no optimizer step; only the recorded loss values differ, and with
-        ``epochs=None`` the stopping criterion of ``train`` reads them.
+        no gradient, and ``train`` and ``teacher_force_pass`` add ``attribute_recon`` to their loss with the fixed
+        weight 1 (only the fitness metrics have learned log-scales), so the order changes no gradient. ``train``
+        reads the loss values in its stopping criterion with ``epochs=None`` and in its test for pruning latent
+        dimensions (``total_loss <= loss_threshold * self.initial_loss``), so in a borderline case two such
+        processes can stop or prune in different epochs and take different optimizer steps from then on.
         """
         dense_adj = to_dense_adj(batch.edge_index, batch.batch, max_num_nodes=None)
         num_target_graphs = dense_adj.size(0)

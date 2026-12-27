@@ -10,12 +10,16 @@ A graph holds the input pins in ``INPUT_NAMES`` order and after them the computi
 node stands directly after the weight nodes of its incoming connections, and the node that produces an
 output is directly followed by that output's pin, a node with one incoming edge and no attribute.
 
-The conversion loses nothing a rule computes, and it does not depend on the keys of the hidden nodes or on
-the order in which connections were added: the computing nodes are placed depth first from the live outputs, and
-the sources of a node are visited in an order that their structure decides (``canonical_node_order``). Two
-genomes with the same structure therefore give the same node types and edges, and a decoder that emits one
-node after the other sees one sequence per structure. The one exception is a state output without input whose
-bias is 0 in one genome and not in the other (see the constant zero below and ``structure_form``).
+The conversion loses nothing a rule computes, and it does not depend on the order in which connections were
+added: the computing nodes are placed depth first from the live outputs, and the sources of a node are visited
+by their structure first, by their constants second and by their keys last (``canonical_node_order``). Two
+genomes whose live parts differ only in the keys of the hidden nodes and in weights, biases and responses
+therefore give the same node types and edges, and a decoder that emits one node after the other sees one
+sequence per structure, except in two cases. A state output without input can be the constant zero (see below)
+in one genome and not in the other. And when two sources of a node compute the same expression, their constants
+or keys decide which of them is visited first, and the order can change the edges, for example when one of the
+two reads a node that another node reads too. Equal structure forms (``structure_form``) are a weaker condition:
+a computing node that feeds two nodes and two copies of it, one for each, give one form and two graphs.
 
 Only the live part of a rule is written (``update_rule_graph.live_node_keys``): the nodes that can influence
 the parameter update, directly or through a state slot. A state output whose slot nothing live reads gives
@@ -498,11 +502,15 @@ def _output_descriptions(genome, weight_decimals: Optional[int]) -> Tuple:
 def structure_form(genome) -> Tuple:
     """Aggregations, activations and wiring of every live output, without node keys and without constants.
 
-    Two genomes with equal structure forms differ at most in weights, biases and responses of their live
-    parts. They need not give the same node types and edges in the graph format: genome_to_graph_data leaves
-    out a live state output that is the constant zero (no input, sum and identity, bias 0, default response)
-    unless another node reads it directly, and whether a state output without input is that constant depends
-    on its bias, which this form ignores.
+    Each live output is written as a nested tuple of what it computes (``_node_describer``), which repeats the
+    description of a node wherever the node is read. Two genomes with equal structure forms therefore compute
+    the same expressions of the inputs up to weights, biases and responses, but their graphs need not have the
+    same nodes. A computing node that feeds two nodes (or an output node that feeds another node) gives the same
+    form as two copies of it, one for each, and genome_to_graph_data gives each copy a node with weight nodes of
+    its own. And genome_to_graph_data leaves out a live state output that is the constant zero (no input, sum
+    and identity, bias 0, default response) unless another node reads it directly, so whether a state output
+    without input gives a node can depend on its bias and response, which this form ignores. Even with the same
+    nodes the edges can differ (see the module docstring).
     For example, the momentum seed without the connection into next_state_0 gives a graph of 14 nodes and 7
     edges with the bias of next_state_0 at 0 and one of 16 nodes and 8 edges with the bias at 0.5, and both
     genomes have one structure form. An output that is not live (``update_rule_graph.live_node_keys``) is None.

@@ -29,6 +29,7 @@ from update_rule_vae_bridge import (
     canonical_form,
     genome_to_graph_data,
     graph_to_genome,
+    register_update_rule_vocabulary,
     structure_form,
 )
 
@@ -441,6 +442,21 @@ def _reading_the_parameter_where_it_read_the_gradient(genome, genome_config):
     return rewired
 
 
+def _applying_tanh_where_it_applied_the_identity(genome, genome_config):
+    """The rule whose first sum node with the identity as activation applies tanh instead: its VAE graph has the
+    edges of the rule's graph and one other node type."""
+    graph = genome_to_graph_data(genome)
+    type_index_by_name = register_update_rule_vocabulary()
+    node_types = graph.node_types.clone()
+    node_index = node_types.tolist().index(type_index_by_name["update_rule::node::sum::identity"])
+    node_types[node_index] = type_index_by_name["update_rule::node::sum::tanh"]
+    retyped, report = graph_to_genome(
+        node_types, graph.edge_index, graph.node_attributes, genome_config, genome_key=79, first_hidden_key=7_000
+    )
+    assert sum(report.repairs.values()) == 0
+    return retyped
+
+
 def test_reconstruction_summary_tells_the_graph_of_a_rule_from_its_structure_form(
     neat_config, seed_genomes, standardization
 ):
@@ -458,7 +474,11 @@ def test_reconstruction_summary_tells_the_graph_of_a_rule_from_its_structure_for
     rewired_sgd = _reading_the_parameter_where_it_read_the_gradient(sgd, neat_config.genome_config)
     sgd_graph, rewired_graph = latent_guidance.vae_graph(sgd), latent_guidance.vae_graph(rewired_sgd)
     assert rewired_graph[0] == sgd_graph[0] and rewired_graph[1] != sgd_graph[1]
-    originals = [without_bias, sgd, adam, seed_genomes["lion"], sgd, seed_genomes["momentum"]]
+    retyped_sgd = _applying_tanh_where_it_applied_the_identity(sgd, neat_config.genome_config)
+    retyped_graph = latent_guidance.vae_graph(retyped_sgd)
+    assert retyped_graph[1] == sgd_graph[1]
+    assert [old != new for old, new in zip(sgd_graph[0], retyped_graph[0], strict=True)].count(True) == 1
+    originals = [without_bias, sgd, adam, seed_genomes["lion"], sgd, seed_genomes["momentum"], sgd]
     decoded = [
         with_bias,
         _with_new_hidden_keys(sgd, neat_config.genome_config),
@@ -466,8 +486,9 @@ def test_reconstruction_summary_tells_the_graph_of_a_rule_from_its_structure_for
         None,  # unreadable
         rewired_sgd,  # the node types of the original, another edge: the original's graph is a training graph
         _with_new_hidden_keys(sgd, neat_config.genome_config),  # a training graph decoded from another rule
+        retyped_sgd,  # the edges of the original, another node type
     ]
-    repair_counts = [0, 0, 2, None, 0, 0]
+    repair_counts = [0, 0, 2, None, 0, 0, 0]
     with RuleEvaluator(make_problem_suite(FAMILIES, 1, 11), 4) as evaluator:
         summary = latent_guidance.reconstruction_summary(
             originals,
@@ -481,11 +502,11 @@ def test_reconstruction_summary_tells_the_graph_of_a_rule_from_its_structure_for
         summary_without_training_graphs = latent_guidance.reconstruction_summary(
             originals, decoded, repair_counts, evaluator, "final_validation", standardization
         )
-    assert summary["same_structure_by_rule"] == [True, True, True, False, False, False]
-    assert summary["same_graph_by_rule"] == [False, True, True, False, False, False]
+    assert summary["same_structure_by_rule"] == [True, True, True, False, False, False, False]
+    assert summary["same_graph_by_rule"] == [False, True, True, False, False, False, False]
     assert summary["same_graph"] == 2 and summary["same_graph_without_repairs"] == 1
     # the decoded graph counts, not the graph of the original
-    assert summary["decoded_as_a_training_graph_by_rule"] == [False, True, False, False, False, True]
+    assert summary["decoded_as_a_training_graph_by_rule"] == [False, True, False, False, False, True, False]
     assert summary["decoded_as_a_training_graph"] == 2
     assert {key: value for key, value in summary.items() if not key.startswith("decoded_as")} == (
         summary_without_training_graphs
