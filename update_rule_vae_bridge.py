@@ -17,9 +17,10 @@ genomes whose live parts differ only in the keys of the hidden nodes and in weig
 therefore give the same node types and edges, and a decoder that emits one node after the other sees one
 sequence per structure, except in two cases. A state output without input can be the constant zero (see below)
 in one genome and not in the other. And when two sources of a node compute the same expression, their constants
-or keys decide which of them is visited first, and the order can change the edges, for example when one of the
-two reads a node that another node reads too. Equal structure forms (``structure_form``) are a weaker condition:
-a computing node that feeds two nodes and two copies of it, one for each, give one form and two graphs.
+or keys decide which of them is visited first, and the order can change the sequence of node types and the edges,
+for example when one of the two reads a node that another node reads too. Equal structure forms
+(``structure_form``) are a weaker condition: a computing node that feeds two live nodes and two copies of it, one
+for each, give one form and two graphs.
 
 Only the live part of a rule is written (``update_rule_graph.live_node_keys``): the nodes that can influence
 the parameter update, directly or through a state slot. A state output whose slot nothing live reads gives
@@ -27,8 +28,9 @@ no node and no pin, whatever is connected to it.
 
 Only what differs from a default is stored. A bias of 0 and a response of 1 give no attribute; with the
 shipped config no mutation changes the response, so most computing nodes have no attribute at all. A live
-state output that is the constant zero (a sum node without input and without bias) gives no node and no
-pin either; a graph without the pin of a state output is read back as that constant.
+state output that is the constant zero (a sum node with the identity as activation, without input, with bias 0
+and response 1) gives no node and no pin either; a graph without the pin of a state output is read back as that
+constant.
 
 Decoding is lenient where a repair is unambiguous and strict otherwise:
 
@@ -505,12 +507,12 @@ def structure_form(genome) -> Tuple:
     Each live output is written as a nested tuple of what it computes (``_node_describer``), which repeats the
     description of a node wherever the node is read. Two genomes with equal structure forms therefore compute
     the same expressions of the inputs up to weights, biases and responses, but their graphs need not have the
-    same nodes. A computing node that feeds two nodes (or an output node that feeds another node) gives the same
-    form as two copies of it, one for each, and genome_to_graph_data gives each copy a node with weight nodes of
-    its own. And genome_to_graph_data leaves out a live state output that is the constant zero (no input, sum
-    and identity, bias 0, default response) unless another node reads it directly, so whether a state output
-    without input gives a node can depend on its bias and response, which this form ignores. Even with the same
-    nodes the edges can differ (see the module docstring).
+    same nodes. A computing node that feeds two live nodes (or an output node that feeds another live node) gives
+    the same form as two copies of it, one for each, and genome_to_graph_data gives each copy a node with weight
+    nodes of its own. And genome_to_graph_data leaves out a live state output that is the constant zero (no
+    input, sum and identity, bias 0, default response) unless another node reads it directly, so whether a state
+    output without input gives a node can depend on its bias and response, which this form ignores. Even with
+    the same nodes their order in the graph and the edges can differ (see the module docstring).
     For example, the momentum seed without the connection into next_state_0 gives a graph of 14 nodes and 7
     edges with the bias of next_state_0 at 0 and one of 16 nodes and 8 edges with the bias at 0.5, and both
     genomes have one structure form. An output that is not live (``update_rule_graph.live_node_keys``) is None.

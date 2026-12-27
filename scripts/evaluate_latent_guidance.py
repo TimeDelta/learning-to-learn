@@ -825,10 +825,13 @@ def reconstruction_summary(
 
     ``same_structure_by_rule`` tells for each rule, in the order of ``originals`` (genome keys in
     ``rule_keys``), whether it was decoded with the same structure form; an unreadable graph counts as not.
-    Structure forms leave out constants, and with them a state output that has no input: such an output is a
-    node of the VAE graph unless its bias is 0. So a decoded rule can have the structure form of its original
-    and a VAE graph with a node more or less. ``same_graph_by_rule`` tells whether the decoded rule has the VAE
-    graph of its original (vae_graph: node types and edges), ``same_graph`` and
+    Structure forms leave out constants and cannot tell a computing node that feeds two live nodes from two
+    copies of it (see ``structure_form``). So a decoded rule can have the structure form of its original and
+    another VAE graph: a state output without input can be the constant zero in one rule and a node in the
+    other, and a copied node adds nodes. ``same_graph_by_rule`` tells whether the decoded rule has the VAE graph
+    of its original (vae_graph: node types and edges). It reads the graph of the decoded genome, so when two
+    sources of a node compute the same expression, the decoded constants or keys can place them in the other
+    order and give another graph (see the module docstring of update_rule_vae_bridge). ``same_graph`` and
     ``same_graph_without_repairs`` count those rules, the second only those that needed no repair. With
     ``training_graphs``, ``decoded_as_a_training_graph`` counts the rules decoded as one of these VAE graphs
     (``..._by_rule`` for each rule).
