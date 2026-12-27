@@ -66,7 +66,8 @@ new-search --task-seed T --settings PROTOCOL --output FILE [--search-seed S] [--
     gives the same score to a rule whichever search ran it first. Writes every handed-over candidate (genome JSON,
     formula, per-problem outcomes on the meta-training and selection problems, and the summaries of scale at every
     factor, of windows at every offset and of ablate), the selection record, the history of the evolution, the fixed
-    weighting and the problem descriptors.
+    weighting and the problem descriptors. It prints the wall time of each stage and does not write it, so that a
+    run at the same task seed and settings writes the same bytes.
 
 compare-pipeline RUN_DIRECTORY NEW_SEARCH_FILE --output FILE
     Compares a run of evolve_update_rules.py with the new-search record at the same task seed, search seed and
@@ -814,6 +815,8 @@ def new_search(
         for set_name in SCORED_SETS
     }
     timings["descriptors"] = time.perf_counter() - stage_start_time
+    # The wall times are printed, not written, so that a re-run writes the same bytes.
+    print(f"task seed {task_seed}: " + ", ".join(f"{stage} {seconds:.0f}s" for stage, seconds in timings.items()))
     return {
         "command": "new-search",
         "task_seed": task_seed,
@@ -839,7 +842,6 @@ def new_search(
         "factors": [float(factor) for factor in factors],
         "offsets": [int(offset) for offset in offsets],
         "candidates": candidate_records,
-        "seconds": timings,
     }
 
 
@@ -1087,9 +1089,30 @@ def fisher_test(table: Sequence[Sequence[int]]):
 
 
 def mann_whitney_p(first: Sequence[float], second: Sequence[float]) -> float:
+    """The two-sided p-value of the exact permutation test of the Mann-Whitney U statistic: the rank sum of
+    ``first`` over all splits of the pooled values into groups of the two sizes, with midranks for ties, and twice
+    the smaller tail probability, at most 1. ``scipy.stats.mannwhitneyu`` with
+    ``method=scipy.stats.PermutationMethod(n_resamples=numpy.inf)`` enumerates the splits and gives the same value;
+    this counts them by the sum of their doubled midranks, which are integers, and takes milliseconds."""
     import scipy.stats
 
-    return float(scipy.stats.mannwhitneyu(first, second, alternative="two-sided").pvalue)
+    pooled = list(first) + list(second)
+    doubled_ranks = [int(round(2.0 * rank)) for rank in scipy.stats.rankdata(pooled)]
+    size = len(first)
+    total = sum(doubled_ranks)
+    # split_counts[k][s]: the number of k-element subsets of the pooled values whose doubled midranks sum to s
+    split_counts = [[0] * (total + 1) for _ in range(size + 1)]
+    split_counts[0][0] = 1
+    for doubled_rank in doubled_ranks:
+        for count in range(size, 0, -1):
+            row, shorter = split_counts[count], split_counts[count - 1]
+            for rank_sum in range(total, doubled_rank - 1, -1):
+                row[rank_sum] += shorter[rank_sum - doubled_rank]
+    observed = sum(doubled_ranks[:size])
+    split_count = math.comb(len(pooled), size)
+    lower_tail = sum(split_counts[size][: observed + 1]) / split_count
+    upper_tail = sum(split_counts[size][observed:]) / split_count
+    return min(1.0, 2.0 * min(lower_tail, upper_tail))
 
 
 def area_under_curve(scores_of_failing: Sequence[float], scores_of_others: Sequence[float]) -> float:
@@ -1102,12 +1125,9 @@ def area_under_curve(scores_of_failing: Sequence[float], scores_of_others: Seque
     return wins / (len(scores_of_failing) * len(scores_of_others))
 
 
-def pearson_correlation(first: Sequence[float], second: Sequence[float]) -> float:
-    first_mean, second_mean = statistics.fmean(first), statistics.fmean(second)
-    covariance = sum((a - first_mean) * (b - second_mean) for a, b in zip(first, second))
-    first_spread = math.sqrt(sum((a - first_mean) ** 2 for a in first))
-    second_spread = math.sqrt(sum((b - second_mean) ** 2 for b in second))
-    return covariance / (first_spread * second_spread)
+def seeds_text(seeds: Sequence) -> str:
+    """ "task seed 114" or "task seeds 86, 102 and 104"."""
+    return f"task seed{'s' if len(seeds) > 1 else ''} {joined(seeds)}"
 
 
 def problem_label(descriptor: Dict) -> str:
@@ -1171,6 +1191,16 @@ def describe_failures(descriptors: Sequence[Dict], indices: Sequence[int], outco
             log_ratios = [number(outcome["final_validation_log_ratio"][index]) for index in group_indices]
             parts.append(f"{label}: r = {joined(log_ratios)}")
     return "; ".join(parts)
+
+
+def summary_failures_text(descriptors: Sequence[Dict], summary: Dict) -> str:
+    """The failing problems of one set of a ``failure_summary``, as ``describe_failures`` writes them."""
+    entries = summary["failing_problems"]
+    outcome = {
+        "final_validation_log_ratio": {index: log_ratio for index, log_ratio, _ in entries},
+        "diverged": {index: diverged for index, _, diverged in entries},
+    }
+    return describe_failures(descriptors, [entry[0] for entry in entries], outcome)
 
 
 class RecordedRun:
@@ -1677,19 +1707,24 @@ def block_curvature(record: Record) -> str:
     )
 
 
+def cap_unit(outcome: Dict, ts_indices: Sequence[int], fixed_weighting: Dict) -> tuple:
+    """u of Table 6 for the rule of ``outcome`` on the selection problems: the change of the selection value when
+    one TS selection problem goes from the median r of the rule's other TS problems to the cap. Returns u, the TS
+    indices on which the rule fails, that median and the weight of one TS problem in the selection value."""
+    failing = [index for index in failing_indices(outcome) if index in ts_indices]
+    typical = median([outcome["final_validation_log_ratio"][index] for index in ts_indices if index not in failing])
+    family_count = len(fixed_weighting["scale"])
+    scale = fixed_weighting["scale"][TEACHER_STUDENT]["final_validation_log_ratio"]
+    weight = 1.0 / (family_count * len(ts_indices) * scale)
+    return (ure.LOG_RATIO_CAP - typical) * weight, failing, typical, weight
+
+
 def candidate_units(run: RecordedRun) -> Dict:
     """The selection values of the evolved candidates of a failed run in units of the change that one TS selection
     problem at the cap makes, counted from the value that the kept rule would have with its failing TS problems at
     the median of its other TS problems."""
     outcome = run.outcome(EVOLVED, "selection")
-    ts_indices = run.ts_indices("selection")
-    failing = [index for index in failing_indices(outcome) if index in ts_indices]
-    others = [outcome["final_validation_log_ratio"][index] for index in ts_indices if index not in failing]
-    typical = median(others)
-    family_count = len(run.selection["fixed_weighting"]["scale"])
-    scale = run.selection["fixed_weighting"]["scale"][TEACHER_STUDENT]["final_validation_log_ratio"]
-    weight = 1.0 / (family_count * len(ts_indices) * scale)
-    unit = (ure.LOG_RATIO_CAP - typical) * weight
+    unit, failing, typical, weight = cap_unit(outcome, run.ts_indices("selection"), run.selection["fixed_weighting"])
     kept_value = outcome["selection_value"]
     base = kept_value - sum(outcome["final_validation_log_ratio"][index] - typical for index in failing) * weight
     values = run.method(EVOLVED)["selection_values"]
@@ -1777,12 +1812,49 @@ def block_ablation(record: Record) -> str:
             for ablation, label in zip(ABLATIONS, ("first variant", "second variant", "third variant"))
         ]
     )
+    other_runs = record.runs_where(failed=False, confirmatory_only=False)
+    second_failures, first_too = [], []
+    for run in other_runs:
+        variants = run.ablated["variants"]
+        if variants[ABLATIONS[1]]["selection"]["valid"]:
+            continue
+        descriptors = run.problems("selection")
+        failing = variants[ABLATIONS[1]]["selection"]["failing_problems"]
+        failure_text = (
+            f"all {len(descriptors)} selection problems"
+            if len(failing) == len(descriptors)
+            else summary_failures_text(descriptors, variants[ABLATIONS[1]]["selection"])
+        )
+        second_failures.append(f"at {run.label}{' it fails' if not second_failures else ''} on {failure_text}")
+        if not variants[ABLATIONS[0]]["selection"]["valid"]:
+            first_too.append(run.label)
+    second_meta_invalid = [
+        run.label for run in other_runs if not run.ablated["variants"][ABLATIONS[1]]["meta_training"]["valid"]
+    ]
+    third_invalid = [run.label for run in other_runs if not run.ablated["variants"][ABLATIONS[2]]["selection"]["valid"]]
+    other_text = (
+        f"In the {len(other_runs)} runs with a valid evolved candidate, whose selected rule is valid on its selection"
+        " problems, the second variant is "
+        + (
+            f"not valid there in {len(second_failures)}: {'; '.join(second_failures)}."
+            if second_failures
+            else "valid there in all of them."
+        )
+        + (f" The first variant is not valid there either at {joined(first_too)}." if first_too else "")
+        + " The second variant is"
+        + (
+            f" not valid on the meta-training problems at {joined(second_meta_invalid)}"
+            if second_meta_invalid
+            else " valid on the meta-training problems in all of them"
+        )
+        + f", and the third variant is not valid on the selection problems in {len(third_invalid)} of the"
+        f" {len(other_runs)} ({joined(third_invalid)})."
+    )
     return (
         table(header, rows)
-        + f"\n\nThe variants fail on exactly the problems of the kept rule in {counts}. The second variant of each"
-        " kept rule (`ablate.json.gz` `variants.inputs_disconnected_and_biases_zero.rule`):\n\n```text\n"
-        + "\n".join(formulas)
-        + "\n```"
+        + f"\n\nThe variants fail on exactly the problems of the kept rule in {counts}. {other_text} The second"
+        " variant of each kept rule (`ablate.json.gz` `variants.inputs_disconnected_and_biases_zero.rule`):"
+        "\n\n```text\n" + "\n".join(formulas) + "\n```"
     )
 
 
@@ -1803,6 +1875,7 @@ def block_step_scale(record: Record) -> str:
                 factor_text(evolved_margin),
                 factor_text(largest_valid_factor_below_one(evolved, "selection")) if run.failed() else "-",
                 factor_text(nesterov_margin),
+                factor_text(scale_margins(run, "nesterov_random_search", "selection")),
                 factor_text(scale_margins(run, "momentum_random_search")),
                 number(evolved_margin / nesterov_margin, 2),
             ]
@@ -1813,10 +1886,42 @@ def block_step_scale(record: Record) -> str:
         "evolved: largest f valid on meta-training",
         "evolved: largest f below 1 valid on selection",
         "nesterov_random_search: largest f valid on meta-training",
+        "nesterov_random_search: largest f valid on selection",
         "momentum_random_search: largest f valid on meta-training",
-        "evolved / nesterov_random_search",
+        "evolved / nesterov_random_search, on meta-training",
     ]
     return table(header, rows)
+
+
+def invalid_factors_below_one(summaries_by_factor: Dict[str, Dict], set_name: str) -> List[float]:
+    return sorted(
+        float(key)
+        for key, summary in summaries_by_factor.items()
+        if float(key) < 1.0 and not summary[set_name]["valid"]
+    )
+
+
+def valid_again_above_one(summaries_by_factor: Dict[str, Dict], set_name: str) -> Optional[tuple]:
+    """For a rule whose validity on the set changes more than once among the factors from 1 upward: the factors
+    at which it is not valid before the last factor at which it is, and the factors at which it is valid after
+    the first at which it is not; None otherwise."""
+    validity = [
+        (factor, summaries_by_factor[factor_key(factor)][set_name]["valid"])
+        for factor in sorted(float(key) for key in summaries_by_factor)
+        if factor >= 1.0
+    ]
+    first_invalid = next((factor for factor, valid in validity if not valid), None)
+    if first_invalid is None:
+        return None
+    valid_after = [factor for factor, valid in validity if valid and factor > first_invalid]
+    if not valid_after:
+        return None
+    invalid_before = [factor for factor, valid in validity if not valid and factor < max(valid_after)]
+    return invalid_before, valid_after
+
+
+def factors_text(factors: Sequence[float]) -> str:
+    return joined([f"{factor:g}" for factor in factors])
 
 
 def block_step_scale_facts(record: Record) -> str:
@@ -1840,22 +1945,119 @@ def block_step_scale_facts(record: Record) -> str:
     failed_confirmatory = [run for run in failed_runs if run.is_confirmatory]
     other_confirmatory = [run for run in other_runs if run.is_confirmatory]
 
-    def margins(group, method):
-        return [scale_margins(run, method) for run in group]
+    def margins(group, method, set_name="meta_training"):
+        return [scale_margins(run, method, set_name) for run in group]
 
-    def ratios(group):
+    def evolved_to_nesterov(group):
         return [scale_margins(run, EVOLVED) / scale_margins(run, "nesterov_random_search") for run in group]
 
+    def nesterov_meta_training_to_selection(group):
+        return [
+            scale_margins(run, "nesterov_random_search") / scale_margins(run, "nesterov_random_search", "selection")
+            for run in group
+        ]
+
+    def p_values(statistic) -> str:
+        """The test of the failed runs against the others over all runs and over the confirmatory runs."""
+        return (
+            f"p = {p_value(mann_whitney_p(statistic(failed_runs), statistic(other_runs)))}; over the"
+            f" {len(failed_confirmatory) + len(other_confirmatory)} confirmatory runs, {len(failed_confirmatory)}"
+            f" against {len(other_confirmatory)}, p ="
+            f" {p_value(mann_whitney_p(statistic(failed_confirmatory), statistic(other_confirmatory)))}"
+        )
+
     below_one = {}
+    valid_up_to_it = 0
     for run in failed_runs:
-        factor = largest_valid_factor_below_one(run.scaled["rules"][EVOLVED]["by_factor"], "selection")
+        by_factor = run.scaled["rules"][EVOLVED]["by_factor"]
+        factor = largest_valid_factor_below_one(by_factor, "selection")
         below_one.setdefault(factor, []).append(run.label)
+        valid_below_one = {
+            float(key) for key, summary in by_factor.items() if float(key) < 1.0 and summary["selection"]["valid"]
+        }
+        valid_up_to_it += factor is not None and valid_below_one == {
+            float(grid_factor) for grid_factor in record.factors if grid_factor <= factor
+        }
     below_one_text = "; ".join(
         f"{factor_text(factor)} at {joined(seeds)}" for factor, seeds in sorted(below_one.items(), reverse=True)
     )
+    # Selected rules that are valid on their selection problems at f = 1 but not at a factor below 1.
+    not_monotone, deciding = [], []
+    for method in COMPARED_METHODS:
+        for run in runs:
+            by_factor = run.scaled["rules"][method]["by_factor"]
+            if not by_factor[factor_key(1.0)]["selection"]["valid"]:
+                continue
+            factors = invalid_factors_below_one(by_factor, "selection")
+            if not factors:
+                continue
+            not_monotone.append((method, run, factors))
+            for factor in factors:
+                entries = by_factor[factor_key(factor)]["selection"]["failing_problems"]
+                deciding.append((method, run, [run.problems("selection")[entry[0]] for entry in entries]))
+    method_texts = []
+    for method in COMPARED_METHODS:
+        name = "the best tuned seed rule" if method == BEST_TUNED_SEED else method
+        cases = [
+            f"{run.task_seed} ({'pilot; ' if not run.is_confirmatory else ''}at {factors_text(factors)})"
+            for entry_method, run, factors in not_monotone
+            if entry_method == method
+        ]
+        method_texts.append(f"{name}: {joined(cases)}" if cases else f"{name}: none")
+    one_ts_problem = all(len(problems) == 1 and problems[0]["family"] == TEACHER_STUDENT for *_, problems in deciding)
+    if one_ts_problem:
+        exceptions = sorted(
+            {
+                (method, run.label, problems[0]["input_dimension"])
+                for method, run, problems in deciding
+                if problems[0]["input_dimension"] != 1
+            }
+        )
+        deciding_text = "At each of these factors the rule fails on one TS selection problem, with d = 1" + (
+            " except for "
+            + joined([f"{method} at {label} (d = {dimension})" for method, label, dimension in exceptions])
+            if exceptions
+            else ""
+        )
+    else:
+        deciding_text = "At these factors the rules fail on " + joined(
+            [f"{problem_label(problem)}" for *_, problems in deciding for problem in problems]
+        )
+    # The evolved cases that fail at f = 1.1 on a problem on which they fail below 1.
+    evolved_cases = [(run, factors) for method, run, factors in not_monotone if method == EVOLVED]
+    same_problem_at_1_1 = []
+    for run, factors in evolved_cases:
+        by_factor = run.scaled["rules"][EVOLVED]["by_factor"]
+        below = {
+            entry[0] for factor in factors for entry in by_factor[factor_key(factor)]["selection"]["failing_problems"]
+        }
+        above = {entry[0] for entry in by_factor[factor_key(1.1)]["selection"]["failing_problems"]}
+        same_problem_at_1_1.append(bool(below & above))
+    new_candidates = [candidate for search in record.new_searches for candidate in search.candidates]
+    new_valid_at_one = [
+        candidate for candidate in new_candidates if candidate["scaled"][factor_key(1.0)]["selection"]["valid"]
+    ]
+    new_losing = [
+        candidate for candidate in new_valid_at_one if invalid_factors_below_one(candidate["scaled"], "selection")
+    ]
+    above_one = []
+    for set_name, set_text in (("selection", "selection"), ("meta_training", "meta-training")):
+        for run in runs:
+            result = valid_again_above_one(run.scaled["rules"][EVOLVED]["by_factor"], set_name)
+            if result is not None:
+                invalid_before, valid_after = result
+                above_one.append(
+                    f"on the {set_text} problems at {run.label} (valid at {factors_text(valid_after)}, not at"
+                    f" {factors_text(invalid_before)})"
+                )
     invalid_somewhere = set(invalid_at[1.1]) | set(invalid_at[1.2]) | set(invalid_at[1.3])
     wide_margin = [run for run in other_runs if scale_margins(run, EVOLVED) >= 1.3]
     narrow_other = [run for run in other_runs if scale_margins(run, EVOLVED) < 1.3]
+    nesterov_selection_above = [
+        run.label
+        for run in runs
+        if scale_margins(run, "nesterov_random_search", "selection") > scale_margins(run, "nesterov_random_search")
+    ]
     lines = [
         f"- The selected evolved rule (the kept one in the failed runs) is not valid on its meta-training problems at"
         f" f = 1.1 in {len(invalid_at[1.1])} of the {len(runs)} runs, at 1.2 in {len(invalid_at[1.2])} and at 1.3 in"
@@ -1863,53 +2065,72 @@ def block_step_scale_facts(record: Record) -> str:
         " grid at which it is valid there, its meta-training selection value is lowest at f = 1 in"
         f" {lowest_at_one} of the {len(runs)} runs.",
         "- The largest factor of the grid below 1 at which the kept rule of a failed run is valid on its selection"
-        f" problems: {below_one_text}.",
+        f" problems: {below_one_text}. "
+        + (
+            "In each failed run"
+            if valid_up_to_it == len(failed_runs)
+            else f"In {valid_up_to_it} of the {len(failed_runs)} failed runs"
+        )
+        + " the kept rule is valid there at every factor of the grid up to that one and at none between it and 1.",
+        "- Of the selected rules that are valid on their selection problems at f = 1, these are not valid there at"
+        f" one or more factors of the grid below 1: {'; '.join(method_texts)}. {deciding_text}. The evolved rules"
+        f" among them fail at f = 1.1 too on a problem on which they fail below 1 in {sum(same_problem_at_1_1)} of"
+        f" the {len(evolved_cases)}. Of the {len(new_valid_at_one)} candidates of the new searches that are valid on"
+        f" their selection problems at f = 1, {len(new_losing) if new_losing else 'none'}"
+        f" lose{'s' if len(new_losing) < 2 else ''} that validity at a factor of the grid below 1.",
+        "- Above f = 1 the selected evolved rule is valid again after a factor at which it is not valid "
+        + (f"in {len(above_one)} cases: {joined(above_one)}" if above_one else "in no run")
+        + ".",
         f"- The largest f valid on meta-training of the evolved rule is {factor_range(margins(failed_runs, EVOLVED))}"
         f" in the {len(failed_runs)} failed runs, {factor_range(margins(narrow_other, EVOLVED))} in"
         f" {len(narrow_other)} of the {len(other_runs)} others and {factor_range(margins(wide_margin, EVOLVED))} in"
-        f" {joined(seeds_of(wide_margin))} (two-sided Mann-Whitney U test of the {len(failed_runs)} against the"
-        f" {len(other_runs)} p = {p_value(mann_whitney_p(margins(failed_runs, EVOLVED), margins(other_runs, EVOLVED)))}"
-        ";"
-        f" over the {len(failed_confirmatory) + len(other_confirmatory)} confirmatory runs p ="
-        f" {p_value(mann_whitney_p(margins(failed_confirmatory, EVOLVED), margins(other_confirmatory, EVOLVED)))}).",
+        f" {joined(seeds_of(wide_margin))}. Two-sided exact permutation Mann-Whitney U test, with midranks for ties"
+        f" and p twice the smaller tail probability, of the {len(failed_runs)} failed runs against the"
+        f" {len(other_runs)} others: {p_values(lambda group: margins(group, EVOLVED))}. The tests below are the same.",
     ]
     for method in ("nesterov_random_search", "momentum_random_search"):
-        failed_margins, other_margins = margins(failed_confirmatory, method), margins(other_confirmatory, method)
         lines.append(
             f"- The largest f valid on meta-training of the selected {method} rule is"
-            f" {factor_range(failed_margins)} in the {len(failed_confirmatory)} failed confirmatory runs and"
-            f" {factor_range(other_margins)} in the {len(other_confirmatory)} others (p ="
-            f" {p_value(mann_whitney_p(failed_margins, other_margins))})."
+            f" {factor_range(margins(failed_runs, method))} in the {len(failed_runs)} failed runs and"
+            f" {factor_range(margins(other_runs, method))} in the {len(other_runs)} others"
+            f" ({p_values(lambda group: margins(group, method))})."
         )
-    lines.append(
-        f"- The ratio of the two margins, evolved to nesterov_random_search, is {value_range(ratios(failed_runs), 2)}"
-        f" in the {len(failed_runs)} failed runs and {value_range(ratios(other_runs), 2)} in the {len(other_runs)}"
-        f" others (p = {p_value(mann_whitney_p(ratios(failed_runs), ratios(other_runs)))})."
+    lines.extend(
+        [
+            "- The ratio of the two margins on meta-training, evolved to nesterov_random_search, is"
+            f" {value_range(evolved_to_nesterov(failed_runs), 2)} in the {len(failed_runs)} failed runs and"
+            f" {value_range(evolved_to_nesterov(other_runs), 2)} in the {len(other_runs)} others"
+            f" ({p_values(evolved_to_nesterov)}).",
+            "- The largest f valid on selection of the selected nesterov_random_search rule is"
+            f" {factor_range(margins(failed_runs, 'nesterov_random_search', 'selection'))} in the"
+            f" {len(failed_runs)} failed runs and {factor_range(margins(other_runs, 'nesterov_random_search', 'selection'))}"
+            f" in the {len(other_runs)} others; it is larger than the largest f valid on meta-training of the same rule"
+            f" in {len(nesterov_selection_above)} runs ({joined(nesterov_selection_above)}). The ratio of the two"
+            " margins of this rule, meta-training to selection, is"
+            f" {value_range(nesterov_meta_training_to_selection(failed_runs), 2)} in the {len(failed_runs)} failed runs"
+            f" and {value_range(nesterov_meta_training_to_selection(other_runs), 2)} in the {len(other_runs)} others"
+            f" ({p_values(nesterov_meta_training_to_selection)}).",
+        ]
     )
     return "\n".join(lines)
 
 
-def candidate_correlation(search: NewSearch) -> float:
-    """Median over the pairs of candidates of the Pearson correlation of their final validation log ratios on
-    the TS selection problems on which no candidate fails."""
-    failing_anywhere = set()
-    for candidate in search.candidates:
-        failing_anywhere.update(failing_indices(candidate["selection"]))
-    indices = [
+def failing_sets(search: NewSearch) -> List[tuple]:
+    """The distinct sets of selection problems on which the candidates of a search fail (empty for a valid one)."""
+    return sorted({tuple(failing_indices(candidate["selection"])) for candidate in search.candidates})
+
+
+def span_in_units(search: NewSearch) -> float:
+    """The span of the selection values of the candidates of a search in units u of Table 6, with the first
+    candidate as the kept rule."""
+    ts_indices = [
         index
         for index, descriptor in enumerate(search.problems("selection"))
-        if descriptor["family"] == TEACHER_STUDENT and index not in failing_anywhere
+        if descriptor["family"] == TEACHER_STUDENT
     ]
-    vectors = [
-        [candidate["selection"]["final_validation_log_ratio"][index] for index in indices]
-        for candidate in search.candidates
-    ]
-    correlations = [
-        pearson_correlation(vectors[first], vectors[second])
-        for first in range(len(vectors))
-        for second in range(first + 1, len(vectors))
-    ]
-    return median(correlations)
+    unit, *_ = cap_unit(search.candidates[0]["selection"], ts_indices, search.record["fixed_weighting"])
+    values = search.selection["selection_values"]
+    return (max(values) - min(values)) / unit
 
 
 def largest_ts_eigenvalue(descriptors: Sequence[Dict]) -> float:
@@ -1946,7 +2167,8 @@ def block_new_searches(record: Record) -> str:
                 search.ts_dimension_count("selection", 1),
                 number(largest_ts_eigenvalue(search.problems("meta_training")), 2),
                 joined(common) if common else "-",
-                number(candidate_correlation(search), 4),
+                len(failing_sets(search)),
+                number(span_in_units(search), 2),
                 scaled_selection,
                 scaled_meta,
             ]
@@ -1959,7 +2181,8 @@ def block_new_searches(record: Record) -> str:
         "TS selection problems with d = 1",
         "largest eigenvalue of the TS meta-training problems",
         "selection problems on which all 10 fail (d, eigenvalue)",
-        "median pairwise Pearson r",
+        "distinct sets of selection problems on which the 10 fail",
+        "span of the 10 selection values in units u",
         "valid on selection at f = 0.7",
         "valid on meta-training at f = 0.7",
     ]
@@ -1967,9 +2190,10 @@ def block_new_searches(record: Record) -> str:
         table(header, rows)
         + "\n\nEigenvalue: the largest eigenvalue of the Hessian of the validation loss at the initial parameters of a"
         " TS problem (`problem_sets.<set>.problems[].initial_validation_hessian_largest_eigenvalue`), and of the"
-        " Hessian of the training loss of an LS problem. Pearson r: the median over the 45 pairs of candidates of"
-        " the correlation of their final validation log ratios on the TS selection problems on which no candidate"
-        " fails."
+        " Hessian of the training loss of an LS problem. Distinct sets: the number of distinct sets of selection"
+        " problems on which the candidates fail, the empty set of a valid candidate included. u: the change of the"
+        " selection value when one TS selection problem goes from the median r of the first candidate's other TS"
+        " selection problems to the cap, as in Table 6."
     )
 
 
@@ -2002,7 +2226,11 @@ def block_new_search_facts(record: Record) -> str:
                     divergences += 1
                 else:
                     rises.append(outcome["final_validation_log_ratio"][index])
-    correlations = [candidate_correlation(search) for search in searches]
+    same_set = [search for search in searches if len(failing_sets(search)) == 1]
+    same_set_failed = [search for search in same_set if search.failed]
+    several_sets = [search for search in searches if len(failing_sets(search)) > 1]
+    spans = {search.task_seed: span_in_units(search) for search in searches}
+    wide = [search for search in searches if spans[search.task_seed] >= 1.0]
     candidate_count = sum(len(search.candidates) for search in searches)
     all_candidates = [candidate for search in searches for candidate in search.candidates]
     scaled_rows = []
@@ -2038,7 +2266,7 @@ def block_new_search_facts(record: Record) -> str:
         at_one = median([c["scaled"]["1.0"]["meta_training"]["selection_value"] for c in search.candidates])
         at_smaller = median([c["scaled"]["0.7"]["meta_training"]["selection_value"] for c in search.candidates])
         cost.append(at_smaller - at_one)
-    window_rows = []
+    window_rows, failed_with_window = [], []
     for search in failed:
         valid_pairs = sum(
             window["selection"]["valid"] for candidate in search.candidates for window in candidate["windows"].values()
@@ -2049,6 +2277,21 @@ def block_new_search_facts(record: Record) -> str:
         )
         pair_count = sum(len(candidate["windows"]) for candidate in search.candidates)
         window_rows.append(f"{search.task_seed}: {valid_candidates} candidates, {valid_pairs} of {pair_count} pairs")
+        if valid_candidates:
+            failed_with_window.append(search.task_seed)
+    empty_windows = [
+        f"{search.task_seed} at offset{'s' if len(offsets) > 1 else ''} {joined(offsets)}"
+        for search in searches
+        if not search.failed
+        for offsets in [
+            [
+                int(offset)
+                for offset in search.record["offsets"]
+                if not any(candidate["windows"][str(offset)]["selection"]["valid"] for candidate in search.candidates)
+            ]
+        ]
+        if offsets
+    ]
     ablation_same = [
         search.task_seed
         for search in failed
@@ -2067,8 +2310,14 @@ def block_new_search_facts(record: Record) -> str:
         f" searches, {pair_kinds['d = 1']} are on TS problems with d = 1, {pair_kinds['d = 2']} with d = 2,"
         f" {pair_kinds['d = 3 to 10']} with d = 3 to 10 and {pair_kinds['LS']} on LS problems; {divergences} are"
         f" divergences and the rises without divergence have r from {value_range(rises)}.",
-        f"- The median pairwise Pearson correlation of the candidates' r on the TS selection problems on which no"
-        f" candidate fails is {value_range(correlations, 4)} per search.",
+        f"- The 10 candidates of a search fail on the same set of selection problems in {len(same_set)} of the"
+        f" {len(searches)} searches ({len(same_set_failed)} of the {len(failed)} without a valid candidate); at"
+        f" {seeds_text(seeds_of(several_sets))} they fail on"
+        f" {integer_range([len(failing_sets(search)) for search in several_sets])} distinct sets. The span of their"
+        f" selection values is {value_range(list(spans.values()), 2)} units u; it is 1 unit or more at"
+        f" {joined([search.task_seed for search in wide])}, of which"
+        f" {joined([search.task_seed for search in wide if search.failed]) or 'none'}"
+        f" {'is' if sum(search.failed for search in wide) == 1 else 'are'} without a valid candidate.",
         f"- In {len(with_common_failure)} of the {len(failed)} searches without a valid candidate one or more"
         " selection problems make all 10 candidates fail. With the inputs parameter, loss, previous_loss and step"
         " disconnected and every bias 0 (`candidates[].ablated.inputs_disconnected_and_biases_zero`), every"
@@ -2080,11 +2329,14 @@ def block_new_search_facts(record: Record) -> str:
         f" {sum(value > 0 for value in cost)} of the {len(searches)} searches, by {number(median(cost), 2)} in the"
         f" median search ({value_range(cost, 2)}).",
         f"- {not_monotone_count} candidates that are valid on their meta-training problems at f = 1 and at 0.5 are not"
-        f" valid there at 0.7 (task seed{'s' if len(not_monotone) > 1 else ''} {joined(not_monotone)}): validity is"
-        " not monotone in f.",
+        f" valid there at 0.7 ({seeds_text(not_monotone)}): validity is not monotone in f.",
         f"- Valid on the selection problems in at least one of the {len(searches[0].record['offsets'])} shifted"
         " windows (`candidates[].windows`), in the searches without a valid candidate:"
-        f" {'; '.join(window_rows)}.",
+        f" {'; '.join(window_rows)}. In {len(failed_with_window)} of these {len(failed)} searches"
+        f" ({joined(failed_with_window)}) one or more candidates are valid on the selection problems in one or more"
+        f" shifted windows. Of the {len(searches) - len(failed)} searches with a valid candidate,"
+        f" {len(empty_windows)} {'has' if len(empty_windows) == 1 else 'have'} a shifted window in which no"
+        f" candidate is valid there{' (' + '; '.join(empty_windows) + ')' if empty_windows else ''}.",
         "",
         "Table 8 (computed, `candidates[].scaled`). The candidates of the new searches with their update multiplied"
         " by f (`update_rule_graph.scale_update`).",
@@ -2149,9 +2401,9 @@ def block_meta_training_coverage(record: Record) -> str:
     lines = [
         f"- {texts[0]}; {texts[1]}.",
         "- No valid candidate although the TS meta-training problems hold one with d = 1 (recorded runs and new"
-        f" searches): task seeds {joined(failed_with_d1_meta)}.",
+        f" searches): {seeds_text(failed_with_d1_meta) if failed_with_d1_meta else 'none'}.",
         "- No valid candidate although no TS selection problem has d = 1: "
-        + (f"task seeds {joined(failed_without_d1_selection)}." if failed_without_d1_selection else "none."),
+        + (f"{seeds_text(failed_without_d1_selection)}." if failed_without_d1_selection else "none."),
         f"- With d drawn uniformly from 1 to 10, {meta_count} TS problems hold none with d = 1 with probability"
         f" 0.9^{meta_count} = {0.9 ** meta_count:.2f}.",
     ]
@@ -2191,13 +2443,41 @@ def block_windows(record: Record) -> str:
     failed_counts = [(run, len(valid_windows(run, EVOLVED))) for run in failed_runs]
     other_counts = [(run, len(shifted_offsets) - len(valid_windows(run, EVOLVED))) for run in other_runs]
     pair_count = len(runs) * len(shifted_offsets)
-    comparator_texts = []
+    comparator_texts, conditioned_texts = [], []
     for method in COMPARED_METHODS:
         invalid = sum(len(shifted_offsets) - len(valid_windows(run, method)) for run in runs)
+        valid_at_zero = [run for run in runs if run.windows["rules"][method]["by_offset"]["0"]["selection"]["valid"]]
+        invalid_after_valid = sum(len(shifted_offsets) - len(valid_windows(run, method)) for run in valid_at_zero)
         name = "the best tuned seed rule" if method == BEST_TUNED_SEED else method
         comparator_texts.append(f"{invalid} for {name}")
+        conditioned_texts.append(
+            f"{invalid_after_valid} of {len(valid_at_zero) * len(shifted_offsets)} for {name}"
+            f" ({len(valid_at_zero)} runs)"
+        )
+    matched_texts = []
+    for method in COMPARED_METHODS[1:]:
+        both_valid = [
+            run
+            for run in runs
+            if all(run.windows["rules"][name]["by_offset"]["0"]["selection"]["valid"] for name in (EVOLVED, method))
+        ]
+        evolved_count = sum(len(shifted_offsets) - len(valid_windows(run, EVOLVED)) for run in both_valid)
+        method_count = sum(len(shifted_offsets) - len(valid_windows(run, method)) for run in both_valid)
+        name = "the best tuned seed rule" if method == BEST_TUNED_SEED else method
+        matched_texts.append(
+            f"{evolved_count} against {method_count} of {len(both_valid) * len(shifted_offsets)} for {name}"
+        )
     meta_invalid = sum(len(shifted_offsets) - len(valid_windows(run, EVOLVED, "meta_training")) for run in runs)
     offsets_text = joined([str(offset) for offset in shifted_offsets])
+    # Kept rules of the failed runs that are valid on their selection problems at f = 0.9 or in a shifted window.
+    at_smaller_step = [
+        run.label
+        for run in failed_runs
+        if run.scaled["rules"][EVOLVED]["by_factor"][factor_key(0.9)]["selection"]["valid"]
+    ]
+    in_window = [run.label for run, count in failed_counts if count]
+    either = [run.label for run in failed_runs if run.label in set(at_smaller_step) | set(in_window)]
+    neither = [run.label for run in failed_runs if run.label not in either]
     lines = [
         f"- Of the {d1_count} TS selection problems with d = 1 of the {len(runs)} runs, the selected evolved rule fails"
         f" in all {window_count} windows on {window_counts[window_count]}, in none on {window_counts[0]} and in"
@@ -2216,8 +2496,15 @@ def block_windows(record: Record) -> str:
         + "; ".join(f"{run.label}: {count}" for run, count in other_counts)
         + f" ({sum(count for _, count in other_counts)} of {len(other_runs) * len(shifted_offsets)}).",
         f"- Of the {pair_count} (run, shifted window) pairs, the selected rule is not valid on the selection problems"
-        f" in {joined(comparator_texts)}. The evolved rule is not valid on its meta-training problems in"
-        f" {meta_invalid} of them.",
+        f" in {joined(comparator_texts)}. These counts include the runs in which the rule is not valid there at"
+        " offset 0 either, the failed runs of the evolved search among them. Counted over the runs in which the"
+        f" rule is valid there at offset 0, the pairs are {joined(conditioned_texts)}. Over the runs in which both"
+        " the selected evolved rule and the other rule are valid there at offset 0, the pairs in which the evolved"
+        f" rule is not valid against those in which the other rule is not: {joined(matched_texts)}. The evolved rule"
+        f" is not valid on its meta-training problems in {meta_invalid} of the {pair_count} pairs.",
+        f"- The kept rule of a failed run is valid on its selection problems at f = 0.9 at {joined(at_smaller_step)}"
+        f" and in a shifted window at {joined(in_window)}: one or the other holds in {len(either)} of the"
+        f" {len(failed_runs)} failed runs ({joined(either)}) and neither in {len(neither)} ({joined(neither)}).",
     ]
     return "\n".join(lines)
 
@@ -2286,6 +2573,7 @@ def block_comparators_held_out(record: Record) -> str:
 def block_sgd_random_search(record: Record) -> str:
     rows = []
     between = []
+    passing_above_by_run = []
     for run in record.runs:
         if not run.failed("sgd_random_search"):
             continue
@@ -2320,6 +2608,16 @@ def block_sgd_random_search(record: Record) -> str:
         ]
         if failing_ls_eigenvalues and max(meta_ls) < 2.0 / learning_rate < min(failing_ls_eigenvalues):
             between.append(run.task_seed)
+        passing_above = [
+            f"LS {descriptors[index]['index_in_family']}"
+            f" ({number(descriptors[index]['training_loss_largest_hessian_eigenvalue'], 2)},"
+            f" r = {number(outcome['final_validation_log_ratio'][index])})"
+            for index in run.family_indices("selection", LEAST_SQUARES)
+            if descriptors[index]["training_loss_largest_hessian_eigenvalue"] > 2.0 / learning_rate
+            and index not in failing_indices(outcome)
+        ]
+        if passing_above:
+            passing_above_by_run.append(f"at {run.label} {joined(passing_above)}")
         rows.append(
             [
                 run.label,
@@ -2341,7 +2639,9 @@ def block_sgd_random_search(record: Record) -> str:
     return (
         table(header, rows)
         + f"\n\nIn {len(between)} of the {len(rows)} runs 2 / η lies above the largest eigenvalue of the LS"
-        " meta-training problems and below that of every LS selection problem on which the rule fails."
+        " meta-training problems and below that of every LS selection problem on which the rule fails. LS selection"
+        " problems whose eigenvalue lies above 2 / η and on which the rule does not fail at 30 steps (eigenvalue, r): "
+        + ("; ".join(passing_above_by_run) + ", none in the other runs." if passing_above_by_run else "none.")
     )
 
 
@@ -2438,14 +2738,18 @@ def block_settings(record: Record) -> str:
         f"The {len(record.confirmatory_runs)} confirmatory runs (task seeds"
         f" {integer_range(seeds_of(record.confirmatory_runs))}) and the {len(record.pilot_runs)} pilot runs"
         f" ({integer_range(seeds_of(record.pilot_runs))}) share these"
-        f" settings (`protocol.json` `arguments`), and so do the {len(record.new_searches)} new searches"
-        f" (`settings`): {shared['steps']} steps, a long-horizon check at {shared['long_horizon_steps']} steps,"
-        f" training families {families}, held-out family {held_out_families},"
+        f" settings (`protocol.json` `arguments`): {shared['steps']} steps, a long-horizon check at"
+        f" {shared['long_horizon_steps']} steps, training families {families}, held-out family {held_out_families},"
         f" {shared['meta_training_problems']} meta-training, {shared['selection_problems']} selection,"
         f" {shared['held_out_problems']} held-out and {shared['retuning_problems']} retuning problems per family,"
         f" a population of {shared['population_size']}, {shared['rules_per_search']} rules per search,"
         f" {shared['selection_candidates']} selection candidates per method, the objective"
-        f" `{shared['selection_objective']}` and the `{shared['scoring_path']}` scoring path. In `{config_file_name}`"
+        f" `{shared['selection_objective']}` and the `{shared['scoring_path']}` scoring path. The"
+        f" {len(record.new_searches)} new searches (`settings`) have the same values of these settings apart from"
+        " the long-horizon check, which they do not run. They draw the four problem sets with"
+        " `evolve_update_rules.draw_problem_sets`, as a run does, run the seed tuning and the evolved search and no"
+        " other method, and score their candidates on the meta-training and selection problems only, with no"
+        f" held-out scoring. In `{config_file_name}`"
         f" `pop_size` is {config_value(config_file_name, 'pop_size')} and `compatibility_threshold` is"
         f" {config_value(config_file_name, 'compatibility_threshold')}. A streaming problem trains at step t on"
         f" batch t of a pool of {upr.STREAMING_POOL_STEPS} batches of {upr.STREAMING_BATCH_SIZE} samples"

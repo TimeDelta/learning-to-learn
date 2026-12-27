@@ -87,6 +87,34 @@ def test_the_generated_blocks_of_the_note_agree_with_the_record(capsys):
     assert status == 0, capsys.readouterr().out
 
 
+@pytest.mark.parametrize(
+    "first, second",
+    [
+        # the largest f valid on meta-training of the selected nesterov_random_search rule (Table 9 of the note) in
+        # the 9 failed confirmatory runs and in the 11 others: many ties
+        (
+            [2.0, 1.4, 2.0, 1.4, 1.5, 2.0, 1.75, 1.75, 1.75],
+            [1.1, 1.5, 1.1, 1.1, 1.2, 1.2, 1.1, 1.0, 1.0, 1.1, 1.1],
+        ),
+        ([0.3, 1.2, 2.5, 0.7, 1.9], [1.0, 0.1, 3.3, 2.2, 0.4, 1.4]),
+        ([1.0, 1.0, 1.0], [1.0, 1.0, 1.0, 1.0]),
+    ],
+)
+def test_the_exact_mann_whitney_test_gives_the_p_value_of_scipy_enumerating_every_split(first, second):
+    import numpy
+    import scipy.stats
+
+    enumerated = scipy.stats.mannwhitneyu(
+        first, second, alternative="two-sided", method=scipy.stats.PermutationMethod(n_resamples=numpy.inf)
+    ).pvalue
+    assert math.isclose(exploration.mann_whitney_p(first, second), enumerated, rel_tol=1e-9)
+
+
+def test_a_new_search_record_holds_no_wall_time():
+    for path in sorted((RECORD_DIRECTORY / "new_searches").glob("*.json.gz")):
+        assert "seconds" not in exploration.read_json_file(str(path)), path.name
+
+
 def test_tables_check_finds_a_changed_number(tmp_path, capsys):
     note_text = NOTE.read_text(encoding="utf-8")
     changed_text, count = re.subn(
