@@ -196,8 +196,11 @@ The rule, fixed now, before the gate runs:
   `noisy_regression_streaming` is added if it is an eligible held-out family and not a training family. If still none,
   the runs have no held-out family and the analyses of held-out families are not made.
 
-Outcome of the rule: to be filled in at the commit of the runs (section 8.1), from `eligible_training_families` and
-`eligible_held_out_families` of the gate output, with the commit that the output records (`code.git_commit`).
+Outcome of the rule, filled in at the commit of the runs (section 8.1) from `eligible_training_families` and
+`eligible_held_out_families` of the gate output, which records commit `f568759e4a51d9d6a05cce39da1b35942325dd5e`
+(`code.git_commit`): both list `noisy_regression_streaming`, `teacher_student_streaming`, `least_squares` and
+`mixture_classification_streaming`. The training families of the runs are `teacher_student_streaming` and
+`least_squares`, and the held-out family of the runs is `mixture_classification_streaming`.
 
 A small run with one training family completed every stage, and the summary script combined it. Before this document
 a small run with `--training-families least_squares --task-seed 7 --search-seed 7` and otherwise the arguments of
@@ -1202,8 +1205,8 @@ except the wall times of the pilot, which follow the pilot.
 
 | date | entry | section that plans it |
 |---|---|---|
-| to be filled in | outcome of the family rule: the training families and the held-out families, with the commit that the gate output records (`code.git_commit`) | 3 |
-| to be filled in | `results/benchmark/check_problem_families.json` added, with the SHA-256 and the size of the original and of the committed file in `results/benchmark/README.md`, as `copy_run_files.py gate` printed them | 3 |
+| 27 December 2026 | outcome of the family rule: the training families and the held-out families, with the commit that the gate output records (`code.git_commit`): training families `teacher_student_streaming` and `least_squares`, held-out family `mixture_classification_streaming`, commit `f568759e4a51d9d6a05cce39da1b35942325dd5e` | 3 |
+| 27 December 2026 | `results/benchmark/check_problem_families.json` added, with the SHA-256 and the size of the original and of the committed file in `results/benchmark/README.md`, as `copy_run_files.py gate` printed them: original 950104 bytes, SHA-256 `9bb607b7fb097920d3001ea1e1f78dfa79da151cc0671dd4590ec615d4562233`; committed file 950059 bytes, SHA-256 `5fa0ddfa692af6dbfe3abbb4232c24480aa5cc401e1bd743329f0c50da6ad458` | 3 |
 | to be filled in | the commit of the runs | 4 |
 | to be filled in | `git diff --stat` from the parent of the commit that adds this document to the commit of the runs | 4 |
 | to be filled in | the `--help` check at the commit of the runs | 4 |
