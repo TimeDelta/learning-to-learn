@@ -404,6 +404,35 @@ def test_only_a_user_name_that_the_string_held_only_inside_the_home_directory_co
     assert not copy_run_files.PathCheck([], []).leaves_the_user_name("/someone", "someone")
 
 
+@pytest.mark.parametrize(
+    "home_directory, text, replacement",
+    [
+        ("/home/c++/someone", "x/home/c++/someone", "x/home/c++someone"),
+        ("/home/x+/someone", "a/home/x+/someone", "a/home/x+someone"),
+        ("/srv/a~/someone", "x/srv/a~/someone:x", "x/srv/a~someone:x"),
+        ("/srv/cafe\u0301/someone", "(x/srv/cafe\u0301/someone)", "(x/srv/cafe\u0301someone)"),
+    ],
+)
+def test_a_path_that_begins_inside_the_home_directory_and_leaves_the_user_name_is_refused(
+    home_directory, text, replacement, monkeypatch
+):
+    # a component of the home directory before the last ends with a character that is not a NAME_CHARACTER, so that
+    # an absolute path begins after it, inside the home directory, and is replaced by its last component
+    monkeypatch.setenv("HOME", home_directory)
+    check = copy_run_files.PathCheck([], [])
+    assert check.replaced(text) == replacement
+    assert check.leaves_the_user_name(text, replacement)
+    parsed = {"note": text}
+    with pytest.raises(copy_run_files.Refused) as refusal:
+        copy_run_files.committed_copy("protocol.json", json.dumps(parsed).encode(), parsed, check)
+    assert str(refusal.value) == (
+        "the replacement of the string at note holds the last component of the home directory, which the string held"
+        " only inside the home directory"
+    )
+    # the string held the user name outside the home directory as well
+    assert not check.leaves_the_user_name(f"{text} someone", f"{replacement} someone")
+
+
 def missing(name):
     return lambda run_directory, checkouts: (run_directory / name).unlink()
 
