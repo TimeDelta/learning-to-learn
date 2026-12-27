@@ -83,21 +83,27 @@ the next number. It is recorded so when the start of the process fails and, at t
 attempt that the ledger shows as started without the file that the driver writes once the process has started.
 
 The driver stops, so that a person examines the attempt before another run starts, after a run that the copy excludes or
-refuses (exit status 3), after an attempt during which a file changed or whose log holds the line of the exception
+refuses or whose copy ends with an exit status other than 0, 2 and 3, as after an exception (a failed copy; exit status
+3), after an attempt during which a file changed or whose log holds the line of the exception
 update_rule_evaluation.CodeChangedDuringRun anywhere, also before a warning or another exception (names_a_code_change;
 exit status 4) and after a stop before the run wrote protocol.json, the stop that a fault of the setup of the runs gives
-every run (exit status 6). Before the driver is started again, the cause of an exclusion or of a change is removed and
-listed in section 8.2 (section 7). During the confirmatory runs, which are made at one commit (below), a cause that only
-a change of a file of the commit of the runs can remove is listed there and not removed: the driver is started again,
-and the stops of the task seed count as above. For the changed files, the driver records before each attempt the state
+every run (exit status 6). Before the driver is started again, the cause of an exclusion, of a change or of a stop
+before protocol.json is removed and listed in section 8.2 (section 7). During the confirmatory runs, which are made at
+one commit (below), a cause that only a change of a file of the commit of the runs can remove is listed there and not
+removed: the driver is started again, and the stops of the task seed count as above. After a refused copy, the copy is
+made by hand as section 6 and the help of copy_run_files.py say, committed with named paths and listed in section 8.2
+(section 7); after a failed copy, which section 7 does not name, the cause is removed and listed in section 8.2 and the
+copy is then made by hand in the same way. For the changed files, the driver records before each attempt the state
 (size, modification time and change time, st_ctime_ns, which os.utime cannot set, unlike the modification time; a
 program that may set the system clock can set it back) of every tracked file of runs_checkout and of every file under
 watched_directories outside __pycache__ directories, with the state of protocol.json and summary.json of the run
 directory (with the inode number), and compares it after the attempt. The end entry names every file that changed,
-appeared or disappeared, as checkout/<path> or watched_<i>/<path>. Once the process of an attempt has started, the state
-from before it is written beside its log, as task_seed_<t>_search_seed_<t>_<k>.state.json in log_root, so that an
-attempt judged at the next start is checked as well. Started again, the driver goes on: it makes the rerun after an
-exclusion or a stop and the next task seed after a refused copy.
+appeared or disappeared, as checkout/<path> or watched_<i>/<path>. Once the process of an attempt has started, the
+state from before it is written beside its log, as task_seed_<t>_search_seed_<t>_<k>.state.json in log_root, so that
+an attempt judged at the next start is checked as well. Started again, the driver goes on: it makes the rerun after an
+exclusion or a stop and the next task seed after a refused or failed copy. After the exclusion or the stop that leaves
+the task seed without a rule (above), its LARGEST_STOPS_OF_KIND_B-th stop of kind (b) or its LARGEST_STOPS_OF_KIND_A-th
+of kind (a), it makes no rerun and goes on with the next task seed.
 
 An attempt that the ledger shows as started and not ended (the driver or the machine stopped during it) is judged by
 these rules when the driver starts again; when it started at another commit than git_commit (an attempt of the pilot:
@@ -144,16 +150,44 @@ so the push never stops the driver. When the driver has gone through the task se
 (make_the_runs), it pushes once more and ends with exit status 7 when that push fails and nothing else went wrong; it
 makes no last push when it refuses to start before its first task seed (exit status 2 or 5) or when an exception, an
 interrupt or another signal ends it. In the strings of an entry, every e-mail address (E_MAIL_ADDRESS, also one without
-a domain) is replaced by <e-mail address> and every absolute path (TEXT_ABSOLUTE_PATH: a "/" that follows no letter,
-digit, ".", "_" or "-", as section 6 defines an absolute path) by its last component, or by "~" and the rest of the path
-when the path is the home directory, alone or followed by a rest that holds no "/" and begins with a character other
-than a letter, a digit, ".", "_" or "-" (a parenthesis or a colon, for example); a path below the home directory, such
-as <home directory>/x, is replaced by its last component, x, as in section 6. A home directory that is still left, after
-a letter, a digit, ".", "_" or "-" (-I<home directory>/include, for example), is then replaced by "~" as well. So the
-ledger holds no home directory, no e-mail address that the strings held and no absolute path as section 6 defines it
-except the rest of a path after a "~" that replaced a home directory, such as /include in -I~/include. A path outside
-the home directory that follows a letter, digit, ".", "_" or "-", such as /usr/include in -I/usr/include, is kept, and
-so is the rest of a path after a whitespace character, where an absolute path ends.
+a domain) is replaced by <e-mail address>. Then every absolute path (TEXT_ABSOLUTE_PATH: a "/" that follows no letter,
+digit, ".", "_" or "-" (NAME_CHARACTER), up to the next whitespace character or quote, as section 6 defines an absolute
+path) is replaced as last_component says: with every "/" at its end taken off, by "~" and a rest when it ends with the
+home directory and a rest that is empty or begins with a character other than a letter, a digit, ".", "_" or "-" (a
+parenthesis or a colon, for example) and holds no "/", wherever the home directory begins in the path; otherwise by its
+last component. So the home directory is not replaced by its last component, the user name, also after another path, as
+in PATH=/usr/bin:<home directory>; a path below the home directory, such as <home directory>/x, is replaced by its last
+component, x, as in section 6. A home directory that is still left, after a letter, a digit, ".", "_" or "-"
+(-I<home directory>/include, for example), is then replaced by "~" as well, and occurrences of it that overlap (/a/a/a
+holds the home directory /a/a twice) by one "~". Then every e-mail address is replaced by <e-mail address> once more:
+one that the replacement of a path made, such as x@y from x@/y. Last, until the string no longer changes, every home
+directory that is still left is replaced by "~" and then, when every occurrence of the user name, the last component of
+the home directory, as a whole name (with no letter, digit, ".", "_" or "-" directly before or after it) in the string
+of the entry lies inside an occurrence of the home directory or has a character that the first two steps drop, so is
+every occurrence of the user name as a whole name outside the texts <e-mail address> (without_the_user_name). The first
+two steps drop every character of an e-mail address and, of an absolute path of the string that the first step makes,
+the part before the suffix that last_component keeps and every "/" that it takes off at its end (dropped_positions). In
+the examples, <user name> stands for a user name that the rest of the example does not hold as a whole name, such as
+someone: the user name of <user name>@example.org is dropped, and so is that of /srv/<user name>/x, which the second
+step makes x.
+The steps before leave the home directory when a "~" that replaces one occurrence completes another, as in Q/x/x/x~ with
+the home directory /x~, which becomes Q~, or when the second replacement of the e-mail addresses leaves one without such
+a character after it, as in x/home/x~a@/b with the home directory /home/x~. They leave the user name when a path begins
+inside the home directory, after a component of it before the last that ends with a character other than a letter, a
+digit, ".", "_" or "-", as in x/home/c++/<user name> with the home directory /home/c++/<user name>, which becomes
+x/home/c++~, and when the user name is an earlier component of the home directory as well: with the home directory
+/home/home, x/home/homex becomes x/~/homex. An occurrence of the user name that the first two steps drop does not stop
+the last step: with the home directory /home/c++/<user name>, the string "/srv/<user name>/x x/home/c++/<user name>"
+becomes "x x/home/c++~" and, with the home directory /home/home, "home@host x/home/homex" becomes
+"<e-mail address> x/~/homex". A "~" that replaces a home directory can complete the user name as well: x/home/x~a@/b
+becomes x~<e-mail address> and then ~<e-mail address>. No step writes a "~" when the home directory is "/". So the
+ledger holds no home directory other than "/", no e-mail address and no absolute path as section 6 defines it except the
+rest of a path after a "~" that replaced a home directory or the user name, such as /include in -I~/include, and a
+string of it holds the user name as a whole name outside the texts <e-mail address> only when the string of the entry
+held it as a whole name outside the home directory with no character that the first two steps drop. A path outside the
+home directory that follows a letter, digit, ".", "_" or "-", such as /usr/include in -I/usr/include, is kept but for
+the user name that the last step replaces, and so is the rest of a path after a whitespace character, where an absolute
+path ends.
 
 Exit status 0: every task seed of the stage has a finished run or is without a rule.
 """
@@ -173,7 +207,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Set, Tuple
 
 STAGES = ("pilot", "confirmatory")
 # the parent of the output directory that resolve_arguments of evolve_update_rules.py gives a run without --output-dir
@@ -226,9 +260,15 @@ LAST_LOG_LINE_COUNT = 15
 GIT_WAIT_SECONDS = (2, 5, 10, 20, 30, 60, 60, 120, 120, 300, 300, 300)
 PUSH_WAIT_SECONDS = (4, 8, 16, 32)
 PUSH_TIMEOUT_SECONDS = 300
-TEXT_ABSOLUTE_PATH = re.compile(r"(?<![\w.-])/[^\s\"']*")
+# a character of a name (section 6): an absolute path begins with a "/" that no such character is directly before, the
+# home directory is replaced only where no such character follows it and the user name only where none is directly
+# before or after it (NAME_CHARACTER of scripts/copy_run_files.py; a test checks that they agree)
+NAME_CHARACTER = r"[\w.-]"
+TEXT_ABSOLUTE_PATH = re.compile(rf"(?<!{NAME_CHARACTER})/[^\s\"']*")
 # also an address without a domain, as git gives one that it made up from the user name and the host name
 E_MAIL_ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)*")
+# the text that replaces an e-mail address
+E_MAIL_REPLACEMENT = "<e-mail address>"
 LOCK_FILE_NAME = "drive_update_rule_runs.lock"
 # the files of the run directory whose state shows what an attempt wrote
 STATE_FILE_NAMES = ("protocol.json", "summary.json")
@@ -238,7 +278,9 @@ READ_RUN_CODE = (
     "import sys\nsys.path.insert(0, 'scripts')\nimport summarize_update_rule_runs as summary\n"
     f"try:\n    summary.read_run(sys.argv[1])\nexcept summary.RunsRefused:\n    sys.exit({READ_RUN_REFUSED})\n"
 )
-# the exit status of copy_run_files.py for an excluded run (EXIT_STATUS_EXCLUDED there)
+# the exit statuses of copy_run_files.py for a refused copy and for an excluded run (EXIT_STATUS_REFUSED and
+# EXIT_STATUS_EXCLUDED there; a test checks that they agree)
+PUBLISH_REFUSED = 2
 PUBLISH_EXCLUDED = 3
 OUTCOME_DESCRIPTIONS = {
     "finished": "finished",
@@ -251,13 +293,22 @@ JUDGED_AT_THE_NEXT_START = "the ledger showed no end of this attempt when the dr
 NOT_STARTED_AT_THE_NEXT_START = (
     "the ledger showed no end of this attempt when the driver was started again, and its process had not started"
 )
-# what becomes of the cause of an exclusion or of a change before the driver is started again (section 7), also after
-# the stop that leaves the task seed without a rule, which no rerun follows
+# what becomes of the cause of an exclusion, of a change or of a stop before protocol.json before the driver is started
+# again (section 7), also after the stop that leaves the task seed without a rule, which no rerun follows
 CAUSE_BEFORE_THE_NEXT_START = (
     "the cause is removed and listed in section 8.2 before the driver is started again (section 7); during the"
     " confirmatory runs, which are made at one commit, a cause that only a change of a file of the commit of the runs"
     " can remove is listed there and not removed, and the driver is started again"
 )
+# what becomes of a finished run whose copy was refused and that the copy did not exclude (section 7); the help of the
+# copy says that a string whose replacement leaves the user name is replaced by hand as well, which section 6 does not
+COPY_BY_HAND = (
+    "the copy is made by hand as section 6 and the help of copy_run_files.py say, committed with named paths and listed"
+    " in section 8.2 (section 7)"
+)
+# what becomes of the cause of an exit status of the copy that is neither 0 nor a refusal nor an exclusion, as after an
+# exception, before the copy is made by hand as after a refused copy; section 7 names no such exit status
+CAUSE_OF_A_FAILED_COPY = "the cause is removed and listed in section 8.2"
 EXIT_STATUS_REFUSED = 2
 EXIT_STATUS_NOT_COPIED = 3
 EXIT_STATUS_FILE_CHANGED = 4
@@ -500,27 +551,152 @@ def push(results_checkout: Path, push_target: str, after_the_last_try: str) -> b
         time.sleep(wait_seconds)
 
 
+def kept_part(path: str, home_directory: str) -> Tuple[str, int, int]:
+    """The text that last_component writes in place of the absolute path ``path`` before the part of the path that it
+    keeps, and the start and the end of that part in ``path``: "~" and the rest after the home directory or "" and the
+    last component, as last_component says. last_component drops the part of the path before that part and every "/"
+    at the end of the path."""
+    without_the_end = path.rstrip("/")
+    end = len(without_the_end)
+    if home_directory != os.sep:
+        # the rest after the home directory holds no "/", so the home directory ends at the last component of the path
+        at_the_end = re.search(re.escape(home_directory) + rf"(?!{NAME_CHARACTER})([^/]*)\Z", without_the_end)
+        if at_the_end is not None:
+            return "~", at_the_end.start(1), end
+    return "", end - len(os.path.basename(without_the_end)), end
+
+
 def last_component(path: str, home_directory: str) -> str:
-    """The replacement of an absolute path (section 6). Every "/" at the end of the path is taken off first. The path
-    then becomes "~" and the rest of the path after the home directory when it begins with the home directory, that
-    rest is empty or begins with a character other than a letter, a digit, ".", "_" or "-" (a parenthesis or a colon,
-    for example) and that rest holds no "/", unless the home directory is "/". So the home directory, alone or followed
-    by such a rest, is not replaced by its last component, the user name. Otherwise the path becomes its last
-    component, os.path.basename of the path without the "/" at its end: the part after its last "/", which is "" for
-    a path that holds nothing but "/". So a path below the home directory, such as <home directory>/x, becomes x, and
-    so does <home directory>)/x; /srv/alice/ becomes alice."""
-    path = path.rstrip("/")
-    rest = path[len(home_directory) :]
-    in_the_home_directory = path.startswith(home_directory) and re.match(r"[\w.-]", rest) is None
-    if home_directory != os.sep and in_the_home_directory and "/" not in rest:
-        return "~" + rest
-    return os.path.basename(path)
+    """The replacement of an absolute path (section 6). Every "/" at the end of the path is taken off first. Unless the
+    home directory is "/", the path then becomes "~" and a rest when it ends with the home directory and that rest: a
+    rest that is empty or begins with a character other than a letter, a digit, ".", "_" or "-" (a parenthesis or a
+    colon, for example) and holds no "/". The home directory may begin the path or follow any of its characters, as in
+    /usr/bin:<home directory> or /mnt<home directory>; since the rest holds no "/", at most one occurrence of the home
+    directory is followed by such a rest. So the home directory, alone or followed by such a rest, is never replaced by
+    its last component, the user name. Every other path becomes its last component, os.path.basename of the path
+    without the "/" at its end: the part after its last "/", which is "" for a path that holds nothing but "/". So
+    <home directory>) becomes ~), and so does /usr/bin:<home directory>); a path below the home directory, such as
+    <home directory>/x, becomes x, and so does <home directory>)/x; /srv/alice/ becomes alice (kept_part)."""
+    written, start, end = kept_part(path, home_directory)
+    return written + path[start:end]
+
+
+def without_the_home_directory(text: str, home_directory: str) -> str:
+    """``text`` with every occurrence of the home directory that no letter, digit, ".", "_" or "-" follows replaced by
+    "~", occurrences that overlap (/a/a/a holds the home directory /a/a twice) by one "~", so that no part of one of
+    them is left; ``text`` itself when the home directory is "/"."""
+    if home_directory == os.sep:
+        return text
+    spans: List[List[int]] = []
+    for occurrence in re.finditer(f"(?={re.escape(home_directory)}(?!{NAME_CHARACTER}))", text):
+        start, end = occurrence.start(), occurrence.start() + len(home_directory)
+        if spans and start < spans[-1][1]:
+            spans[-1][1] = end
+        else:
+            spans.append([start, end])
+    pieces, position = [], 0
+    for start, end in spans:
+        pieces += [text[position:start], "~"]
+        position = end
+    return "".join(pieces) + text[position:]
+
+
+def whole_user_name(home_directory: str) -> re.Pattern:
+    """The user name, the last component of the home directory, as a whole name: with no letter, digit, ".", "_" or
+    "-" directly before or after it."""
+    user_name = re.escape(os.path.basename(home_directory))
+    return re.compile(rf"(?<!{NAME_CHARACTER}){user_name}(?!{NAME_CHARACTER})")
+
+
+def dropped_positions(text: str, home_directory: str) -> Set[int]:
+    """The positions in ``text`` of the characters that the first two steps of without_absolute_paths drop: those of
+    every e-mail address (E_MAIL_ADDRESS) and, in the text that the replacement of the e-mail addresses makes, those of
+    every absolute path (TEXT_ABSOLUTE_PATH) that last_component does not keep, before the part that it keeps or among
+    the "/" that it takes off at its end (kept_part), given as their positions in ``text``; a character of a text
+    <e-mail address> that the first step wrote has none."""
+    dropped: Set[int] = set()
+    # origin[i]: the position in text of character i of the text that the replacement of the e-mail addresses makes;
+    # None for a character of a text <e-mail address> that it wrote
+    origin: List[Optional[int]] = []
+    position = 0
+    for address in E_MAIL_ADDRESS.finditer(text):
+        origin += [*range(position, address.start()), *[None] * len(E_MAIL_REPLACEMENT)]
+        dropped.update(range(address.start(), address.end()))
+        position = address.end()
+    origin += range(position, len(text))
+    for path in TEXT_ABSOLUTE_PATH.finditer(E_MAIL_ADDRESS.sub(E_MAIL_REPLACEMENT, text)):
+        _, start, end = kept_part(path[0], home_directory)
+        for index in (*range(start), *range(end, len(path[0]))):
+            if origin[path.start() + index] is not None:
+                dropped.add(origin[path.start() + index])
+    return dropped
+
+
+def holds_the_user_name_only_inside_the_home_directory_or_dropped(text: str, home_directory: str) -> bool:
+    """Whether every occurrence of the user name as a whole name (whole_user_name) in ``text`` lies inside an
+    occurrence of the home directory, overlapping occurrences and those that a letter, a digit, ".", "_" or "-"
+    follows included, or is dropped: has a character that the first two steps of without_absolute_paths drop
+    (dropped_positions), as the occurrences in someone@example.org and in /srv/someone/x have with the home directory
+    /home/c++/someone; also when ``text`` holds no such occurrence; False for the home directory "/". As
+    PathCheck.holds_the_user_name_only_inside_the_home_directory_or_dropped of scripts/copy_run_files.py where the two
+    replacements drop the same characters, as for a text without an e-mail address and a check without names of
+    untracked files (a test compares the two)."""
+    if home_directory == os.sep:
+        return False
+    length = len(home_directory)
+    starts = [occurrence.start() for occurrence in re.finditer(f"(?={re.escape(home_directory)})", text)]
+    outside = [
+        name
+        for name in whole_user_name(home_directory).finditer(text)
+        if not any(start <= name.start() and name.end() <= start + length for start in starts)
+    ]
+    dropped = dropped_positions(text, home_directory) if outside else set()
+    return all(not dropped.isdisjoint(range(name.start(), name.end())) for name in outside)
+
+
+def without_the_user_name(original: str, text: str, home_directory: str) -> str:
+    """``text``, the replacement of the string ``original``, with the home directory replaced as
+    without_the_home_directory replaces it until none is left and then, when every occurrence of the user name as a
+    whole name in ``original`` lies inside the home directory or is dropped by the first two steps of
+    without_absolute_paths (holds_the_user_name_only_inside_the_home_directory_or_dropped), every occurrence of the user
+    name as a whole name (whole_user_name) outside the texts <e-mail address> replaced by "~"; both again until the text
+    no longer changes, since each replacement can make another occurrence; ``text`` itself when the home directory is
+    "/". The steps of without_absolute_paths before this one can leave the home directory, as in Q/x/x~, which they make
+    of Q/x/x/x~ with the home directory /x~: the "~" that replaces one occurrence completes another. They can leave the
+    user name where a path begins inside the home directory, after a component of it before the last that ends with a
+    character other than a letter, a digit, ".", "_" or "-", as in x/home/c++someone, which they make of
+    x/home/c++/someone with the home directory /home/c++/someone, and where the user name is an earlier component of the
+    home directory as well, as in x/home/homex with the home directory /home/home, which they keep. A "~" that replaces
+    a home directory, here or before, can complete the user name: x/home/x~a@/b becomes x~<e-mail address> with the home
+    directory /home/x~. This step makes Q~, x/home/c++~, x/~/homex and ~<e-mail address> of these. An occurrence of the
+    user name that the first two steps drop, as in someone@example.org or in /srv/someone/x, does not stop this step:
+    with the home directory /home/c++/someone, they make "x x/home/c++someone" of "/srv/someone/x x/home/c++/someone",
+    and this step makes "x x/home/c++~" of it."""
+    if home_directory == os.sep:
+        return text
+    replaces_the_user_name = holds_the_user_name_only_inside_the_home_directory_or_dropped(original, home_directory)
+    # a replacement of an e-mail address is matched first, so that the user name is never replaced inside it
+    user_name = re.compile(f"{re.escape(E_MAIL_REPLACEMENT)}|{whole_user_name(home_directory).pattern}")
+    while True:
+        replaced = without_the_home_directory(text, home_directory)
+        if replaced == text and replaces_the_user_name:
+            replaced = user_name.sub(lambda match: match[0] if match[0] == E_MAIL_REPLACEMENT else "~", text)
+        if replaced == text:
+            return text
+        text = replaced
 
 
 def without_absolute_paths(value, home_directory: Optional[str] = None):
-    """``value`` with every e-mail address in its strings (E_MAIL_ADDRESS) replaced by <e-mail address>, every
-    absolute path (TEXT_ABSOLUTE_PATH) replaced as last_component says and then the home directory, where it is left
-    after a letter, a digit, ".", "_" or "-" (-I<home directory>/include, for example), replaced by "~"."""
+    """``value`` with, in its strings, every e-mail address (E_MAIL_ADDRESS) replaced by <e-mail address>; then every
+    absolute path (TEXT_ABSOLUTE_PATH) replaced as last_component says; then the home directory, where it is left after
+    a letter, a digit, ".", "_" or "-" (-I<home directory>/include, for example), replaced by "~"
+    (without_the_home_directory); then every e-mail address replaced by <e-mail address> once more: one that the
+    replacement of a path made, such as x@y from x@/y; last the home directory that is still left and, where every
+    occurrence of the user name as a whole name in the string lay inside the home directory or had a character that the
+    first two steps drop (dropped_positions), the user name replaced by "~" until the text no longer changes
+    (without_the_user_name). The first replacement of the e-mail addresses leaves none; the second makes no absolute
+    path, since no "/" follows an address that the replacement of a path made; the last step makes no e-mail address and
+    no absolute path other than the rest of a path after a "~" that it wrote."""
     if home_directory is None:
         home_directory = os.path.abspath(os.path.expanduser("~"))
     if isinstance(value, dict):
@@ -531,11 +707,11 @@ def without_absolute_paths(value, home_directory: Optional[str] = None):
     if isinstance(value, list):
         return [without_absolute_paths(item, home_directory) for item in value]
     if isinstance(value, str):
-        text = E_MAIL_ADDRESS.sub("<e-mail address>", value)
+        text = E_MAIL_ADDRESS.sub(E_MAIL_REPLACEMENT, value)
         text = TEXT_ABSOLUTE_PATH.sub(lambda match: last_component(match[0], home_directory), text)
-        if home_directory != os.sep:
-            text = re.sub(re.escape(home_directory) + r"(?![\w.-])", "~", text)
-        return text
+        text = without_the_home_directory(text, home_directory)
+        text = E_MAIL_ADDRESS.sub(E_MAIL_REPLACEMENT, text)
+        return without_the_user_name(value, text, home_directory)
     return value
 
 
@@ -1022,14 +1198,27 @@ def end_attempt(config: Dict, task_seed: int, attempt_number: int, result: Dict,
         )
         return EXIT_STATUS_FILE_CHANGED
     if "publish_exit_status" in result and not run_files:
-        reason = "it is excluded (section 7)" if result["outcome"] == "excluded" else "its copy was refused"
-        print(f"task seed {task_seed}: the run finished, but {reason}: {result['publish_output']}", file=sys.stderr)
+        if result["outcome"] == "excluded":
+            reason = f"it is excluded; {CAUSE_BEFORE_THE_NEXT_START}"
+        elif result["publish_exit_status"] == PUBLISH_REFUSED:
+            reason = f"its copy was refused; {COPY_BY_HAND}"
+        else:
+            reason = (
+                f"its copy ended with exit status {result['publish_exit_status']}, which is neither a refusal"
+                f" ({PUBLISH_REFUSED}) nor an exclusion ({PUBLISH_EXCLUDED}); {CAUSE_OF_A_FAILED_COPY}, and then, as"
+                f" after a refused copy, {COPY_BY_HAND}"
+            )
+        output = result["publish_output"]
+        print(
+            f"task seed {task_seed}: the run finished, but {reason}; the output of the copy: {output}", file=sys.stderr
+        )
         return EXIT_STATUS_NOT_COPIED
     # every stop before protocol.json is of kind (b), above
     if result["outcome"] == "stopped_kind_b" and not written["protocol.json"]:
         print(
             f"task seed {task_seed}: the run stopped before it wrote protocol.json, as every run does after a fault of"
-            f" the setup of the runs; the end of its log: {result['last_log_lines'][-3:]}",
+            f" the setup of the runs; {CAUSE_BEFORE_THE_NEXT_START}; the end of its log:"
+            f" {result['last_log_lines'][-3:]}",
             file=sys.stderr,
         )
         return EXIT_STATUS_STOPPED_EARLY
@@ -1073,7 +1262,15 @@ def make_the_runs(config: Dict) -> int:
             if attempts and "ended" not in attempts[-1]:
                 if attempts[-1]["started"]["git_commit"] != config["git_commit"]:
                     print(
-                        f"refused: the last attempt at task seed {task_seed} ran at another commit and has not ended",
+                        f"refused: the last attempt at task seed {task_seed} ran at another commit and has not ended;"
+                        " such an attempt is one of the pilot, since the confirmatory runs are made at one commit; the"
+                        " driver is started with the configuration of that commit and its run checkout and left to"
+                        " end, so that it judges the attempt by the rules of section 7, and this is listed in section"
+                        " 8.2; that driver goes on with the pilot at its commit as section 5 says, and only once it has"
+                        " ended is the driver at git_commit started again; if that driver ends again while an attempt"
+                        " of that commit has no end, for a cause that only a change of a file of that commit can"
+                        " remove, no confirmatory run starts and the pre-registration is revised, which is listed in"
+                        " section 8.2 (section 7)",
                         file=sys.stderr,
                     )
                     return EXIT_STATUS_REFUSED
@@ -1109,12 +1306,21 @@ def drive(config) -> int:
         return EXIT_STATUS_REFUSED
     lock_files = lock_checkouts(config)
     if lock_files is None:
-        print("another driver runs in runs_checkout or in results_checkout; not starting", file=sys.stderr)
+        print(
+            "another driver runs in runs_checkout or in results_checkout; not starting; the driver is started again"
+            " once the other driver has ended (section 7)",
+            file=sys.stderr,
+        )
         return EXIT_STATUS_RUN_RUNNING
     try:
         still_running = running_runs(Path(config["runs_checkout"]))
         if still_running:
-            print(f"a run is running in runs_checkout (process ids {still_running}); not starting", file=sys.stderr)
+            print(
+                f"a run is running in runs_checkout (process ids {still_running}); not starting; the driver is started"
+                " again once the run has ended, and the time limit of a run that goes on after its driver stopped is"
+                " kept by hand (section 7)",
+                file=sys.stderr,
+            )
             return EXIT_STATUS_RUN_RUNNING
         refusals = checkout_refusals(config)
         refusals = refusals or ledger_refusals(config)

@@ -16,6 +16,8 @@ import fcntl
 import hashlib
 import json
 import os
+import random
+import re
 import shutil
 import signal
 import subprocess
@@ -23,7 +25,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
 import pytest
 from conftest import REPOSITORY_ROOT, load_script
@@ -526,7 +528,7 @@ def test_changes_staged_by_hand_in_the_results_checkout_stay_out_of_the_commits_
     assert git(setup.results_checkout, "show", "HEAD:README.md") == "The results checkout of the tests.\n"
 
 
-def test_a_finished_run_whose_copy_is_refused_stops_the_driver(setup):
+def test_a_finished_run_whose_copy_is_refused_stops_the_driver(setup, capsys):
     setup.behave("finished_with_another_task_seed", "finished")
     config = setup.configuration("confirmatory", [101, 102])
     assert drive.main([str(config)]) == drive.EXIT_STATUS_NOT_COPIED
@@ -534,6 +536,11 @@ def test_a_finished_run_whose_copy_is_refused_stops_the_driver(setup):
     assert (ended["outcome"], ended["publish_exit_status"]) == ("finished", 2)
     expected_output = "refused: task_seed_101_search_seed_101: protocol.json names task seed 102 and search seed 102,"
     assert ended["publish_output"] == f"{expected_output} not 101 and 101"
+    assert (
+        "task seed 101: the run finished, but its copy was refused; the copy is made by hand as section 6 and the help"
+        " of copy_run_files.py say, committed with named paths and listed in section 8.2 (section 7); the output of the"
+        f" copy: {expected_output} not 101 and 101\n"
+    ) in capsys.readouterr().err
     assert len(setup.calls()) == 1
     assert not (setup.results_checkout / "results/update_rules/runs").exists()
     assert setup.commits()[-1] == ("End attempt 1 of the confirmatory run at task seed 101: finished", [LEDGER])
@@ -542,13 +549,52 @@ def test_a_finished_run_whose_copy_is_refused_stops_the_driver(setup):
     assert [call[2] for call in setup.calls()] == ["101", "102"]
 
 
-def test_an_excluded_run_stops_the_driver_and_is_made_again_when_it_starts_again(setup):
+def test_a_finished_run_whose_copy_ends_with_another_exit_status_stops_the_driver(setup, capsys):
+    # a copy that ends with an exception or a signal has neither refused nor excluded the run
+    failing_copy = setup.root / "failing_copy.py"
+    failing_copy.write_text(
+        "import sys\n\n\ndef expected_values_refusals(environment, arguments):\n    return []\n\n\n"
+        "if __name__ == '__main__':\n    print('a fake failure of the copy', file=sys.stderr)\n    sys.exit(1)\n"
+    )
+    setup.behave("finished", "finished")
+    config = setup.configuration("confirmatory", [101, 102], publish_script=str(failing_copy))
+    assert drive.main([str(config)]) == drive.EXIT_STATUS_NOT_COPIED
+    ended = setup.ended()[0]
+    assert (ended["outcome"], ended["publish_exit_status"], ended["publish_output"]) == (
+        "finished",
+        1,
+        "a fake failure of the copy",
+    )
+    assert (
+        "task seed 101: the run finished, but its copy ended with exit status 1, which is neither a refusal (2) nor an"
+        " exclusion (3); the cause is removed and listed in section 8.2, and then, as after a refused copy, the copy is"
+        " made by hand as section 6 and the help of copy_run_files.py say, committed with named paths and listed in"
+        " section 8.2 (section 7); the output of the copy: a fake failure of the copy\n"
+    ) in capsys.readouterr().err
+    assert not (setup.results_checkout / "results/update_rules/runs").exists()
+    # started again, the driver goes on with the next task seed, as after a refused copy
+    assert drive.main([str(config)]) == drive.EXIT_STATUS_NOT_COPIED
+    assert [call[2] for call in setup.calls()] == ["101", "102"]
+
+
+def test_the_exit_statuses_of_the_copy_are_those_of_copy_run_files():
+    assert (drive.PUBLISH_REFUSED, drive.PUBLISH_EXCLUDED) == (
+        copy_run_files.EXIT_STATUS_REFUSED,
+        copy_run_files.EXIT_STATUS_EXCLUDED,
+    )
+
+
+def test_an_excluded_run_stops_the_driver_and_is_made_again_when_it_starts_again(setup, capsys):
     setup.behave("finished_with_another_source_file", "finished")
     config = setup.configuration("pilot", [101])
     assert drive.main([str(config)]) == drive.EXIT_STATUS_NOT_COPIED
     ended = setup.ended()[0]
     assert (ended["outcome"], ended["publish_exit_status"]) == ("excluded", 3)
     assert ended["publish_output"].startswith("excluded: task_seed_101_search_seed_101: code.source_file_sha256 names")
+    assert (
+        f"task seed 101: the run finished, but it is excluded; {CAUSE_BEFORE_THE_NEXT_START}; the output of the copy:"
+        f" {ended['publish_output']}\n"
+    ) in capsys.readouterr().err
     run_files_of_the_run = [
         "per_problem_log_ratios.json.gz",
         "protocol.json",
@@ -599,7 +645,15 @@ def test_an_attempt_at_another_commit_that_has_not_ended_is_not_judged(setup, ca
     )
     setup.behave("finished")
     assert drive.main([str(setup.configuration("pilot", [101]))]) == drive.EXIT_STATUS_REFUSED
-    message = "refused: the last attempt at task seed 101 ran at another commit and has not ended\n"
+    message = (
+        "refused: the last attempt at task seed 101 ran at another commit and has not ended; such an attempt is one of"
+        " the pilot, since the confirmatory runs are made at one commit; the driver is started with the configuration"
+        " of that commit and its run checkout and left to end, so that it judges the attempt by the rules of section"
+        " 7, and this is listed in section 8.2; that driver goes on with the pilot at its commit as section 5 says,"
+        " and only once it has ended is the driver at git_commit started again; if that driver ends again while an"
+        " attempt of that commit has no end, for a cause that only a change of a file of that commit can remove, no"
+        " confirmatory run starts and the pre-registration is revised, which is listed in section 8.2 (section 7)\n"
+    )
     assert message in capsys.readouterr().err
     assert (setup.calls(), len(setup.ledger())) == ([], 1)
 
@@ -641,7 +695,8 @@ RUN_FILES_OF_A_FAKE_RUN = [
     "selection.json",
     "summary.json",
 ]
-# what the driver says of the cause of an exclusion or of a change, as section 7 says it
+# what the driver says of the cause of an exclusion, of a change or of a stop before protocol.json, as section 7
+# says it
 CAUSE_BEFORE_THE_NEXT_START = (
     "the cause is removed and listed in section 8.2 before the driver is started again (section 7); during the"
     " confirmatory runs, which are made at one commit, a cause that only a change of a file of the commit of the runs"
@@ -830,6 +885,30 @@ def test_a_change_at_the_last_stop_of_a_task_seed_stops_the_driver_before_the_ne
     ended = [(entry["task_seed"], entry["outcome"]) for entry in setup.ended()]
     assert ended == [(101, outcome)] * len(behaviours) + [(102, "finished")]
     assert len(setup.calls()) == len(behaviours) + 1
+    assert setup.calls()[-1][:3] == ["evolve_update_rules.py", "--task-seed", "102"]
+    assert "--overwrite-output-dir" not in setup.calls()[-1]
+
+
+@pytest.mark.parametrize(
+    "last_behaviour, last_outcome, exit_status",
+    [
+        ("finished_with_another_source_file", "excluded", drive.EXIT_STATUS_NOT_COPIED),
+        ("refused_arguments_before_the_protocol", "stopped_kind_b", drive.EXIT_STATUS_STOPPED_EARLY),
+    ],
+    ids=["exclusion_at_the_last_stop_of_kind_b", "stop_before_the_protocol_at_the_last_stop_of_kind_b"],
+)
+def test_no_rerun_follows_an_exclusion_or_an_early_stop_that_leaves_a_task_seed_without_a_rule(
+    setup, last_behaviour, last_outcome, exit_status
+):
+    # as the help says: started again, the driver goes on with the next task seed
+    setup.behave("killed", "killed", "killed", last_behaviour, "finished")
+    config = setup.configuration("pilot", [101, 102])
+    assert drive.main([str(config)]) == exit_status
+    assert drive.has_no_more_attempts(drive.attempts_of(setup.ledger(), "pilot", 101))
+    assert drive.main([str(config)]) == 0
+    ended = [(entry["task_seed"], entry["outcome"]) for entry in setup.ended()]
+    assert ended == [(101, "stopped_kind_b")] * 3 + [(101, last_outcome), (102, "finished")]
+    assert len(setup.calls()) == 5
     assert setup.calls()[-1][:3] == ["evolve_update_rules.py", "--task-seed", "102"]
     assert "--overwrite-output-dir" not in setup.calls()[-1]
 
@@ -1050,7 +1129,10 @@ def test_the_driver_refuses_to_start_while_another_driver_holds_the_lock_of_a_ch
     with open(git_directory / drive.LOCK_FILE_NAME, "a") as lock_file:
         fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
         assert drive.main([str(setup.configuration("pilot", [101]))]) == drive.EXIT_STATUS_RUN_RUNNING
-    assert "another driver runs in runs_checkout or in results_checkout; not starting\n" in capsys.readouterr().err
+    assert (
+        "another driver runs in runs_checkout or in results_checkout; not starting; the driver is started again once"
+        " the other driver has ended (section 7)\n"
+    ) in capsys.readouterr().err
     assert (setup.ledger(), setup.calls()) == ([], [])
     # the lock is the driver's only while it runs
     assert drive.main([str(setup.configuration("pilot", [101]))]) == 0
@@ -1267,7 +1349,12 @@ def test_a_stop_before_the_run_wrote_its_protocol_stops_the_driver(setup, capsys
     config = setup.configuration("pilot", [101, 102])
     assert drive.main([str(config)]) == drive.EXIT_STATUS_STOPPED_EARLY
     assert [(entry["outcome"], entry["stopped_copy"]) for entry in setup.ended()] == [("stopped_kind_b", None)]
-    assert "task seed 101: the run stopped before it wrote protocol.json" in capsys.readouterr().err
+    end_of_the_log = setup.ended()[0]["last_log_lines"][-3:]
+    assert end_of_the_log[-1] == "evolve_update_rules.py: error: a fake refusal of the arguments"
+    assert (
+        "task seed 101: the run stopped before it wrote protocol.json, as every run does after a fault of the setup of"
+        f" the runs; {CAUSE_BEFORE_THE_NEXT_START}; the end of its log: {end_of_the_log}\n"
+    ) in capsys.readouterr().err
     assert len(setup.calls()) == 1
     assert drive.main([str(config)]) == 0
     assert [entry["outcome"] for entry in setup.ended()] == ["stopped_kind_b", "finished", "finished"]
@@ -1444,6 +1531,19 @@ def test_the_ledger_holds_no_address_without_a_domain_and_no_home_directory_afte
         ("/srv/alice/", "alice"),
         ("/home/alice/notes/", "notes"),
         ("/", ""),
+        # the home directory at the end of a path that begins before it: the last component would be the user name
+        ("/usr/bin:/home/alice", "~"),
+        ("/usr/bin:/home/alice)", "~)"),
+        ("/usr/bin:/home/alice:", "~:"),
+        ("/usr/bin:/home/alice/", "~"),
+        ("/a,/home/alice", "~"),
+        ("/a;/home/alice", "~"),
+        ("/a=/home/alice", "~"),
+        ("/mnt/home/alice", "~"),
+        ("/home/alice/home/alice", "~"),
+        ("/usr/bin:/home/alicebob", "alicebob"),
+        ("/usr/bin:/home/alice:/usr/local/bin", "bin"),
+        ("/usr/bin:/home/alice)/notes", "notes"),
     ],
 )
 def test_the_home_directory_becomes_a_tilde_only_where_its_name_ends(path, replacement):
@@ -1451,7 +1551,382 @@ def test_the_home_directory_becomes_a_tilde_only_where_its_name_ends(path, repla
 
 
 def test_no_path_becomes_a_tilde_when_the_home_directory_is_the_root():
-    assert [drive.last_component(path, "/") for path in ("/", "/:x", "/srv/")] == ["", ":x", "srv"]
+    assert [drive.last_component(path, "/") for path in ("/", "/:x", "/srv/", "/a:/")] == ["", ":x", "srv", "a:"]
+
+
+def test_the_ledger_holds_no_user_name_of_a_home_directory_at_the_end_of_a_path(tmp_path, monkeypatch):
+    home = tmp_path / "someone"
+    monkeypatch.setenv("HOME", str(home))
+    lines = [f"PATH=/usr/bin:{home}", f"/usr/bin:{home})", f"/a,{home}", f"x{home}:/usr/bin:{home}/"]
+    assert drive.without_absolute_paths(lines) == ["PATH=~", "~)", "~", "x~:~"]
+
+
+def test_the_ledger_holds_no_e_mail_address_that_the_replacement_of_a_path_makes():
+    lines = ["x@/y", "mail to a.b@/srv/example.org", "x@/y/z/", "x@/home/someone and x@y/srv/z"]
+    replaced = drive.without_absolute_paths(lines, "/home/someone")
+    assert replaced == ["<e-mail address>", "mail to <e-mail address>", "<e-mail address>", "x@~ and <e-mail address>z"]
+    assert not any(drive.E_MAIL_ADDRESS.search(line) for line in replaced)
+
+
+def test_a_home_directory_that_the_steps_before_the_last_leave_becomes_a_tilde():
+    # a home directory that ends with a character other than a letter, a digit, ".", "_", "+" or "-": the address a@b,
+    # which the replacement of /b makes, begins directly after it, so that its replacement leaves the home directory.
+    # With /home/x~, the "~" that replaces it then makes the whole name x~, the user name, which becomes "~" as well
+    assert drive.without_absolute_paths("x/home/x~a@/b", "/home/x~") == "~<e-mail address>"
+    assert drive.without_absolute_paths(["x/home/x$a@/b c", "x/home/x$a"], "/home/x$") == [
+        "x~<e-mail address> c",
+        "x/home/x$a",
+    ]
+    # the "~" that replaces one occurrence completes another, which is replaced as well
+    assert drive.without_absolute_paths("Q/x/x/x~", "/x~") == "Q~"
+    assert drive.without_absolute_paths("Q/home/x/home/x~a@/b", "/home/x~") == "Q~<e-mail address>"
+
+
+@pytest.mark.parametrize(
+    "text, home_directory, replacement",
+    [
+        # a path begins inside the home directory, after a component that ends with a character other than a letter,
+        # a digit, ".", "_" or "-", so that the replacement of the path leaves the user name
+        ("x/home/c++/someone", "/home/c++/someone", "x/home/c++~"),
+        ("a/home/x+/someone", "/home/x+/someone", "a/home/x+~"),
+        ("x/srv/a~/someone:x", "/srv/a~/someone", "x/srv/a~~:x"),
+        # a combining accent, which \w does not match, as in a name stored decomposed
+        ("(x/srv/cafe\u0301/someone)", "/srv/cafe\u0301/someone", "(x/srv/cafe\u0301~)"),
+        # the user name is an earlier component of the home directory as well: the path after a letter is kept, and so
+        # is what the first replacement of the e-mail addresses leaves, but not the user name in them
+        ("x/home/homex", "/home/home", "x/~/homex"),
+        ("x/home/home@b", "/home/home", "x/~/<e-mail address>"),
+        ("z/a/a/x/a/a/x/ab", "/a/a/x/a", "z~/~/x/ab"),
+        # the string held the user name outside the home directory as well, so that it is not replaced
+        ("x/home/c++/someone and someone", "/home/c++/someone", "x/home/c++someone and someone"),
+        ("x/home/homex /home", "/home/home", "x/home/homex home"),
+        # the user name in the text that replaces an e-mail address is kept
+        ("a@b x/home/address", "/home/address", "<e-mail address> x~"),
+    ],
+)
+def test_the_user_name_that_the_steps_before_the_last_leave_becomes_a_tilde(text, home_directory, replacement):
+    assert drive.without_absolute_paths(text, home_directory) == replacement
+
+
+@pytest.mark.parametrize(
+    "text, home_directory, replacement",
+    [
+        # the string holds the user name outside the home directory only in an e-mail address, which the first step
+        # replaces, or in a part of an absolute path that the second step drops
+        ("someone@example.org x/home/c++/someone", "/home/c++/someone", "<e-mail address> x/home/c++~"),
+        ("/srv/someone/x x/home/c++/someone", "/home/c++/someone", "x x/home/c++~"),
+        ("home@host x/home/homex", "/home/home", "<e-mail address> x/~/homex"),
+        # the first step drops only a part of the occurrence: the address x@a ends at the "+" of a+b, and the address
+        # b@c begins after the "!" of a!b, so that one character dropped, not every character or the first, is enough
+        ("x@a+b x/home/c++/a+b", "/home/c++/a+b", "<e-mail address>+b x/home/c++~"),
+        ("a!b@c x/home/c++/a!b", "/home/c++/a!b", "a!<e-mail address> x/home/c++~"),
+        # the occurrence of the home directory that holds the user name overlaps the address: an address replaced by
+        # a mask of its length would cut that occurrence, and the string would become x/home/<e-mail address>
+        ("x/home/home@host", "/home/home", "x/~/<e-mail address>"),
+        # the second step keeps the user name as the last component of a path, so that it is not replaced
+        ("/srv/x/someone x/home/c++/someone", "/home/c++/someone", "someone x/home/c++someone"),
+    ],
+)
+def test_an_occurrence_of_the_user_name_that_the_first_two_steps_drop_does_not_stop_the_last_step(
+    text, home_directory, replacement
+):
+    assert drive.without_absolute_paths(text, home_directory) == replacement
+
+
+@pytest.mark.parametrize(
+    "text, dropped",
+    [
+        # an address, a path with a "/" at its end and a path that ends with the home directory and a rest
+        ("a@b /srv/x/ /usr/bin:/home/someone)", {*range(3), *range(4, 9), 10, *range(12, 34)}),
+        # the path of the text that the replacement of the address makes ends inside the text <e-mail address>, whose
+        # characters have no position in the string
+        ("/srv/a@b", set(range(8))),
+        # x@ is no address, and the path /y keeps y
+        ("x@/y", {2}),
+        ("no path", set()),
+    ],
+)
+def test_the_first_two_steps_drop_the_e_mail_addresses_and_the_parts_of_the_paths_that_they_do_not_keep(text, dropped):
+    assert drive.dropped_positions(text, "/home/someone") == dropped
+
+
+def test_occurrences_of_the_home_directory_that_overlap_become_one_tilde():
+    # the home directory /a/a occurs twice in /a/a/a, so that one "~" for the first occurrence would leave "/a"
+    assert drive.without_the_home_directory("x/a/a/a:x/a/ab/a/a", "/a/a") == "x~:x/a/ab~"
+    assert drive.without_absolute_paths(["-I/home/home/home/include", "/a/home/home/home"], "/home/home") == [
+        "-I~/include",
+        "~",
+    ]
+    assert drive.without_the_home_directory("/a/a/a", "/") == "/a/a/a"
+
+
+# --------------------------------------------------------------------------------------------------
+# The user name in the ledger and in the committed copies: a bounded fuzz of both tools
+# --------------------------------------------------------------------------------------------------
+# The home directory /someone has one component, so that every path that ends with /someone, such as /srv/someone,
+# ends with the home directory. The user name of /home/home and /a/a is an earlier component of the home directory as
+# well, and the home directory occurs twice, overlapping, in /home/home/home and /a/a/a. A component of
+# /home/c++/someone before the last ends with a character other than a letter, a digit, ".", "_" or "-", so that an
+# absolute path can begin inside the home directory. The user name of /home/c++/a!b holds a character that an e-mail
+# address does not, so that the first step can drop a part of an occurrence of it: its first character in x@a!b and
+# its last in a!b@b.org. No user name is a word of "<e-mail address>" or of "untracked file <k>".
+FUZZ_HOME_DIRECTORIES = (
+    "/home/someone",
+    "/someone",
+    "/Users/some.one",
+    "/srv/u1-x_y",
+    "/home/home",
+    "/a/a",
+    "/home/c++/someone",
+    "/home/c++/a!b",
+)
+
+
+def fuzz_strings(home_directory: str, count: int) -> List[str]:
+    """``count`` strings, the same at every call, that each join 1 to 8 pieces: the home directory, its components
+    with and without a "/" before them, other paths, characters that end an absolute path or that may begin one,
+    characters of a name, parts of e-mail addresses and other characters, among them "+" and "~"."""
+    random_generator = random.Random(f"fuzz strings for {home_directory}")
+    components = home_directory.split("/")[1:]
+    pieces = [home_directory, f"{home_directory}/", *components, *(f"/{component}" for component in components)]
+    pieces += ["/", "//", ":", ",", ";", "=", "(", ")", " ", "'", '"', "@", "~", ".", "-", "_", "x", "1"]
+    pieces += ["+", "$", "#", "%", "!", "&"]
+    pieces += ["/usr/bin", "/srv", "a@", "@b.org", "-I", "PATH="]
+    return ["".join(random_generator.choices(pieces, k=random_generator.randint(1, 8))) for _ in range(count)]
+
+
+def fuzz_strings_with_a_dropped_user_name(home_directory: str, count: int) -> List[str]:
+    """``count`` strings, the same at every call: the first ``count`` strings of fuzz_strings, each with a " " and a
+    piece before or after it that holds the user name where a replacement drops it or keeps it: in an e-mail address,
+    which the driver drops, after the "@" of one, where the driver drops the user name in part when it holds a
+    character that an address does not, in a component of an absolute path before its last, which both tools drop,
+    and in x/<user name>, which the copy drops as the name of an untracked file and the driver keeps."""
+    random_generator = random.Random(f"fuzz strings with a dropped user name for {home_directory}")
+    user_name = os.path.basename(home_directory)
+    pieces = [f"{user_name}@b.org", f"a.{user_name}@b", f"x@{user_name}", f"/srv/{user_name}/x", f"/{user_name}//x"]
+    pieces.append(f"x/{user_name}")
+    joined = []
+    for text in fuzz_strings(home_directory, count):
+        piece = random_generator.choice(pieces)
+        joined.append(f"{piece} {text}" if random_generator.random() < 0.5 else f"{text} {piece}")
+    return joined
+
+
+def whole_name(name: str) -> re.Pattern:
+    """``name`` with no letter, digit, ".", "_" or "-" directly before or after it."""
+    return re.compile(rf"(?<![\w.-]){re.escape(name)}(?![\w.-])")
+
+
+def user_names_outside_the_home_directory(text: str, home_directory: str) -> List[re.Match]:
+    """The occurrences of the user name, the last component of the home directory, as a whole name in ``text`` that lie
+    inside no occurrence of the home directory, overlapping occurrences and those that a letter, a digit, ".", "_" or
+    "-" follows included."""
+    length = len(home_directory)
+    starts = [occurrence.start() for occurrence in re.finditer(f"(?={re.escape(home_directory)})", text)]
+    return [
+        name
+        for name in whole_name(os.path.basename(home_directory)).finditer(text)
+        if not any(start <= name.start() and name.end() <= start + length for start in starts)
+    ]
+
+
+def holds_the_user_name_only_in_the_home_directory(text: str, home_directory: str) -> bool:
+    """Whether every occurrence of the user name as a whole name in ``text`` lies inside an occurrence of the home
+    directory, the earlier rule of both tools, which did not count an occurrence that the replacement drops; True for a
+    text without one."""
+    return not user_names_outside_the_home_directory(text, home_directory)
+
+
+def holds_the_user_name_only_in_the_home_directory_or_dropped(
+    text: str, home_directory: str, dropped: Callable[[], Set[int]]
+) -> bool:
+    """Whether every occurrence of the user name as a whole name in ``text`` lies inside an occurrence of the home
+    directory or has a character at a position that ``dropped`` gives, which is called only for a text with an
+    occurrence outside the home directory; True for a text without one."""
+    outside = user_names_outside_the_home_directory(text, home_directory)
+    positions = dropped() if outside else set()
+    return all(not positions.isdisjoint(range(name.start(), name.end())) for name in outside)
+
+
+def replaced_and_dropped(
+    text: str, first_step: Optional[re.Pattern], written: Callable[[str], str], replaced_path: Callable[[str], str]
+) -> Tuple[str, Set[int]]:
+    """The text that a replacement makes of ``text`` that replaces every match of ``first_step`` by ``written`` of it
+    and then every absolute path of the result by ``replaced_path`` of it, and the positions in ``text`` of the
+    characters that it drops: those of every match and those of every path but the part that its replacement keeps,
+    the last component of the path without the "/" at its end or, for a replacement "~" and a rest, that rest."""
+    after_the_first_step, position = "", 0
+    origin: List[Optional[int]] = []
+    dropped: Set[int] = set()
+    for match in first_step.finditer(text) if first_step is not None else ():
+        after_the_first_step += text[position : match.start()] + written(match[0])
+        origin += [*range(position, match.start()), *[None] * len(written(match[0]))]
+        dropped.update(range(match.start(), match.end()))
+        position = match.end()
+    after_the_first_step += text[position:]
+    origin += range(position, len(text))
+    replaced, position = "", 0
+    for path in re.finditer(r"(?<![\w.-])/[^\s\"']*", after_the_first_step):
+        replacement = replaced_path(path[0])
+        without_the_end = path[0].rstrip("/")
+        last_component = without_the_end.split("/")[-1]
+        if replacement != last_component:
+            assert replacement.startswith("~") and without_the_end.endswith(replacement[1:]), path[0]
+        kept_end = path.start() + len(without_the_end)
+        kept_start = kept_end - (len(last_component) if replacement == last_component else len(replacement) - 1)
+        dropped.update(
+            origin[index]
+            for index in range(path.start(), path.end())
+            if not kept_start <= index < kept_end and origin[index] is not None
+        )
+        replaced += after_the_first_step[position : path.start()] + replacement
+        position = path.end()
+    return replaced + after_the_first_step[position:], dropped
+
+
+def dropped_by_the_driver(text: str, home_directory: str) -> Set[int]:
+    """The positions in ``text`` of the characters that the first two steps of the replacement of the driver drop,
+    found by making that replacement anew."""
+    replaced, dropped = replaced_and_dropped(
+        text,
+        drive.E_MAIL_ADDRESS,
+        lambda _: "<e-mail address>",
+        lambda path: drive.last_component(path, home_directory),
+    )
+    first_step = drive.E_MAIL_ADDRESS.sub("<e-mail address>", text)
+    assert replaced == drive.TEXT_ABSOLUTE_PATH.sub(
+        lambda path: drive.last_component(path[0], home_directory), first_step
+    )
+    return dropped
+
+
+def dropped_by_the_copy(text: str, names: List[str], check) -> Set[int]:
+    """The positions in ``text`` of the characters that the replacement of the copy drops with the names ``names`` of
+    untracked files, found by making that replacement anew; none for a string that the check does not list, which the
+    copy keeps."""
+    if not check.is_listed(text):
+        return set()
+    sorted_names = sorted(set(names))
+    longer_names_first = "|".join(map(re.escape, sorted(sorted_names, key=len, reverse=True)))
+    name = re.compile(rf"(?<![\w.-])(?:{longer_names_first})(?![\w.-])") if names else None
+    replaced, dropped = replaced_and_dropped(
+        text, name, lambda match: f"untracked file {sorted_names.index(match) + 1}", check.last_component
+    )
+    assert replaced == check.replaced(text), text
+    return dropped
+
+
+@pytest.mark.parametrize("home_directory", FUZZ_HOME_DIRECTORIES)
+def test_a_fuzz_of_the_strings_of_an_entry_leaves_no_user_name_home_directory_or_e_mail_address(home_directory):
+    user_name = whole_name(os.path.basename(home_directory))
+    home = re.compile(re.escape(home_directory) + r"(?![\w.-])")
+    for text in [*fuzz_strings(home_directory, 10000), *fuzz_strings_with_a_dropped_user_name(home_directory, 3000)]:
+        replaced = drive.without_absolute_paths(text, home_directory)
+        # the last step replaces the user name where every occurrence of it lies inside the home directory or is
+        # dropped by the first two steps, and so wherever every occurrence lies inside the home directory
+        only_inside_or_dropped = holds_the_user_name_only_in_the_home_directory_or_dropped(
+            text, home_directory, lambda: dropped_by_the_driver(text, home_directory)
+        )
+        assert drive.holds_the_user_name_only_inside_the_home_directory_or_dropped(text, home_directory) == (
+            only_inside_or_dropped
+        ), text
+        assert only_inside_or_dropped or not holds_the_user_name_only_in_the_home_directory(text, home_directory), text
+        if only_inside_or_dropped:
+            assert user_name.search(replaced.replace("<e-mail address>", "\0")) is None, (text, replaced)
+        assert drive.E_MAIL_ADDRESS.search(replaced) is None, (text, replaced)
+        assert home.search(replaced) is None, (text, replaced)
+        # the only absolute path that is left is the rest of a path after a "~" that replaced a home directory or the
+        # user name
+        for absolute_path in drive.TEXT_ABSOLUTE_PATH.finditer(replaced):
+            assert replaced[absolute_path.start() - 1 : absolute_path.start()] == "~", (text, replaced)
+
+
+@pytest.mark.parametrize("home_directory", FUZZ_HOME_DIRECTORIES)
+def test_a_fuzz_of_the_strings_of_a_run_file_leaves_no_user_name_in_its_committed_copy(home_directory, monkeypatch):
+    monkeypatch.setenv("HOME", home_directory)
+    monkeypatch.setattr(copy_run_files, "compressed", lambda data: data)
+    user_name = whole_name(os.path.basename(home_directory))
+    first_component = home_directory.split("/")[1]
+    # no untracked file, one whose name is a component of the home directory, one whose name overlaps it and one whose
+    # name holds the user name
+    for names in (
+        [],
+        [first_component],
+        [f"x/{first_component}", "notes.md"],
+        [f"x/{os.path.basename(home_directory)}"],
+    ):
+        check = copy_run_files.PathCheck([], [{"git_untracked_files": names}])
+        for text in [*fuzz_strings(home_directory, 1500), *fuzz_strings_with_a_dropped_user_name(home_directory, 500)]:
+            # the copy is refused where the replacement leaves the user name while every occurrence of it lies inside
+            # the home directory or is dropped by the replacement, and so wherever every occurrence lies inside the
+            # home directory
+            only_inside_or_dropped = holds_the_user_name_only_in_the_home_directory_or_dropped(
+                text, home_directory, lambda: dropped_by_the_copy(text, names, check)
+            )
+            if check.is_listed(text):
+                assert check.holds_the_user_name_only_inside_the_home_directory_or_dropped(text) == (
+                    only_inside_or_dropped
+                ), text
+            assert only_inside_or_dropped or not holds_the_user_name_only_in_the_home_directory(
+                text, home_directory
+            ), text
+            for as_key in (False, True):
+                parsed = {text: "a value"} if as_key else {"note": text}
+                try:
+                    committed, _ = copy_run_files.committed_copy("protocol.json", b"", parsed, check)
+                except copy_run_files.Refused:
+                    continue
+                copy = json.loads(committed) if committed else parsed
+                replacement = next(iter(copy)) if as_key else copy["note"]
+                if only_inside_or_dropped:
+                    outside_the_replaced_names = copy_run_files.REPLACED_NAME.sub("\0", replacement)
+                    assert user_name.search(outside_the_replaced_names) is None, (text, replacement)
+                assert home_directory not in replacement, (text, replacement)
+                assert copy_run_files.NAMED_ABSOLUTE_PATH.search(replacement) is None, (text, replacement)
+
+
+@pytest.mark.parametrize("home_directory", [*FUZZ_HOME_DIRECTORIES, "/"])
+def test_the_driver_and_the_copy_replace_every_absolute_path_alike(home_directory, monkeypatch):
+    assert drive.TEXT_ABSOLUTE_PATH.pattern == copy_run_files.ABSOLUTE_PATH.pattern
+    assert drive.NAME_CHARACTER == copy_run_files.NAME_CHARACTER == r"[\w.-]"
+    monkeypatch.setenv("HOME", home_directory)
+    check = copy_run_files.PathCheck([], [])
+    texts = [text for directory in FUZZ_HOME_DIRECTORIES for text in fuzz_strings(directory, 1000)]
+    texts += [
+        text for directory in FUZZ_HOME_DIRECTORIES for text in fuzz_strings_with_a_dropped_user_name(directory, 300)
+    ]
+    paths = {match[0] for text in texts for match in drive.TEXT_ABSOLUTE_PATH.finditer(text)}
+    for path in sorted(paths):
+        assert drive.last_component(path, home_directory) == check.last_component(path), path
+        assert drive.kept_part(path, home_directory) == check.kept_part(path), path
+    # where the two replacements drop the same characters, in a string without an e-mail address, which the copy does
+    # not replace, and with a check without names of untracked files, which the driver does not replace, the two tools
+    # judge alike whether every occurrence of the user name lies inside the home directory or is dropped; each says
+    # that it does wherever every occurrence lies inside the home directory
+    for text in texts:
+        only_inside_or_dropped = drive.holds_the_user_name_only_inside_the_home_directory_or_dropped(
+            text, home_directory
+        )
+        if drive.E_MAIL_ADDRESS.search(text) is None:
+            assert drive.dropped_positions(text, home_directory) == check.dropped_positions(text), text
+            assert only_inside_or_dropped == check.holds_the_user_name_only_inside_the_home_directory_or_dropped(
+                text
+            ), text
+        if home_directory != "/" and holds_the_user_name_only_in_the_home_directory(text, home_directory):
+            assert only_inside_or_dropped, text
+            assert check.holds_the_user_name_only_inside_the_home_directory_or_dropped(text), text
+
+
+def test_the_help_says_that_no_rerun_follows_the_stop_that_leaves_a_task_seed_without_a_rule():
+    completed = subprocess.run([sys.executable, str(DRIVER), "--help"], capture_output=True, text=True, check=True)
+    help_text = " ".join(completed.stdout.split())
+    assert (
+        "Started again, the driver goes on: it makes the rerun after an exclusion or a stop and the next task seed"
+        " after a refused or failed copy. After the exclusion or the stop that leaves the task seed without a rule"
+        " (above), its LARGEST_STOPS_OF_KIND_B-th stop of kind (b) or its LARGEST_STOPS_OF_KIND_A-th of kind (a), it"
+        " makes no rerun and goes on with the next task seed."
+    ) in help_text
+    assert (drive.LARGEST_STOPS_OF_KIND_A, drive.LARGEST_STOPS_OF_KIND_B) == (2, 4)
 
 
 def test_the_default_output_root_is_the_parent_of_the_default_output_directory_of_a_run():
@@ -1522,7 +1997,11 @@ def test_a_process_that_a_run_forked_is_part_of_the_run_until_the_run_ends(setup
         other_run.wait()
         assert drive.running_runs(setup.runs_checkout) == [child]
         assert drive.main([str(setup.configuration("pilot", [101]))]) == drive.EXIT_STATUS_RUN_RUNNING
-        assert f"a run is running in runs_checkout (process ids [{child}]); not starting\n" in capsys.readouterr().err
+        assert (
+            f"a run is running in runs_checkout (process ids [{child}]); not starting; the driver is started again once"
+            " the run has ended, and the time limit of a run that goes on after its driver stopped is kept by hand"
+            " (section 7)\n"
+        ) in capsys.readouterr().err
         assert (setup.ledger(), setup.calls()) == ([], [])
     finally:
         for process in (run, other_run):

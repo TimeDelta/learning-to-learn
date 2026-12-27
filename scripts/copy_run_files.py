@@ -21,15 +21,29 @@ code.git_untracked_files or code_at_end.git_untracked_files as a whole name: wit
 max_x, x-ray or x.orig. In a listed string each such name of an untracked file is replaced by "untracked file <k>",
 k being the position of the name in the sorted list of the names of both lists (1, 2, ...); the names are replaced in
 one pass, longer names first, so that no name is replaced inside another name or inside a replacement. Then each
-absolute path (ABSOLUTE_PATH: a "/" at the start of the string or after a character that is not a NAME_CHARACTER, up
-to the next whitespace character or quote) is replaced by its last component, os.path.basename of the path without a
-trailing "/". A path that is the home directory or begins with it and a character that is not a NAME_CHARACTER and
-holds no further "/" (the home directory itself, also when a parenthesis or a colon follows it) is replaced by "~" and
-the rest of the path instead, so that the user name, the last component of the home directory, is not committed. The
-copy is checked again with the paths and names of the first check, leaving out the texts "untracked file <k>" that the
-replacement wrote (REPLACED_NAME), and refused when that check still lists a string or when a string holds an absolute
-path that names a file or a directory (NAMED_ABSOLUTE_PATH), which the check of section 6 does not list everywhere, so
-that no absolute path of the work machine is committed. Such a string is replaced by hand.
+absolute path (ABSOLUTE_PATH: a "/" at the start of the string or after a character that is not a NAME_CHARACTER, up to
+the next whitespace character or quote) is replaced as PathCheck.last_component says: with every "/" at its end taken
+off, by "~" and a rest when the home directory is not "/" and the path ends with the home directory and a rest that is
+empty or begins with a character that is not a NAME_CHARACTER and holds no "/", wherever the home directory begins in it
+(the home directory alone or before a parenthesis or a colon, also after another path, as in /usr/bin:<home directory>);
+otherwise by its last component, os.path.basename of the path. So the home directory is never replaced by its last
+component, the user name. The copy is checked again with the paths and names of the first check, leaving out the texts
+"untracked file <k>" that the replacement wrote (REPLACED_NAME), and refused when that check still lists a string or
+when a string holds an absolute path that names a file or a directory (NAMED_ABSOLUTE_PATH), which the check of section
+6 does not list everywhere, so that no absolute path of the work machine is committed. It is refused as well when a
+replaced string holds the user name as a whole name outside those texts while every occurrence of it as a whole name in
+the string of the run lies inside an occurrence of the home directory or has a character that the replacement drops
+(PathCheck.leaves_the_user_name), as when the name of an untracked file is a component of the home directory, such as
+home in /home/<user name> (in the examples, <user name> stands for a user name that the rest of the example does not
+hold as a whole name, such as someone), or when an absolute path begins inside the home directory, after a component of
+it before the last that ends with a character that is not a NAME_CHARACTER, as /<user name> does in
+x/home/c++/<user name> and in "/srv/<user name>/x x/home/c++/<user name>", whose replacement "x x/home/c++<user name>"
+drops the user name of /srv/<user name>/x. Such a string is replaced by hand. The replacement drops every character of a
+name of an untracked file that it replaces and, of an absolute path of the string that the replacement of these names
+makes, the part before the suffix that PathCheck.last_component keeps and every "/" that it takes off at its end
+(PathCheck.dropped_positions). As in section 6, no e-mail address is replaced: an address that a string of the run holds
+outside an absolute path is kept, and the replacement of a path can make one of the text before the path and its last
+component, as x@y from x@<home directory>/y.
 
 run (sections 5, 6 and 7)
 -------------------------
@@ -115,7 +129,7 @@ import subprocess
 import sys
 import zlib
 from pathlib import Path
-from typing import Dict, Iterator, List, Optional, Sequence, Tuple
+from typing import Dict, Iterator, List, Optional, Sequence, Set, Tuple
 
 JSON_FILE_NAMES = ("protocol.json", "selection.json", "summary.json")
 PER_PROBLEM_FILE_NAME = "per_problem_log_ratios.json.gz"
@@ -138,8 +152,9 @@ WRITE_OPTIONS = {**{name: {"indent": 1} for name in JSON_FILE_NAMES}, PER_PROBLE
 GZIP_COMMAND = ("gzip", "--no-name", "--best")
 ABSOLUTE_PATH = re.compile(r"(?<![\w.-])/[^\s\"']*")
 NAMED_ABSOLUTE_PATH = re.compile(r"(?<![\w.-])/[\w.~-]")
-# a character of a name: a name of an untracked file is matched only where no such character is directly before or
-# after it, and the home directory only where no such character follows it
+# a character of a name: a name of an untracked file and the user name are matched only where no such character is
+# directly before or after them, and the home directory only where no such character follows it (NAME_CHARACTER of
+# scripts/drive_update_rule_runs.py; a test checks that they agree)
 NAME_CHARACTER = r"[\w.-]"
 # the text that the replacement writes for a name of an untracked file
 REPLACED_NAME = re.compile(rf"(?<!{NAME_CHARACTER})untracked file \d+(?!{NAME_CHARACTER})")
@@ -281,6 +296,13 @@ class PathCheck:
         longer_names_first = "|".join(map(re.escape, sorted(names, key=len, reverse=True)))
         whole_name = rf"(?<!{NAME_CHARACTER})(?:{longer_names_first})(?!{NAME_CHARACTER})"
         self.untracked_name = re.compile(whole_name) if names else None
+        # the last component of the home directory, the user name, as a whole name and the start of every occurrence of
+        # the home directory, overlapping ones included; None for the home directory "/"
+        self.user_name = self.home_directory_start = None
+        if self.home_directory != os.sep:
+            user_name = re.escape(os.path.basename(self.home_directory))
+            self.user_name = re.compile(rf"(?<!{NAME_CHARACTER}){user_name}(?!{NAME_CHARACTER})")
+            self.home_directory_start = re.compile(f"(?={re.escape(self.home_directory)})")
 
     def holds_an_untracked_name(self, text: str, replaced: bool = False) -> bool:
         """Whether ``text`` holds a name of an untracked file as a whole name; with ``replaced``, the texts
@@ -304,21 +326,109 @@ class PathCheck:
         ``replaced``, the check of a copy, which leaves out the texts that the replacement wrote."""
         return self.is_listed(text, replaced) or NAMED_ABSOLUTE_PATH.search(text) is not None
 
+    def replaced_name(self, name: str) -> str:
+        """The text "untracked file <k>" that replaces the name ``name`` of an untracked file."""
+        return f"untracked file {self.position_of_name[name]}"
+
+    def without_untracked_names(self, text: str) -> str:
+        """``text`` with every name of an untracked file as a whole name replaced (replaced_name), the first step of
+        ``replaced``."""
+        if self.untracked_name is None:
+            return text
+        return self.untracked_name.sub(lambda match: self.replaced_name(match[0]), text)
+
     def replaced(self, text: str) -> str:
-        if self.untracked_name is not None:
-            text = self.untracked_name.sub(lambda match: f"untracked file {self.position_of_name[match[0]]}", text)
-        return ABSOLUTE_PATH.sub(lambda match: self.last_component(match[0]), text)
+        return ABSOLUTE_PATH.sub(lambda match: self.last_component(match[0]), self.without_untracked_names(text))
+
+    def kept_part(self, path: str) -> Tuple[str, int, int]:
+        """The text that last_component writes in place of the absolute path ``path`` before the part of the path that
+        it keeps, and the start and the end of that part in ``path``: "~" and the rest after the home directory or ""
+        and the last component, as last_component says and as kept_part of scripts/drive_update_rule_runs.py gives
+        them (a test compares the two). last_component drops the part of the path before that part and every "/" at
+        the end of the path."""
+        without_the_end = path.rstrip("/")
+        end = len(without_the_end)
+        if self.home_directory != os.sep:
+            # the rest after the home directory holds no "/", so the home directory ends at the last component
+            at_the_end = re.search(re.escape(self.home_directory) + rf"(?!{NAME_CHARACTER})([^/]*)\Z", without_the_end)
+            if at_the_end is not None:
+                return "~", at_the_end.start(1), end
+        return "", end - len(os.path.basename(without_the_end)), end
 
     def last_component(self, path: str) -> str:
-        """The replacement of the absolute path ``path``: its last component, or "~" and the rest of the path when
-        the path is the home directory or begins with it and a character that is not a NAME_CHARACTER and holds no
-        further "/"."""
-        path = path.rstrip("/")
-        rest = path[len(self.home_directory) :]
-        in_the_home_directory = path.startswith(self.home_directory) and re.match(NAME_CHARACTER, rest) is None
-        if self.home_directory != os.sep and in_the_home_directory and "/" not in rest:
-            return "~" + rest
-        return os.path.basename(path)
+        """The replacement of the absolute path ``path`` (section 6), as last_component of
+        scripts/drive_update_rule_runs.py makes it (a test compares the two). Every "/" at the end of the path is taken
+        off first. Unless the home directory is "/", the path then becomes "~" and a rest when it ends with the home
+        directory and that rest: a rest that is empty or begins with a character that is not a NAME_CHARACTER (a
+        parenthesis or a colon, for example) and holds no "/". The home directory may begin the path or follow any of
+        its characters, as in /usr/bin:<home directory> or /mnt<home directory>; since the rest holds no "/", at most
+        one occurrence of the home directory is followed by such a rest. So the home directory, alone or followed by
+        such a rest, is never replaced by its last component, the user name. Every other path becomes its last
+        component, os.path.basename of the path without the "/" at its end: the part after its last "/", which is ""
+        for a path that holds nothing but "/". So <home directory>) becomes ~), and so does
+        /usr/bin:<home directory>); a path below the home directory, such as <home directory>/x, becomes x, and so
+        does <home directory>)/x; /srv/alice/ becomes alice (kept_part)."""
+        written, start, end = self.kept_part(path)
+        return written + path[start:end]
+
+    def dropped_positions(self, text: str) -> Set[int]:
+        """The positions in ``text`` of the characters that ``replaced`` drops: those of every name of an untracked file
+        that it replaces and, in the text that the replacement of these names makes, those of every absolute path
+        (ABSOLUTE_PATH) that last_component does not keep, before the part that it keeps or among the "/" that it takes
+        off at its end (kept_part), given as their positions in ``text``; a character of a text "untracked file <k>"
+        that the replacement wrote has none."""
+        dropped: Set[int] = set()
+        # origin[i]: the position in text of character i of the text that the replacement of the names makes; None for
+        # a character of a text "untracked file <k>" that it wrote
+        origin: List[Optional[int]] = []
+        position = 0
+        for name in self.untracked_name.finditer(text) if self.untracked_name is not None else ():
+            origin += [*range(position, name.start()), *[None] * len(self.replaced_name(name[0]))]
+            dropped.update(range(name.start(), name.end()))
+            position = name.end()
+        origin += range(position, len(text))
+        for path in ABSOLUTE_PATH.finditer(self.without_untracked_names(text)):
+            _, start, end = self.kept_part(path[0])
+            for index in (*range(start), *range(end, len(path[0]))):
+                if origin[path.start() + index] is not None:
+                    dropped.add(origin[path.start() + index])
+        return dropped
+
+    def holds_the_user_name_only_inside_the_home_directory_or_dropped(self, text: str) -> bool:
+        """Whether every occurrence of the user name, the last component of the home directory, as a whole name in
+        ``text`` lies inside an occurrence of the home directory, overlapping occurrences and those that a
+        NAME_CHARACTER follows included, or is dropped: has a character that ``replaced`` drops (dropped_positions), as
+        the occurrences in the name of an untracked file notes/someone and in /srv/someone/x have with the home
+        directory /home/c++/someone; also when ``text`` holds no such occurrence; False for the home directory "/". As
+        holds_the_user_name_only_inside_the_home_directory_or_dropped of scripts/drive_update_rule_runs.py where the
+        two replacements drop the same characters, as for a text without an e-mail address and a check without names
+        of untracked files (a test compares the two)."""
+        if self.user_name is None:
+            return False
+        length = len(self.home_directory)
+        home_spans = [(start.start(), start.start() + length) for start in self.home_directory_start.finditer(text)]
+        outside = [
+            name
+            for name in self.user_name.finditer(text)
+            if not any(home_start <= name.start() and name.end() <= home_end for home_start, home_end in home_spans)
+        ]
+        dropped = self.dropped_positions(text) if outside else set()
+        return all(not dropped.isdisjoint(range(name.start(), name.end())) for name in outside)
+
+    def leaves_the_user_name(self, text: str, replacement: str) -> bool:
+        """Whether ``replacement``, the replacement of the listed string ``text``, holds the user name, the last
+        component of the home directory, as a whole name outside the texts "untracked file <k>" that the replacement
+        wrote (REPLACED_NAME), while every occurrence of it as a whole name in ``text`` lies inside the home directory
+        or is dropped by the replacement (holds_the_user_name_only_inside_the_home_directory_or_dropped); False for the
+        home directory "/". The replacement of the name of an untracked file that is a component of the home
+        directory, such as home in /home/<user name>, can leave such a name, and so can the replacement of an absolute
+        path that begins inside an occurrence of the home directory, after a component of it before the last that ends
+        with a character that is not a NAME_CHARACTER: x/home/c++/<user name> becomes x/home/c++<user name> with the
+        home directory /home/c++/<user name>, and "/srv/<user name>/x x/home/c++/<user name>" becomes
+        "x x/home/c++<user name>", which no longer holds the user name of /srv/<user name>/x."""
+        if self.user_name is None or self.user_name.search(REPLACED_NAME.sub("\0", replacement)) is None:
+            return False
+        return self.holds_the_user_name_only_inside_the_home_directory_or_dropped(text)
 
     def key_path_text(self, key_path: tuple, replaced: bool = False) -> str:
         """The key path in the form code.git_untracked_files[0], with every key that holds a path written as <path>;
@@ -348,6 +458,18 @@ def committed_copy(name: str, original: bytes, parsed, check: PathCheck) -> Tupl
     listed_places = [place for place in strings_with_key_paths(parsed) if check.is_listed(place[0])]
     replacements = {text: check.replaced(text) for text, _, _ in listed_places}
     copy = with_strings_replaced(parsed, replacements)
+    # a replacement that holds no path but leaves the user name, which the check below lets through; a replacement that
+    # holds a path is refused there. This check comes first: the check below names the key path in the copy, whose keys
+    # can be such replacements; this one names the key path in the file of the run, where a key that holds the home
+    # directory is written as <path>
+    for text, key_path, _ in listed_places:
+        replacement = replacements[text]
+        if not check.holds_a_path(replacement, replaced=True) and check.leaves_the_user_name(text, replacement):
+            raise Refused(
+                f"the replacement of the string at {check.key_path_text(key_path)} holds the last component of the home"
+                " directory, every occurrence of which as a whole name in the string lies inside the home directory or"
+                " has a character that the replacement drops"
+            )
     key_path_with_a_path = check.first_string_with_a_path(copy, replaced=True)
     if key_path_with_a_path:
         raise Refused(
