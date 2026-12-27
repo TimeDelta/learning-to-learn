@@ -53,6 +53,7 @@ from evolve_update_rules import (
     retune_update_scales,
     rule_quota_by_seed_rule,
     select_on_problems,
+    select_on_problems_with_scores,
     selection_value,
     structure_signature,
     tune_seed_learning_rates,
@@ -1639,6 +1640,132 @@ def test_select_on_problems_flags_and_logs_a_selection_without_a_valid_candidate
     assert selected is candidates[0]  # the method's own best
     assert record["no_candidate_valid"] is True and record["valid_candidate_count"] == 0
     assert "no candidate" in caplog.text
+
+
+# --------------------------------------------------------------------------------------------------
+# The scored rules that the searches hand over to selection (candidates.json.gz)
+# --------------------------------------------------------------------------------------------------
+def _are_the_candidates(scored_rules, candidates):
+    return len(scored_rules) == len(candidates) and all(
+        scored_rule.genome is candidate for scored_rule, candidate in zip(scored_rules, candidates)
+    )
+
+
+def test_tune_seeds_keeps_the_scored_rules_it_hands_over(neat_config):
+    seed_tuning = tune_seeds(
+        neat_config.genome_config, _evaluator_with_optimum_at({"only": 0.0}), extend_grid=False, candidate_count=5
+    )
+    assert list(seed_tuning.handed_over) == list(seed_tuning.candidates) == list(SEED_RULES)
+    for name in SEED_RULES:
+        handed_over = seed_tuning.handed_over[name]
+        assert len(handed_over) == 5 and _are_the_candidates(handed_over, seed_tuning.candidates[name])
+        record = seed_tuning.tuning_record_by_seed_rule[name]
+        factors = sorted(float(factor) for factor in record["selection_value_by_factor"])
+        for scored_rule in handed_over:
+            factor = scored_rule.genome.learning_rate_factor
+            assert scored_rule.selection_value == record["selection_value_by_factor"][str(factor)]
+            assert scored_rule.order_of_appearance == factors.index(factor)
+            assert scored_rule.selection_value == selection_value(
+                scored_rule.score, "final_validation", seed_tuning.standardization
+            )
+
+
+def test_tune_seeds_without_a_valid_factor_keeps_the_scored_rules_of_the_factors_it_hands_over(neat_config):
+    problems = [types.SimpleNamespace(family="only")]
+
+    def score_of_genome(genome):
+        return _score_with_family_means(
+            {"only": math.log10(_factor_of(genome)) ** 2 - 100.0 + SEED_OFFSET_BY_NAME[genome.seed_name]}, valid=False
+        )
+
+    seed_tuning = tune_seeds(
+        neat_config.genome_config, PreparedScoreEvaluator(problems, score_of_genome), extend_grid=False
+    )
+    for name in SEED_RULES:
+        assert not seed_tuning.tuning_record_by_seed_rule[name]["has_valid_factor"]
+        handed_over = seed_tuning.handed_over[name]
+        assert _are_the_candidates(handed_over, seed_tuning.candidates[name])
+        assert [_factor_of(scored_rule.genome) for scored_rule in handed_over] == pytest.approx([1.0, 3.0, 0.3])
+        assert not any(scored_rule.score.valid for scored_rule in handed_over)
+
+
+def test_random_search_keeps_the_scored_rules_it_hands_over(neat_config, seed_tuning_with_best_factor_10):
+    seed_tuning, evaluator = seed_tuning_with_best_factor_10
+    result = random_search_over_seed_hyperparameters(
+        neat_config.genome_config, evaluator, seed_tuning, "final_validation", 43, random_seed=5, candidate_count=3
+    )
+    for name in SEED_RULES:
+        handed_over = result.handed_over[name]
+        assert handed_over and _are_the_candidates(handed_over, result.candidates[name])
+        for scored_rule in handed_over:
+            assert scored_rule.score is evaluator.score_by_content_key[rule_content_key(scored_rule.genome)]
+            assert scored_rule.selection_value == selection_value(
+                scored_rule.score, "final_validation", seed_tuning.standardization
+            )
+        assert (
+            handed_over[0].selection_value == result.record_by_seed_rule[name]["best_selection_value_on_meta_training"]
+        )
+    # with fewer rules than seed rules some seed rules get no trial: they hand over nothing and keep nothing
+    few_trials = random_search_over_seed_hyperparameters(
+        neat_config.genome_config, evaluator, seed_tuning, "final_validation", 3, random_seed=5, candidate_count=3
+    )
+    without_trials = [name for name in SEED_RULES if few_trials.record_by_seed_rule[name]["rules_run"] == 0]
+    assert len(without_trials) == len(SEED_RULES) - 3
+    for name in without_trials:
+        assert few_trials.candidates[name] == [] and few_trials.handed_over[name] == []
+
+
+def test_evolve_keeps_the_scored_rules_it_hands_over(seeds):
+    config = _small_config("structure_and_constants")
+    evaluator = CachingScoreEvaluator([types.SimpleNamespace(family="a")], _score_from_content)
+    random.seed(4)
+    result = evolve(config, dict(seeds), evaluator, rules_per_search=36, candidate_count=4)
+    assert len(result.handed_over) == len(result.candidates) >= 2
+    for scored_rule, (genome, score) in zip(result.handed_over, result.candidates):
+        assert scored_rule.genome is genome and scored_rule.score is score
+        assert scored_rule.selection_value == selection_value(score, "final_validation")
+    assert result.handed_over[0].selection_value == min(
+        generation["best_selection_value"]
+        for generation in result.history
+        if generation["best_selection_value"] is not None
+    )
+    orders = [scored_rule.order_of_appearance for scored_rule in result.handed_over]
+    assert len(set(orders)) == len(orders)
+
+
+def test_evolve_without_a_valid_rule_hands_over_no_candidate_and_keeps_no_scored_rule(seeds):
+    config = _small_config("structure_and_constants")
+    evaluator = CachingScoreEvaluator(
+        [types.SimpleNamespace(family="a")], lambda genome: _score_with_family_means({"a": -1.0}, valid=False)
+    )
+    random.seed(4)
+    result = evolve(config, dict(seeds), evaluator, rules_per_search=12)
+    assert result.rules_run > 0
+    assert result.candidates == [] and result.handed_over == [] and result.best_genome is None
+
+
+def test_select_on_problems_is_select_on_problems_with_scores_without_the_scores():
+    candidates = [_gradient_rule(0.1 * (index + 1)) for index in range(3)]
+    scores = [
+        _score_of_two_fields(-1.0, -3.0),
+        _score_of_two_fields(-3.0, -4.0, valid=False),
+        _score_of_two_fields(-2.0, -1.0),
+    ]
+    evaluator = _evaluator_of_fixed_scores({id(genome): score for genome, score in zip(candidates, scores)})
+    calls = []
+    score_many_of_the_evaluator = evaluator.score_many
+
+    def counting_score_many(genomes):
+        calls.append(list(genomes))
+        return score_many_of_the_evaluator(genomes)
+
+    evaluator.score_many = counting_score_many
+    selected, record, returned_scores = select_on_problems_with_scores(candidates, evaluator, "final_validation")
+    assert len(calls) == 1 and all(genome is candidate for genome, candidate in zip(calls[0], candidates))
+    assert len(returned_scores) == 3 and all(returned is score for returned, score in zip(returned_scores, scores))
+    assert selected is candidates[2] and record["selected_candidate_index"] == 2
+    assert select_on_problems(candidates, evaluator, "final_validation") == (selected, record)
+    assert len(calls) == 2
 
 
 def _selection_record(selected_value, selected_valid=True):

@@ -26,7 +26,14 @@ export-rules RUN_DIRECTORY ... --output FILE
     that it gives on a fixed probe (``probe_parameter_values``) and the SHA-256 of rules.pkl. Draws the problem
     sets of each run and checks, for every genome, that the genome that ``genome_from_record`` rebuilds from the
     JSON has the formula, the content key (``update_rule_evaluation.rule_content_key``), the probe values and the
-    outcomes on every selection problem of the pickled genome, bit for bit. Writes nothing when a check fails.
+    outcomes on every selection problem of the pickled genome, bit for bit. A run directory that holds
+    candidates.json.gz (a run of a commit of evolve_update_rules.py that writes it; the committed runs have none)
+    is also checked against the run's own files (``check_candidates_file``): the file must name the SHA-256 of the
+    run's rules.pkl and, unless it records an error, name the methods of rules.pkl in their order and hold the
+    genome JSON of every rule of rules.pkl as the selected candidate of its method. A file that records an error
+    may hold null for that SHA-256, when the run could not compute it. Writes nothing when a check fails.
+    ``genome_record``, ``genome_from_record`` and the other JSON records come from update_rule_records.py, which
+    evolve_update_rules.py uses as well.
 
 rescore RUN_DIRECTORY ... --rules FILE --output FILE
     Scores every rule of each run (from the export FILE) on the run's meta-training, selection and held-out
@@ -37,7 +44,7 @@ rescore RUN_DIRECTORY ... --rules FILE --output FILE
     the batched one. Writes the per-problem outcomes (final validation log ratio and divergence flag) of every rule
     on the meta-training and selection problems, the results of the checks, the grid-tuned seed rules whose
     structure signature the constants_only rule has and the descriptors of every problem of the three sets
-    (``problem_descriptor``).
+    (``update_rule_records.problem_descriptors``).
 
 scale RUN_DIRECTORY ... --rules FILE --output FILE [--factors F ...] [--methods NAME ...]
     Scores ``update_rule_graph.scale_update(rule, f)`` of the chosen rules at every factor f on the meta-training
@@ -101,7 +108,6 @@ from collections import Counter
 from typing import Dict, List, Optional, Sequence
 
 import torch
-from neat.genes import DefaultNodeGene
 
 REPOSITORY_DIRECTORY = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPOSITORY_DIRECTORY not in sys.path:
@@ -112,9 +118,16 @@ import update_rule_evaluation as ure  # noqa: E402
 import update_rule_graph as urg  # noqa: E402
 import update_rule_problems as upr  # noqa: E402
 from update_rule_problems import one_intra_op_thread  # noqa: E402
+from update_rule_records import (  # noqa: E402
+    LEAST_SQUARES,
+    TEACHER_STUDENT,
+    content_key_sha256,
+    genome_from_record,
+    genome_record,
+    problem_descriptors,
+    structure_signature_sha256,
+)
 
-TEACHER_STUDENT = "teacher_student_streaming"
-LEAST_SQUARES = "least_squares"
 EVOLVED = "evolved"
 CONSTANTS_ONLY = "constants_only"
 SEARCH_MODE_OF_THE_EVOLVED_RULE = "structure_and_constants"
@@ -159,7 +172,6 @@ NEW_SEARCH_SETTING_NAMES = (
     "scoring_path",
     "config_file_name",
 )
-GENOME_FIELDS = ("key", "fitness", "nodes", "connections")
 PROBE_STEPS = 4
 PROBE_PARAMETER_COUNT = 9
 
@@ -214,57 +226,6 @@ def factor_key(factor: float) -> str:
 # --------------------------------------------------------------------------------------------------
 # Genomes as JSON
 # --------------------------------------------------------------------------------------------------
-def genome_record(genome) -> Dict:
-    """Everything a pickled ``UpdateRuleGenome`` holds, as JSON: key, fitness, the nodes and connections in their
-    order in the genome, and the attributes outside the genes (``update_rule_graph.SEED_RECORD_ATTRIBUTES`` and
-    ``UPDATE_SCALE_ATTRIBUTE``)."""
-    attributes = {name: value for name, value in vars(genome).items() if name not in GENOME_FIELDS}
-    unknown_attributes = set(attributes) - set(urg.SEED_RECORD_ATTRIBUTES) - {urg.UPDATE_SCALE_ATTRIBUTE}
-    if unknown_attributes:
-        raise ValueError(f"the genome has attributes that genome_record does not know: {sorted(unknown_attributes)}")
-    nodes = []
-    for node_key, node in genome.nodes.items():
-        if node.key != node_key or set(vars(node)) != {"key", "bias", "response", "activation", "aggregation"}:
-            raise ValueError(f"node {node_key} is not a plain DefaultNodeGene")
-        nodes.append([int(node_key), float(node.bias), float(node.response), str(node.activation), node.aggregation])
-    connections = []
-    for connection_key, connection in genome.connections.items():
-        if connection.key != connection_key or set(vars(connection)) != {"key", "weight", "enabled"}:
-            raise ValueError(f"connection {connection_key} is not a plain LogScaleConnectionGene")
-        connections.append(
-            [int(connection_key[0]), int(connection_key[1]), float(connection.weight), bool(connection.enabled)]
-        )
-    fitness = genome.fitness
-    if fitness is not None and not math.isfinite(float(fitness)):
-        raise ValueError(f"the fitness {fitness} cannot be written as JSON")
-    return {
-        "key": int(genome.key),
-        "fitness": None if fitness is None else float(fitness),
-        "nodes": nodes,
-        "connections": connections,
-        "attributes": {name: copy.deepcopy(attributes[name]) for name in sorted(attributes)},
-    }
-
-
-def genome_from_record(record: Dict) -> urg.UpdateRuleGenome:
-    """The ``UpdateRuleGenome`` that ``genome_record`` wrote."""
-    genome = urg.UpdateRuleGenome(int(record["key"]))
-    for node_key, bias, response, activation, aggregation in record["nodes"]:
-        node = DefaultNodeGene(int(node_key))
-        node.bias, node.response = float(bias), float(response)
-        node.activation, node.aggregation = str(activation), str(aggregation)
-        genome.nodes[int(node_key)] = node
-    for source_key, target_key, weight, enabled in record["connections"]:
-        connection_key = (int(source_key), int(target_key))
-        connection = urg.LogScaleConnectionGene(connection_key)
-        connection.weight, connection.enabled = float(weight), bool(enabled)
-        genome.connections[connection_key] = connection
-    genome.fitness = None if record["fitness"] is None else float(record["fitness"])
-    for name, value in record["attributes"].items():
-        setattr(genome, name, copy.deepcopy(value))
-    return genome
-
-
 def probe_parameter_values(genome) -> List[Optional[float]]:
     """The values of 9 parameters after each of 4 steps of the rule from fixed values, gradients and losses
     (non-finite values as None). Two genomes that compute the same updates give the same list."""
@@ -280,14 +241,6 @@ def probe_parameter_values(genome) -> List[Optional[float]]:
             previous_loss = loss
             values.extend(float(value) if math.isfinite(float(value)) else None for value in parameters)
     return values
-
-
-def content_key_sha256(genome) -> str:
-    return hashlib.sha256(repr(ure.rule_content_key(genome)).encode()).hexdigest()
-
-
-def structure_signature_sha256(genome) -> str:
-    return hashlib.sha256(repr(urg.structure_signature(genome)).encode()).hexdigest()
 
 
 def genomes_by_rule_of_run(rules_export: Dict) -> Dict[str, Dict[str, urg.UpdateRuleGenome]]:
@@ -399,48 +352,6 @@ def same_as_recorded(values: Sequence[float], recorded_values: Sequence[Optional
     return True
 
 
-def largest_validation_hessian_eigenvalue(problem) -> float:
-    """The largest eigenvalue of the Hessian of the validation loss at the initial parameters."""
-
-    def validation_loss(flat_parameters):
-        return problem.loss(flat_parameters, problem.validation_inputs, problem.validation_targets)
-
-    with one_intra_op_thread():
-        hessian = torch.autograd.functional.hessian(validation_loss, problem.initial_flat_parameters.clone())
-        return float(torch.linalg.eigvalsh(hessian.double())[-1])
-
-
-def problem_descriptor(problem, index_in_family: int) -> Dict:
-    """Family, index in the family, initial validation loss and, by family: the input dimension of a TS or a
-    mixture problem, the largest eigenvalue of the Hessian of the validation loss at the initial parameters of a TS
-    problem, and the dimension and the largest eigenvalue of the Hessian of the training loss of an LS problem
-    (``details``)."""
-    descriptor = {
-        "family": problem.family,
-        "index_in_family": index_in_family,
-        "initial_validation_loss": problem.validation_loss(problem.initial_flat_parameters),
-    }
-    if "input_dimension" in problem.details:
-        descriptor["input_dimension"] = int(problem.details["input_dimension"])
-    if problem.family == TEACHER_STUDENT:
-        descriptor["initial_validation_hessian_largest_eigenvalue"] = largest_validation_hessian_eigenvalue(problem)
-    if problem.family == LEAST_SQUARES:
-        descriptor["dimension"] = int(problem.details["dimension"])
-        descriptor["training_loss_largest_hessian_eigenvalue"] = float(
-            problem.details["training_loss_largest_hessian_eigenvalue"]
-        )
-    return descriptor
-
-
-def problem_descriptors(problems) -> List[Dict]:
-    count_by_family: Counter = Counter()
-    descriptors = []
-    for problem in problems:
-        descriptors.append(problem_descriptor(problem, count_by_family[problem.family]))
-        count_by_family[problem.family] += 1
-    return descriptors
-
-
 def problem_with_shifted_batches(problem, offset_in_batches: int):
     """A copy of a streaming problem whose training pool is rolled by ``offset_in_batches`` batches, so that step t
     trains on what was batch t + offset; a full-batch problem, or offset 0, is returned as it is."""
@@ -483,6 +394,46 @@ def method_names_of(selection: Dict, methods: Sequence[str]) -> Dict[str, str]:
 # --------------------------------------------------------------------------------------------------
 # export-rules
 # --------------------------------------------------------------------------------------------------
+def check_candidates_file(run_directory: str, rules_path: str, pickled_rules: Dict) -> None:
+    """When the run directory holds candidates.json.gz (``evolve_update_rules.CANDIDATES_FILE_NAME``): raise
+    RuntimeError unless the file names the SHA-256 of the run's own rules.pkl and, when it records no error, names
+    the methods of rules.pkl in their order and holds the genome JSON of each rule of rules.pkl as the selected
+    candidate of its method. A file that records an error (a recording_error that is a text that is not empty, as
+    for the copy tool) holds no candidate and may hold null for the SHA-256 of rules.pkl, which the run then could not
+    compute; only a SHA-256 that it names is checked, and a line says that its candidates are not checked. A
+    recording_error that is neither null nor such a text raises RuntimeError. A run directory without the file, as
+    every committed run, is not checked."""
+    candidates_path = os.path.join(run_directory, eur.CANDIDATES_FILE_NAME)
+    if not os.path.exists(candidates_path):
+        return
+    candidates = read_json_file(candidates_path)
+    recording_error, rules_sha256 = candidates["recording_error"], candidates["rules_pkl_sha256"]
+    records_an_error = isinstance(recording_error, str) and recording_error != ""  # the copy tool's test
+    if recording_error is not None and not records_an_error:
+        raise RuntimeError(
+            f"{run_directory}: the recording_error of {eur.CANDIDATES_FILE_NAME} is neither null nor a text that is"
+            " not empty"
+        )
+    # null with a recorded error: the run could not compute the SHA-256
+    if (rules_sha256 is not None or not records_an_error) and rules_sha256 != file_sha256(rules_path):
+        raise RuntimeError(
+            f"{run_directory}: {eur.CANDIDATES_FILE_NAME} does not name the SHA-256 of the rules.pkl of the run"
+        )
+    if records_an_error:
+        print(f"{run_name(run_directory)}: {eur.CANDIDATES_FILE_NAME} records an error; its candidates are not checked")
+        return
+    if list(candidates["methods"]) != list(pickled_rules):
+        raise RuntimeError(f"{run_directory}: {eur.CANDIDATES_FILE_NAME} and rules.pkl name other methods")
+    for rule_name, pickled_genome in pickled_rules.items():
+        method = candidates["methods"][rule_name]
+        selected_candidate = method["candidates"][method["selected_candidate_index"]]
+        if selected_candidate["genome"] != json.loads(json.dumps(genome_record(pickled_genome), allow_nan=False)):
+            raise RuntimeError(
+                f"{run_directory} {rule_name}: the selected candidate of {eur.CANDIDATES_FILE_NAME} is not the genome"
+                " of rules.pkl"
+            )
+
+
 def export_rules(run_directories: Sequence[str]) -> Dict:
     runs = []
     for run_directory in run_directories:
@@ -494,6 +445,7 @@ def export_rules(run_directories: Sequence[str]) -> Dict:
             pickled_rules = pickle.load(handle)
         if list(pickled_rules) != list(selection["methods"]):
             raise RuntimeError(f"{run_directory}: rules.pkl and selection.json name other methods")
+        check_candidates_file(run_directory, rules_path, pickled_rules)
         selection_problems = recorded_problem_sets(protocol)["selection"].problems
         arguments = protocol["arguments"]
         exported = {}
