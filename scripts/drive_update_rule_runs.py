@@ -82,36 +82,43 @@ An attempt whose process never started is no stop: its end entry has the outcome
 the next number. It is recorded so when the start of the process fails and, at the next start of the driver, for an
 attempt that the ledger shows as started without the file that the driver writes once the process has started.
 
-The driver stops, so that a person examines the attempt before another run starts, after a run that the copy excludes
-or refuses (exit status 3; the cause of an exclusion is removed before the rerun, section 7), after an attempt during
-which a file changed or whose log holds the line of the exception update_rule_evaluation.CodeChangedDuringRun anywhere,
-also before a warning or another exception (names_a_code_change; exit status 4, and the cause is removed before the
-rerun too) and after a stop before the run wrote protocol.json, the stop that a fault of the setup of the runs gives
-every run (exit status 6). For the changed files, it records before each attempt the state (size,
-modification time and change time, st_ctime_ns, which no program can set back) of every tracked file of runs_checkout
-and of every file under watched_directories outside __pycache__ directories, with the state of protocol.json and
-summary.json of the run directory (with the inode number), and compares it after the attempt. The end entry names
-every file that changed, appeared or disappeared, as checkout/<path> or watched_<i>/<path>. Once the process of an
-attempt has started, the state from before it is written beside its log, as task_seed_<t>_search_seed_<t>_<k>.state.json
-in log_root, so that an attempt judged at the next start is checked as well. Started again, the driver goes on: it
-makes the rerun after an exclusion or a stop and the next task seed after a refused copy.
+The driver stops, so that a person examines the attempt before another run starts, after a run that the copy excludes or
+refuses (exit status 3), after an attempt during which a file changed or whose log holds the line of the exception
+update_rule_evaluation.CodeChangedDuringRun anywhere, also before a warning or another exception (names_a_code_change;
+exit status 4) and after a stop before the run wrote protocol.json, the stop that a fault of the setup of the runs gives
+every run (exit status 6). Before the driver is started again, the cause of an exclusion or of a change is removed and
+listed in section 8.2 (section 7). During the confirmatory runs, which are made at one commit (below), a cause that only
+a change of a file of the commit of the runs can remove is listed there and not removed: the driver is started again,
+and the stops of the task seed count as above. For the changed files, the driver records before each attempt the state
+(size, modification time and change time, st_ctime_ns, which os.utime cannot set, unlike the modification time; a
+program that may set the system clock can set it back) of every tracked file of runs_checkout and of every file under
+watched_directories outside __pycache__ directories, with the state of protocol.json and summary.json of the run
+directory (with the inode number), and compares it after the attempt. The end entry names every file that changed,
+appeared or disappeared, as checkout/<path> or watched_<i>/<path>. Once the process of an attempt has started, the state
+from before it is written beside its log, as task_seed_<t>_search_seed_<t>_<k>.state.json in log_root, so that an
+attempt judged at the next start is checked as well. Started again, the driver goes on: it makes the rerun after an
+exclusion or a stop and the next task seed after a refused copy.
 
 An attempt that the ledger shows as started and not ended (the driver or the machine stopped during it) is judged by
-these rules when the driver starts again; when it started at another commit than git_commit, the driver refuses to start
-(exit status 2), so that it is judged with the configuration of its commit. The driver refuses to start (exit status 5)
-while another driver holds the lock of runs_checkout or of results_checkout (LOCK_FILE_NAME in the git directory of
-each, taken with flock for the life of the driver) or while a process whose command line names evolve_update_rules.py
-runs in runs_checkout, which it finds in /proc; the time limit of such a run is kept by hand. It also refuses to start
-(exit status 2) when the configuration is not as above, when runs_checkout is not at git_commit or has changed tracked
-files, when results_checkout, python_executable, publish_script or a watched directory is missing, when git in
-results_checkout has no identity for a commit, ignores the ledger or results_root or, with push, has no remote origin,
-when publish_script refuses the expected values, when the ledger differs from its last commit in results_checkout or
-holds what no driver writes (a line that is not a JSON object, an entry without a key of LEDGER_ENTRY_KEYS or of
-KEYS_OF_AN_EVENT, an event other than started and ended, two entries of the same event of an attempt, attempt numbers
-of a stage and task seed that do not run from 1 without a gap, an attempt without a started entry or an attempt
-without an ended entry before the last attempt of its stage and task seed), when the ledger holds confirmatory
-attempts at another commit than git_commit (the confirmatory runs are made at one commit) and, before the first
-attempt of a task seed at git_commit, when its run directory exists already.
+these rules when the driver starts again; when it started at another commit than git_commit (an attempt of the pilot:
+the driver refuses to start when the ledger holds confirmatory attempts at another commit, below), the driver refuses to
+go on (exit status 2) when it reaches its task seed, so that it is judged with the configuration of its commit. The
+driver refuses to start (exit status 5) while another driver holds the lock of runs_checkout or of results_checkout
+(LOCK_FILE_NAME in the git directory of each, taken with flock for the life of the driver) or while a process whose
+command line names evolve_update_rules.py runs in runs_checkout, which it finds in /proc; the time limit of such a run
+is kept by hand. It also refuses to start (exit status 2) when the configuration is not as above, when runs_checkout is
+not at git_commit or has changed tracked files, when results_checkout, python_executable, publish_script or a watched
+directory is missing, when git in results_checkout has no identity for a commit, ignores the ledger or results_root or,
+with push, has no remote origin, when publish_script refuses the expected values, when the ledger differs from its last
+commit in results_checkout or holds what no driver writes (a line that is not a JSON object, an entry without a key of
+LEDGER_ENTRY_KEYS or of KEYS_OF_AN_EVENT, an event other than started and ended, two entries of the same event of an
+attempt, attempt numbers of a stage and task seed that do not run from 1 without a gap, an attempt without a started
+entry or an attempt without an ended entry before the last attempt of its stage and task seed) and when the ledger holds
+confirmatory attempts at another commit than git_commit (the confirmatory runs are made at one commit). It also refuses
+to go on (exit status 2) when it reaches a task seed whose run directory exists before an attempt at git_commit that is
+not a rerun (above): the first attempt of the task seed at git_commit or one after attempts at git_commit that all have
+the outcome not_started. When it refuses to go on, every task seed before that one has a finished run or is without a
+rule at git_commit.
 
 The ledger
 ----------
@@ -119,28 +126,34 @@ The driver appends an entry with the event "started" before an attempt and one w
 commits the ledger after each. A start entry records the commit, the command, with the interpreter written as python,
 the variables of environment and the log. An end entry records the command, the exit status, the name of the signal that
 ended the process, whether the driver ended it and whether that took SIGKILL, the seconds, the log, the outcome
-(finished, excluded, stopped_kind_a, stopped_kind_b or not_started), the files that changed and the output of the copy,
-or, for a run that finished during an attempt in which a file changed, the exclusion_reason
+(finished, excluded, stopped_kind_a, stopped_kind_b or not_started), the number of tracked files of runs_checkout and of
+files under watched_directories outside __pycache__ directories whose state the driver recorded before the attempt
+(watched_file_count, which leaves out protocol.json and summary.json of the run directory), the files that changed and
+the output of the copy, or, for a run that finished during an attempt in which a file changed, the exclusion_reason
 FILES_CHANGED_DURING_THE_ATTEMPT in place of that output; after a stop it records the last LAST_LOG_LINE_COUNT lines of
 the log and, after a stop or an exclusion, the copy of the run directory with the names of its files. The end entry of
 an attempt judged at the next start holds a note in place of the command, which its start entry holds, and of the exit
-status, the signal and the seconds, which the driver cannot know then. Every commit names its paths (git commit
---only), so that changes staged by hand in results_checkout stay out of it. When git add or git commit fails, both are
-tried again after each wait of GIT_WAIT_SECONDS, and a commit of the paths that a person made meanwhile counts as the
-commit; when they still fail or the driver is interrupted, the entry is taken out of the ledger and out of the index
-and the driver stops with an error. A driver that is killed between the append and the commit leaves the entry
-uncommitted, and the next start refuses (above). A push has no terminal to ask on and is ended when it takes longer
-than PUSH_TIMEOUT_SECONDS; one that fails is tried again after each wait of PUSH_WAIT_SECONDS and then left to the next
-push, so the push never stops the driver. The driver pushes once more before it ends and ends with exit status 7 when
-that push fails and nothing else went wrong. In the strings of an entry, every e-mail address (E_MAIL_ADDRESS, also one
-without a domain) is replaced by <e-mail address> and every absolute path (TEXT_ABSOLUTE_PATH: a "/" that follows no
-letter, digit, ".", "_" or "-", as section 6 defines an absolute path) by its last component, or by "~" and the rest of
-the path when the path is the home directory or a name directly in it (the home directory followed by nothing or by a
-character other than a letter, a digit, ".", "_" or "-", with no further "/"). A home directory that is still left,
-after one of those characters (-I<home directory>/include, for example), is then replaced by "~" as well. So the
-ledger holds no e-mail address, no absolute path as section 6 defines it and no home directory. A path outside the home
-directory that follows a letter, digit, ".", "_" or "-", such as /usr/include in -I/usr/include, is kept, and so is the
-rest of a path after a whitespace character, where an absolute path ends.
+status, the signal and the seconds, which the driver cannot know then. Every commit names its paths (git commit --only),
+so that changes staged by hand in results_checkout stay out of it. When git add or git commit fails, both are tried
+again after each wait of GIT_WAIT_SECONDS, and a commit of the paths that a person made meanwhile counts as the commit;
+when they still fail or the driver is interrupted, the entry is taken out of the ledger and out of the index and the
+driver stops with an error. A driver that is killed between the append and the commit leaves the entry uncommitted, and
+the next start refuses (above). A push has no terminal to ask on and is ended when it takes longer than
+PUSH_TIMEOUT_SECONDS; one that fails is tried again after each wait of PUSH_WAIT_SECONDS and then left to the next push,
+so the push never stops the driver. When the driver has gone through the task seeds or stopped at one of them
+(make_the_runs), it pushes once more and ends with exit status 7 when that push fails and nothing else went wrong; it
+makes no last push when it refuses to start before its first task seed (exit status 2 or 5) or when an exception, an
+interrupt or another signal ends it. In the strings of an entry, every e-mail address (E_MAIL_ADDRESS, also one without
+a domain) is replaced by <e-mail address> and every absolute path (TEXT_ABSOLUTE_PATH: a "/" that follows no letter,
+digit, ".", "_" or "-", as section 6 defines an absolute path) by its last component, or by "~" and the rest of the path
+when the path is the home directory, alone or followed by a rest that holds no "/" and begins with a character other
+than a letter, a digit, ".", "_" or "-" (a parenthesis or a colon, for example); a path below the home directory, such
+as <home directory>/x, is replaced by its last component, x, as in section 6. A home directory that is still left, after
+a letter, a digit, ".", "_" or "-" (-I<home directory>/include, for example), is then replaced by "~" as well. So the
+ledger holds no home directory, no e-mail address that the strings held and no absolute path as section 6 defines it
+except the rest of a path after a "~" that replaced a home directory, such as /include in -I~/include. A path outside
+the home directory that follows a letter, digit, ".", "_" or "-", such as /usr/include in -I/usr/include, is kept, and
+so is the rest of a path after a whitespace character, where an absolute path ends.
 
 Exit status 0: every task seed of the stage has a finished run or is without a rule.
 """
@@ -237,6 +250,13 @@ OUTCOME_DESCRIPTIONS = {
 JUDGED_AT_THE_NEXT_START = "the ledger showed no end of this attempt when the driver was started again"
 NOT_STARTED_AT_THE_NEXT_START = (
     "the ledger showed no end of this attempt when the driver was started again, and its process had not started"
+)
+# what becomes of the cause of an exclusion or of a change before the driver is started again (section 7), also after
+# the stop that leaves the task seed without a rule, which no rerun follows
+CAUSE_BEFORE_THE_NEXT_START = (
+    "the cause is removed and listed in section 8.2 before the driver is started again (section 7); during the"
+    " confirmatory runs, which are made at one commit, a cause that only a change of a file of the commit of the runs"
+    " can remove is listed there and not removed, and the driver is started again"
 )
 EXIT_STATUS_REFUSED = 2
 EXIT_STATUS_NOT_COPIED = 3
@@ -481,9 +501,14 @@ def push(results_checkout: Path, push_target: str, after_the_last_try: str) -> b
 
 
 def last_component(path: str, home_directory: str) -> str:
-    """The replacement of an absolute path: its last component, or "~" and the rest of the path when the path is the
-    home directory or begins with it and a character other than a letter, a digit, ".", "_" or "-" and holds no
-    further "/", so that the user name, the last component of the home directory, stays out."""
+    """The replacement of an absolute path (section 6). Every "/" at the end of the path is taken off first. The path
+    then becomes "~" and the rest of the path after the home directory when it begins with the home directory, that
+    rest is empty or begins with a character other than a letter, a digit, ".", "_" or "-" (a parenthesis or a colon,
+    for example) and that rest holds no "/", unless the home directory is "/". So the home directory, alone or followed
+    by such a rest, is not replaced by its last component, the user name. Otherwise the path becomes its last
+    component, os.path.basename of the path without the "/" at its end: the part after its last "/", which is "" for
+    a path that holds nothing but "/". So a path below the home directory, such as <home directory>/x, becomes x, and
+    so does <home directory>)/x; /srv/alice/ becomes alice."""
     path = path.rstrip("/")
     rest = path[len(home_directory) :]
     in_the_home_directory = path.startswith(home_directory) and re.match(r"[\w.-]", rest) is None
@@ -537,8 +562,9 @@ def ledger_refusals(config: Dict) -> List[str]:
     if status.stdout.strip():
         return [
             "the ledger differs from its last commit in results_checkout; commit it with the run files under"
-            " results_root that its last entry added, or restore it with git checkout, after which the driver judges"
-            " that attempt again"
+            " results_root that its last entry added, by git add and git commit --only of these paths, and do not"
+            " restore it with git checkout: after an end entry the driver would then judge the attempt again without"
+            " its exit status, its signal and whether the driver ended it (section 7)"
         ]
     path = Path(config["results_checkout"]) / config["ledger"]
     lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
@@ -619,7 +645,10 @@ def append_and_commit(
             run_git(results_checkout, "reset", "-q", "--", *paths)
         raise
     if config["push"] and push_now:
-        after_the_last_try = "the next push carries this commit, at the latest the one before the driver ends"
+        after_the_last_try = (
+            "the next push carries this commit; the driver pushes once more when it has gone through the task seeds"
+            " or stopped at one of them, but not when an exception, an interrupt or another signal ends it"
+        )
         push(results_checkout, config["push_target"], after_the_last_try)
 
 
@@ -729,9 +758,13 @@ def kind_of_stop(log_text: str, ended_by_the_driver: bool) -> str:
 
 
 def running_runs(runs_checkout: Path) -> List[int]:
-    """The process ids of the processes whose working directory is ``runs_checkout`` and whose command line names
-    evolve_update_rules.py."""
-    found = []
+    """The process ids of the runs in ``runs_checkout``: of each process whose working directory is ``runs_checkout``
+    and whose command line names evolve_update_rules.py, unless its parent is such a process as well. A process that
+    a run forked has the command line and the working directory of the run; an exec replaces its command line and
+    keeps its working directory. So a worker process of the start method spawn is such a process between its fork and
+    its exec, and it is part of that run and not another run; after its exec its command line no longer names
+    evolve_update_rules.py. Once the parent of such a process has ended, the process is listed as a run of its own."""
+    parents = {}
     for entry in Path("/proc").iterdir():
         if not entry.name.isdigit() or int(entry.name) == os.getpid():
             continue
@@ -739,10 +772,12 @@ def running_runs(runs_checkout: Path) -> List[int]:
             if Path(os.readlink(entry / "cwd")).resolve() != runs_checkout.resolve():
                 continue
             if b"evolve_update_rules.py" in (entry / "cmdline").read_bytes():
-                found.append(int(entry.name))
+                # the fields of stat after the name of the command, which is in parentheses and may hold parentheses
+                # itself: the state, then the parent
+                parents[int(entry.name)] = int((entry / "stat").read_text().rsplit(")", 1)[1].split()[1])
         except OSError:
             continue
-    return found
+    return [process_id for process_id, parent in parents.items() if parent not in parents]
 
 
 def run_directory_of(config: Dict, task_seed: int) -> Path:
@@ -973,8 +1008,8 @@ def end_attempt(config: Dict, task_seed: int, attempt_number: int, result: Dict,
         consequence = "its finished run is excluded" if result["outcome"] == "excluded" else "it is a stop of kind (b)"
         files = "1 file" if len(changed) == 1 else f"{len(changed)} files"
         print(
-            f"task seed {task_seed}: {files} changed during the attempt, so {consequence}; the cause is removed before"
-            f" the rerun: {changed}",
+            f"task seed {task_seed}: {files} changed during the attempt, so {consequence};"
+            f" {CAUSE_BEFORE_THE_NEXT_START}; the files: {changed}",
             file=sys.stderr,
         )
         return EXIT_STATUS_FILE_CHANGED
@@ -982,7 +1017,7 @@ def end_attempt(config: Dict, task_seed: int, attempt_number: int, result: Dict,
         kind = "(b)" if result["outcome"] == "stopped_kind_b" else "(a), by the exception at the end of its log"
         print(
             f"task seed {task_seed}: the log of the run holds {CODE_CHANGED_DURING_RUN}, so its code changed while it"
-            f" ran (a stop of kind {kind}); the cause is removed before the rerun",
+            f" ran (a stop of kind {kind}); {CAUSE_BEFORE_THE_NEXT_START}",
             file=sys.stderr,
         )
         return EXIT_STATUS_FILE_CHANGED
@@ -1055,8 +1090,8 @@ def make_the_runs(config: Dict) -> int:
                 is_rerun = any(attempt["ended"]["outcome"] != "not_started" for attempt in attempts_at_the_commit)
                 if not is_rerun and (Path(config["runs_checkout"]) / run_directory_of(config, task_seed)).exists():
                     print(
-                        f"refused: the run directory of task seed {task_seed} exists before its first attempt at"
-                        " git_commit; it is moved away by hand",
+                        f"refused: the run directory of task seed {task_seed} exists before an attempt at git_commit"
+                        " that is not a rerun; it is moved away by hand and listed in section 8.2 (section 7)",
                         file=sys.stderr,
                     )
                     return EXIT_STATUS_REFUSED
