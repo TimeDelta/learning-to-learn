@@ -156,6 +156,7 @@ def make_the_vae():
 
 
 def run_evaluation(args):
+    {run_import}
     rules = [SimpleNamespace(key=key) for key in (0, 10_000 + args.random_seed, 10_001)]
     scores = [SimpleNamespace(valid=valid) for valid in (True, False, True)]
     seed_tuning = SimpleNamespace(tuned_seeds={{"sgd": rules[0]}})
@@ -193,22 +194,30 @@ def structure_form(genome):
 """
 
 
-def fake_tree(directory, settings=None, build_call="build_vae()", module_from_elsewhere=None, utility=True):
+def fake_tree(
+    directory, settings=None, build_call="build_vae()", module_from_elsewhere=None, in_the_run=False, utility=True
+):
     """A source tree whose modules of the search are stubs (FAKE_EVALUATION_SCRIPT and FAKE_BRIDGE). With
     ``module_from_elsewhere`` its evaluation script imports that module of the tree's top directory from another
-    directory first; without ``utility`` it does not import that module of TREE_MODULES."""
+    directory first or, with ``in_the_run``, in run_evaluation before build_vae is called; without ``utility`` it does
+    not import that module of TREE_MODULES."""
     tree = directory / "tree"
     (tree / "scripts").mkdir(parents=True)
     for name in exploration.TREE_MODULES + ("tasks",):
         (tree / f"{name}.py").write_text(FAKE_BRIDGE if name == "update_rule_vae_bridge" else "", encoding="utf-8")
-    early_import = ""
+    early_import = run_import = ""
     if module_from_elsewhere is not None:
         elsewhere = directory / "elsewhere"
         elsewhere.mkdir()
         (elsewhere / f"{module_from_elsewhere}.py").write_text("", encoding="utf-8")
-        early_import = f"sys.path.insert(0, {str(elsewhere)!r})\nimport {module_from_elsewhere}\ndel sys.path[0]"
+        statements = [f"sys.path.insert(0, {str(elsewhere)!r})", f"import {module_from_elsewhere}", "del sys.path[0]"]
+        if in_the_run:
+            run_import = "; ".join(statements)
+        else:
+            early_import = "\n".join(statements)
     script = FAKE_EVALUATION_SCRIPT.format(
         early_import=early_import,
+        run_import=run_import,
         last_import="import utility" if utility else "",
         settings={**exploration.RULE_SETTINGS, **(settings or {})},
         build_call=build_call,
@@ -254,13 +263,25 @@ OTHER_SETTINGS = "the tree's run has other rule settings than the committed runs
     "tree_options, message",
     [
         ({"build_call": "make_the_vae()"}, "build_vae was called from make_the_vae, not from run_evaluation"),
+        ({"build_call": "pass"}, "run_evaluation ended without calling build_vae"),
         ({"module_from_elsewhere": "utility"}, "utility was loaded from "),
         ({"module_from_elsewhere": "tasks"}, "tasks was loaded from "),
+        # checked only after the run, as tasks is not loaded yet when the tree's evaluation script is loaded
+        ({"module_from_elsewhere": "tasks", "in_the_run": True}, "tasks was loaded from "),
         ({"utility": False}, "the tree's evaluation script did not load utility"),
         ({"settings": {"steps": 4}}, OTHER_SETTINGS + "{'steps': 4}"),
         ({"settings": {"random_seed": 7}}, OTHER_SETTINGS + "{'random_seed': 7}"),
     ],
-    ids=["caller", "utility from elsewhere", "tasks from elsewhere", "utility not loaded", "steps", "random seed"],
+    ids=[
+        "caller",
+        "no build_vae call",
+        "utility from elsewhere",
+        "tasks from elsewhere",
+        "tasks from elsewhere in the run",
+        "utility not loaded",
+        "steps",
+        "random seed",
+    ],
 )
 def test_graphs_refuses_a_tree_whose_run_it_cannot_trust(tmp_path, tree_options, message):
     output = tmp_path / "rules.json"
@@ -336,11 +357,12 @@ def test_a_share_of_structure_decisions_that_gives_no_whole_number_is_refused(mo
 
 
 def _set(path, value):
-    """A change of a summary: the entry at the dotted ``path`` becomes ``value``, or ``value`` of the entry."""
+    """A change of a summary or a data file: the entry at the dotted ``path`` becomes ``value``, or ``value`` of the
+    entry."""
 
-    def change(summary):
+    def change(content):
         *keys, last_key = path.split(".")
-        node = summary
+        node = content
         for key in keys:
             node = node[key]
         node[last_key] = value(node[last_key]) if callable(value) else value
@@ -391,6 +413,30 @@ def test_a_summary_of_other_rules_or_other_runs_is_refused(monkeypatch, change, 
 
     monkeypatch.setattr(exploration, "read_json_file", read_with_a_change)
     with pytest.raises(ValueError, match=re.escape(f"encoder_comparison_98ed5a2/asynchronous_seed5: {message}")):
+        exploration.Comparison(str(RESULTS_DIRECTORY), "encoder_comparison_98ed5a2", 0, "98ed5a2")
+
+
+@pytest.mark.parametrize(
+    "change, message",
+    [
+        (_set("random_seed", 2), "is for --random-seed 2"),
+        # the first rule twice, which check_summary would also refuse, with another message
+        (_set("rules", lambda rules: rules + rules[:1]), "holds a key twice"),
+    ],
+    ids=["random seed", "key twice"],
+)
+def test_a_data_file_of_other_rules_is_refused(monkeypatch, change, message):
+    read_json_file = exploration.read_json_file
+    changed_data_file = os.path.join(exploration.DATA_DIRECTORY_NAME, "encoder_comparison_98ed5a2.json")
+
+    def read_with_a_change(path):
+        content = read_json_file(path)
+        if path.endswith(changed_data_file):
+            change(content)
+        return content
+
+    monkeypatch.setattr(exploration, "read_json_file", read_with_a_change)
+    with pytest.raises(ValueError, match=re.escape(f"the data file of encoder_comparison_98ed5a2 {message}")):
         exploration.Comparison(str(RESULTS_DIRECTORY), "encoder_comparison_98ed5a2", 0, "98ed5a2")
 
 

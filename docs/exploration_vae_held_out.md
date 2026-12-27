@@ -244,6 +244,14 @@ The data files hold no genomes. In the genomes of these rules, as the code of `9
 larger graph of each group has one more state output: a sum node without inputs with a bias, whose state no node
 reads.
 
+The structure form also cannot tell a computing node that feeds two nodes from two copies of it, one for each of the
+two: it describes a node by its aggregation, its activation and the descriptions of its sources (`_node_describer`,
+lines 181-186), so the descriptions of the two readers stay the same when each reads a copy of its own. The graph
+format writes each copy as a node of its own, with a weight node for each of its inputs (`genome_to_graph_data`,
+line 279), and `graph_to_genome` reads each computing node of a graph as a node of its own (line 411). "Decoded with
+the same structure" therefore also counts a decode whose graph differs from the rule's in that way, with two copies of
+a node where the rule's graph has one node that feeds two nodes, or the other way round.
+
 The summaries do not record the decoded graphs. A rule-run that is decoded with the same structure while teacher
 forcing has a decision wrong has a decoded graph that differs from the rule's and has its structure form after the
 repairs, or the rule's own graph: before the decoder's minimum number of nodes, free decoding goes on whatever the stop
@@ -413,7 +421,9 @@ This record changes none of this code.
 1. The docstring of `update_rule_vae_bridge.structure_form` (lines 497-503) says that two genomes with equal structure
    forms give the same node types and edges in the graph format, and the module docstring of the bridge (lines 15-17)
    says the same of two genomes with the same structure. That is false for a live state output without inputs, whose
-   bias decides whether the graph holds it (section 5).
+   bias decides whether the graph holds it, and for a computing node that feeds two nodes, which the structure form
+   cannot tell from two copies of it (section 5). The module docstring is wrong in the second case only if "the same
+   structure" means an equal structure form: the two genomes have different nodes and connections.
 2. `GraphDecoder` (`search_space_compression.py` line 1069) calls its generation "GraphRNN style". Its node GRU starts
    from a projection of the latent and, with `feed_node_types` (`--feed-node-types`, on in the runs), reads at each node
    that projection and the type of the node before; without it the GRU reads nothing (`_node_rnn_input`, line 1295;
