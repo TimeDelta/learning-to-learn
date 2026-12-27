@@ -614,11 +614,12 @@ Offset 0 is the recorded stream (`windows.json.gz` `runs[].rules.<method>.by_off
 
 <!-- exploration tables: end windows -->
 
-So on many TS problems with d = 1 the outcome is a threshold event in the batch stream: deterministic given the
-stream and not robust to it; on the others the rule fails in every window or in none (first item of the list). The
-comparators lose validity on the selection problems in shifted windows as well, less often than the evolved rule,
-also when only the runs in which both rules are valid at offset 0 are counted; in those runs the difference is
-smallest for `nesterov_random_search` (fourth item of the list).
+So on the TS selection problems with d = 1 on which the selected evolved rule fails in 2 to 5 of the 6 windows the
+outcome is a threshold event in the batch stream: deterministic given the stream and not robust to it; on the others
+it fails in every window or in none (first item of the list). The comparators lose validity on the selection
+problems in shifted windows as well, less often than the evolved rule, also when only the runs in which both rules
+are valid at offset 0 are counted; in those runs the difference is smallest for `nesterov_random_search` (fourth
+item of the list).
 
 ### Horizon
 
