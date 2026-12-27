@@ -372,8 +372,8 @@ def test_a_replacement_that_leaves_the_user_name_of_the_home_directory_is_refuse
     assert copy_run_files.main(run_arguments(run_directory, checkouts.results / "runs", checkouts)) == 2
     assert not (checkouts.results / "runs").exists()
     holds = (
-        "holds the last component of the home directory, every occurrence of which in the string lies inside the home"
-        " directory or has a character that the replacement drops"
+        "holds the last component of the home directory, every occurrence of which as a whole name in the string lies"
+        " inside the home directory or has a character that the replacement drops"
     )
     assert capsys.readouterr().err.splitlines() == [
         f"refused: {RUN_NAME}: protocol.json: the replacement of the string at note {holds}",
@@ -389,8 +389,8 @@ def test_a_key_whose_replacement_leaves_the_user_name_is_named_as_a_path(monkeyp
         copy_run_files.committed_copy("protocol.json", json.dumps(parsed).encode(), parsed, check)
     assert str(refusal.value) == (
         "the replacement of the string at notes.<path> holds the last component of the home directory, every"
-        " occurrence of which in the string lies inside the home directory or has a character that the replacement"
-        " drops"
+        " occurrence of which as a whole name in the string lies inside the home directory or has a character that"
+        " the replacement drops"
     )
 
 
@@ -443,7 +443,8 @@ def test_a_path_that_begins_inside_the_home_directory_and_leaves_the_user_name_i
         copy_run_files.committed_copy("protocol.json", json.dumps(parsed).encode(), parsed, check)
     assert str(refusal.value) == (
         "the replacement of the string at note holds the last component of the home directory, every occurrence of"
-        " which in the string lies inside the home directory or has a character that the replacement drops"
+        " which as a whole name in the string lies inside the home directory or has a character that the replacement"
+        " drops"
     )
     # the string held the user name outside the home directory as well
     assert not check.leaves_the_user_name(f"{text} someone", f"{replacement} someone")
@@ -474,7 +475,8 @@ def test_an_occurrence_of_the_user_name_that_the_replacement_drops_does_not_stop
         copy_run_files.committed_copy("protocol.json", json.dumps(parsed).encode(), parsed, check)
     assert str(refusal.value) == (
         "the replacement of the string at note holds the last component of the home directory, every occurrence of"
-        " which in the string lies inside the home directory or has a character that the replacement drops"
+        " which as a whole name in the string lies inside the home directory or has a character that the replacement"
+        " drops"
     )
     # the replacement keeps the user name as the last component of /srv/x/someone, so that the copy may hold it
     assert not check.leaves_the_user_name("/srv/x/someone x/home/c++/someone", "someone x/home/c++someone")
@@ -492,6 +494,25 @@ def test_the_replacement_drops_the_names_of_untracked_files_and_the_parts_of_the
     assert check.dropped_positions("/srv/notes/someone") == set(range(18))
     assert check.dropped_positions("/srv/x/ /home/c++/someone)") == {*range(5), 6, *range(8, 25)}
     assert check.dropped_positions("no path") == set()
+
+
+def test_an_occurrence_of_the_user_name_that_the_replacement_drops_only_in_part_does_not_stop_the_refusal(
+    monkeypatch,
+):
+    # the name of the untracked file z+a covers the a of a+b and not the rest: one character dropped is enough
+    monkeypatch.setenv("HOME", "/home/c++/a+b")
+    check = copy_run_files.PathCheck([], [{"git_untracked_files": ["z+a"]}])
+    text = "z+a+b x/home/c++/a+b"
+    assert check.replaced(text) == "untracked file 1+b x/home/c++a+b"
+    assert check.leaves_the_user_name(text, check.replaced(text))
+    parsed = {"note": text}
+    with pytest.raises(copy_run_files.Refused) as refusal:
+        copy_run_files.committed_copy("protocol.json", json.dumps(parsed).encode(), parsed, check)
+    assert str(refusal.value) == (
+        "the replacement of the string at note holds the last component of the home directory, every occurrence of"
+        " which as a whole name in the string lies inside the home directory or has a character that the replacement"
+        " drops"
+    )
 
 
 def test_the_replacement_of_a_path_can_make_an_e_mail_address_which_the_copy_keeps(monkeypatch):

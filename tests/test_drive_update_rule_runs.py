@@ -1616,6 +1616,10 @@ def test_the_user_name_that_the_steps_before_the_last_leave_becomes_a_tilde(text
         ("someone@example.org x/home/c++/someone", "/home/c++/someone", "<e-mail address> x/home/c++~"),
         ("/srv/someone/x x/home/c++/someone", "/home/c++/someone", "x x/home/c++~"),
         ("home@host x/home/homex", "/home/home", "<e-mail address> x/~/homex"),
+        # the first step drops only a part of the occurrence: the address x@a ends at the "+" of a+b, and the address
+        # b@c begins after the "!" of a!b, so that one character dropped, not every character or the first, is enough
+        ("x@a+b x/home/c++/a+b", "/home/c++/a+b", "<e-mail address>+b x/home/c++~"),
+        ("a!b@c x/home/c++/a!b", "/home/c++/a!b", "a!<e-mail address> x/home/c++~"),
         # the occurrence of the home directory that holds the user name overlaps the address: an address replaced by
         # a mask of its length would cut that occurrence, and the string would become x/home/<e-mail address>
         ("x/home/home@host", "/home/home", "x/~/<e-mail address>"),
@@ -1663,8 +1667,9 @@ def test_occurrences_of_the_home_directory_that_overlap_become_one_tilde():
 # ends with the home directory. The user name of /home/home and /a/a is an earlier component of the home directory as
 # well, and the home directory occurs twice, overlapping, in /home/home/home and /a/a/a. A component of
 # /home/c++/someone before the last ends with a character other than a letter, a digit, ".", "_" or "-", so that an
-# absolute path can begin inside the home directory. No user name is a word of "<e-mail address>" or of
-# "untracked file <k>".
+# absolute path can begin inside the home directory. The user name of /home/c++/a!b holds a character that an e-mail
+# address does not, so that the first step can drop a part of an occurrence of it: its first character in x@a!b and
+# its last in a!b@b.org. No user name is a word of "<e-mail address>" or of "untracked file <k>".
 FUZZ_HOME_DIRECTORIES = (
     "/home/someone",
     "/someone",
@@ -1673,6 +1678,7 @@ FUZZ_HOME_DIRECTORIES = (
     "/home/home",
     "/a/a",
     "/home/c++/someone",
+    "/home/c++/a!b",
 )
 
 
@@ -1692,11 +1698,13 @@ def fuzz_strings(home_directory: str, count: int) -> List[str]:
 def fuzz_strings_with_a_dropped_user_name(home_directory: str, count: int) -> List[str]:
     """``count`` strings, the same at every call: the first ``count`` strings of fuzz_strings, each with a " " and a
     piece before or after it that holds the user name where a replacement drops it or keeps it: in an e-mail address,
-    which the driver drops, in a component of an absolute path before its last, which both tools drop, and in
-    x/<user name>, which the copy drops as the name of an untracked file and the driver keeps."""
+    which the driver drops, after the "@" of one, where the driver drops the user name in part when it holds a
+    character that an address does not, in a component of an absolute path before its last, which both tools drop,
+    and in x/<user name>, which the copy drops as the name of an untracked file and the driver keeps."""
     random_generator = random.Random(f"fuzz strings with a dropped user name for {home_directory}")
     user_name = os.path.basename(home_directory)
-    pieces = [f"{user_name}@b.org", f"a.{user_name}@b", f"/srv/{user_name}/x", f"/{user_name}//x", f"x/{user_name}"]
+    pieces = [f"{user_name}@b.org", f"a.{user_name}@b", f"x@{user_name}", f"/srv/{user_name}/x", f"/{user_name}//x"]
+    pieces.append(f"x/{user_name}")
     joined = []
     for text in fuzz_strings(home_directory, count):
         piece = random_generator.choice(pieces)

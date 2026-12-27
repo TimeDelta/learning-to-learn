@@ -166,8 +166,10 @@ the home directory, as a whole name (with no letter, digit, ".", "_" or "-" dire
 of the entry lies inside an occurrence of the home directory or has a character that the first two steps drop, so is
 every occurrence of the user name as a whole name outside the texts <e-mail address> (without_the_user_name). The first
 two steps drop every character of an e-mail address and, of an absolute path of the string that the first step makes,
-the part before the suffix that last_component keeps and every "/" that it takes off at its end (dropped_positions): the
-user name of <user name>@example.org is dropped, and so is that of /srv/<user name>/x, which the second step makes x.
+the part before the suffix that last_component keeps and every "/" that it takes off at its end (dropped_positions). In
+the examples, <user name> stands for a user name that the rest of the example does not hold as a whole name, such as
+someone: the user name of <user name>@example.org is dropped, and so is that of /srv/<user name>/x, which the second
+step makes x.
 The steps before leave the home directory when a "~" that replaces one occurrence completes another, as in Q/x/x/x~ with
 the home directory /x~, which becomes Q~, or when the second replacement of the e-mail addresses leaves one without such
 a character after it, as in x/home/x~a@/b with the home directory /home/x~. They leave the user name when a path begins

@@ -34,15 +34,16 @@ when a string holds an absolute path that names a file or a directory (NAMED_ABS
 replaced string holds the user name as a whole name outside those texts while every occurrence of it as a whole name in
 the string of the run lies inside an occurrence of the home directory or has a character that the replacement drops
 (PathCheck.leaves_the_user_name), as when the name of an untracked file is a component of the home directory, such as
-home in /home/<user name>, or when an absolute path begins inside the home directory, after a component of it before the
-last that ends with a character that is not a NAME_CHARACTER, as /<user name> does in x/home/c++/<user name> and in
-"/srv/<user name>/x x/home/c++/<user name>", whose replacement "x x/home/c++<user name>" drops the user name of
-/srv/<user name>/x. Such a string is replaced by hand. The replacement drops every character of a name of an untracked
-file that it replaces and, of an absolute path of the string that the replacement of these names makes, the part before
-the suffix that PathCheck.last_component keeps and every "/" that it takes off at its end (PathCheck.dropped_positions).
-As in section 6, no e-mail address is replaced: an address that a string of the run holds outside an absolute path is
-kept, and the replacement of a path can make one of the text before the path and its last component, as x@y from
-x@<home directory>/y.
+home in /home/<user name> (in the examples, <user name> stands for a user name that the rest of the example does not
+hold as a whole name, such as someone), or when an absolute path begins inside the home directory, after a component of
+it before the last that ends with a character that is not a NAME_CHARACTER, as /<user name> does in
+x/home/c++/<user name> and in "/srv/<user name>/x x/home/c++/<user name>", whose replacement "x x/home/c++<user name>"
+drops the user name of /srv/<user name>/x. Such a string is replaced by hand. The replacement drops every character of a
+name of an untracked file that it replaces and, of an absolute path of the string that the replacement of these names
+makes, the part before the suffix that PathCheck.last_component keeps and every "/" that it takes off at its end
+(PathCheck.dropped_positions). As in section 6, no e-mail address is replaced: an address that a string of the run holds
+outside an absolute path is kept, and the replacement of a path can make one of the text before the path and its last
+component, as x@y from x@<home directory>/y.
 
 run (sections 5, 6 and 7)
 -------------------------
@@ -466,8 +467,8 @@ def committed_copy(name: str, original: bytes, parsed, check: PathCheck) -> Tupl
         if not check.holds_a_path(replacement, replaced=True) and check.leaves_the_user_name(text, replacement):
             raise Refused(
                 f"the replacement of the string at {check.key_path_text(key_path)} holds the last component of the home"
-                " directory, every occurrence of which in the string lies inside the home directory or has a character"
-                " that the replacement drops"
+                " directory, every occurrence of which as a whole name in the string lies inside the home directory or"
+                " has a character that the replacement drops"
             )
     key_path_with_a_path = check.first_string_with_a_path(copy, replaced=True)
     if key_path_with_a_path:
