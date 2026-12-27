@@ -51,17 +51,27 @@ Copies the finished run in RUN_DIRECTORY to DESTINATION_ROOT/task_seed_<T>_searc
 
   protocol.json.gz, selection.json.gz, summary.json.gz   the files of the run compressed with gzip --no-name --best
   per_problem_log_ratios.json.gz                         the file of the run
+  candidates.json.gz                                     the file of the run, when the run directory holds it
   manifest.json                                          for every committed file the SHA-256 and the size of the
                                                          original and of the committed file and the key path of
                                                          every replaced string, as the copy holds it
 
-rules.pkl and the other files of the run directory are not copied; the manifest names them. A file with a replaced
-string is written from the parsed file as the run writes it (WRITE_OPTIONS: json.dumps with indent=1 for
-protocol.json, selection.json and summary.json, with separators "," and ":" for the content of
-per_problem_log_ratios.json.gz) and compressed with gzip --no-name --best, without the options that the environment
-variable GZIP would add. The files are written to a directory beside the destination, which is then renamed, so that
-a copy that fails leaves no destination. A destination that holds the files of the copy already is accepted, so that
-a copy made again after an interruption ends as the first one did.
+rules.pkl and the other files of the run directory are not copied; the manifest names them. candidates.json.gz
+(OPTIONAL_RUN_FILE_NAMES), the record of the handed-over candidates, is copied when the run directory holds it. A run
+of an earlier version of evolve_update_rules.py, such as a confirmatory run, holds none and is copied without it; the
+manifest shows whether the copy holds it. A file with a replaced string is written from the parsed file as the run
+writes it (WRITE_OPTIONS: json.dumps with indent=1 for protocol.json, selection.json and summary.json, with separators
+"," and ":" for the content of per_problem_log_ratios.json.gz and of candidates.json.gz) and compressed with gzip
+--no-name --best, without the options that the environment variable GZIP would add. The files are written to a
+directory beside the destination, which is then renamed, so that a copy that fails leaves no destination. A
+destination that holds the files of the copy already is accepted, so that a copy made again after an interruption
+ends as the first one did.
+
+protocol_json_sha256, selection_json_sha256 and rules_pkl_sha256 of candidates.json.gz name the files as the run wrote
+them. When the copy replaced strings of protocol.json or selection.json, the committed and the restored file have
+other bytes: the link from candidates.json.gz to such a copy is the original_sha256 of the file's entry in
+manifest.json. rules.pkl is not committed, so the copy holds its SHA-256 only in candidates.json.gz and in
+summary.json (file_sha256_before_the_held_out_problems).
 
 --expected-environment is a JSON object with the version of each library of LIBRARY_NAMES, a string, and the value of
 each build entry of BUILD_ENTRIES (the commit of neat-python, the BLAS, LAPACK, MKL and MKL-DNN of torch, the BLAS of
@@ -72,7 +82,11 @@ argument that defines the protocol (sections 4 and 5), as the arguments of proto
 but those of ARGUMENTS_THAT_DO_NOT_DEFINE_THE_PROTOCOL.
 
 The run is refused when the run directory is missing, when a file of RUN_FILE_NAMES is missing or is not a standard
-JSON file (protocol.json and summary.json: a JSON object), when the destination exists and holds other files, when
+JSON file (protocol.json and summary.json: a JSON object), when the run directory holds a candidates.json.gz that is
+not a gzipped standard JSON object, whose protocol_json_sha256 or selection_json_sha256 is not a SHA-256 (64 lowercase
+hexadecimal digits) or not the SHA-256 of that file of the run, whose rules_pkl_sha256 is not the SHA-256 of rules.pkl
+of the run directory (rules.pkl is hashed, never loaded) or that names a rules_pkl_sha256 while the run directory
+holds no rules.pkl (candidates_file_refusals), when the destination exists and holds other files, when
 protocol.json names another task seed or search seed than the options, when the run checkout is not a directory or
 does not hold the commit of --git-commit, when an expected value is not as above and when a copy fails the check. It
 is excluded when its files record what the exclusion rule of section 7 names: another commit than --git-commit or
@@ -105,15 +119,19 @@ results/benchmark/README.md (section 8.1).
 
 restore (section 6)
 -------------------
-Restores the files of RUN_FILE_NAMES of a run from COPY_DIRECTORY, a copy that run wrote, to RUN_DIRECTORY:
-protocol.json.gz, selection.json.gz and summary.json.gz are decompressed and per_problem_log_ratios.json.gz is copied.
-Each committed file is checked against manifest.json (its SHA-256 and its size) and each restored file of a copy that
-replaced no string against the original that manifest.json describes. The files are written to a directory beside
-RUN_DIRECTORY, which is then renamed. The restore is refused when COPY_DIRECTORY holds no manifest.json that can be
-read or one that is not the manifest of a copy of a run, when it holds a file that manifest.json does not list, when a
-file that it lists is missing, differs from manifest.json or does not decompress and when RUN_DIRECTORY exists. For
-each file whose copy replaced strings, it prints their key paths as manifest.json gives them: the restored file holds
-the replacements, not the strings of the run.
+Restores the files of RUN_FILE_NAMES of a run from COPY_DIRECTORY, a copy that run wrote, to RUN_DIRECTORY, and
+candidates.json.gz when manifest.json lists it: protocol.json.gz, selection.json.gz and summary.json.gz are
+decompressed, and per_problem_log_ratios.json.gz and candidates.json.gz are copied. Each committed file is checked
+against manifest.json (its SHA-256 and its size) and each restored file of a copy that replaced no string against the
+original that manifest.json describes. The files are written to a directory beside RUN_DIRECTORY, which is then
+renamed. The restore is refused when COPY_DIRECTORY holds no manifest.json that can be read or one that is not the
+manifest of a copy of a run (each file of RUN_FILE_NAMES once, candidates.json.gz at most once and no other file),
+when it holds a file that manifest.json does not list, when a file that it lists is missing, differs from
+manifest.json or does not decompress and when RUN_DIRECTORY exists. For each file whose copy replaced strings, it
+prints their key paths as manifest.json gives them: the restored file holds the replacements, not the strings of the
+run. The copy tool of the commit of the confirmatory runs takes only a manifest of four files and refuses one that
+lists candidates.json.gz, so a copy that holds candidates.json.gz is restored with this version or a later one. A copy
+without it, such as that of a confirmatory run, is restored by both versions in the same way.
 """
 
 from __future__ import annotations
@@ -133,9 +151,24 @@ from typing import Dict, Iterator, List, Optional, Sequence, Set, Tuple
 
 JSON_FILE_NAMES = ("protocol.json", "selection.json", "summary.json")
 PER_PROBLEM_FILE_NAME = "per_problem_log_ratios.json.gz"
+CANDIDATES_FILE_NAME = "candidates.json.gz"
+RULES_FILE_NAME = "rules.pkl"
+# the files that every run has, and those that a run may lack (runs of earlier versions of evolve_update_rules.py)
 RUN_FILE_NAMES = JSON_FILE_NAMES + (PER_PROBLEM_FILE_NAME,)
+OPTIONAL_RUN_FILE_NAMES = (CANDIDATES_FILE_NAME,)
+# the files that the run writes gzipped, which the copy holds as the run wrote them
+GZIPPED_FILE_NAMES = (PER_PROBLEM_FILE_NAME, CANDIDATES_FILE_NAME)
 # the name of the committed file of each file of a run
-COMMITTED_NAMES = {name: name if name == PER_PROBLEM_FILE_NAME else f"{name}.gz" for name in RUN_FILE_NAMES}
+COMMITTED_NAMES = {
+    name: name if name in GZIPPED_FILE_NAMES else f"{name}.gz" for name in RUN_FILE_NAMES + OPTIONAL_RUN_FILE_NAMES
+}
+# the keys of candidates.json.gz that name the SHA-256 of a file of the run, and that file
+FILE_NAME_BY_CANDIDATES_SHA256_KEY = {
+    "protocol_json_sha256": "protocol.json",
+    "selection_json_sha256": "selection.json",
+    "rules_pkl_sha256": RULES_FILE_NAME,
+}
+SHA256_TEXT = re.compile(r"[0-9a-f]{64}")
 MANIFEST_NAME = "manifest.json"
 # the keys of an entry of the manifest that restore reads
 MANIFEST_ENTRY_KEYS = (
@@ -147,8 +180,11 @@ MANIFEST_ENTRY_KEYS = (
     "committed_bytes",
     "replaced_strings",
 )
-# how evolve_update_rules.py writes the content of each file (write_json and run)
-WRITE_OPTIONS = {**{name: {"indent": 1} for name in JSON_FILE_NAMES}, PER_PROBLEM_FILE_NAME: {"separators": (",", ":")}}
+# how evolve_update_rules.py writes the content of each file (write_json, write_gzipped_json and run)
+WRITE_OPTIONS = {
+    **{name: {"indent": 1} for name in JSON_FILE_NAMES},
+    **{name: {"separators": (",", ":")} for name in GZIPPED_FILE_NAMES},
+}
 GZIP_COMMAND = ("gzip", "--no-name", "--best")
 ABSOLUTE_PATH = re.compile(r"(?<![\w.-])/[^\s\"']*")
 NAMED_ABSOLUTE_PATH = re.compile(r"(?<![\w.-])/[\w.~-]")
@@ -484,7 +520,7 @@ def committed_copy(name: str, original: bytes, parsed, check: PathCheck) -> Tupl
         for _, key_path, is_key in listed_places
     ]
     if not replacements:
-        return (original if name == PER_PROBLEM_FILE_NAME else compressed(original)), []
+        return (original if name in GZIPPED_FILE_NAMES else compressed(original)), []
     return compressed(json.dumps(copy, allow_nan=False, **WRITE_OPTIONS[name]).encode("utf-8")), replaced_strings
 
 
@@ -597,11 +633,33 @@ def exclusion_reasons(
     return reasons
 
 
+def candidates_file_refusals(candidates, originals: Dict[str, bytes], run_directory: Path) -> List[str]:
+    """Why the parsed candidates.json.gz ``candidates`` of the run in ``run_directory``, whose files are ``originals``
+    (name -> bytes), is not committed, one text for each case: it is not a JSON object, a SHA-256 that it names is not
+    64 lowercase hexadecimal digits or not the SHA-256 of that file of the run (rules.pkl is hashed, never loaded), or
+    it names rules_pkl_sha256 while the run directory holds no rules.pkl. A recording_error does not keep it from being
+    committed. Empty when nothing does."""
+    if not isinstance(candidates, dict):
+        return [f"{CANDIDATES_FILE_NAME}: it is not a JSON object"]
+    refusals = []
+    rules_path = run_directory / RULES_FILE_NAME
+    for key, file_name in FILE_NAME_BY_CANDIDATES_SHA256_KEY.items():
+        value = candidates.get(key)
+        if file_name == RULES_FILE_NAME and not rules_path.is_file():
+            if value is not None:
+                refusals.append(f"{CANDIDATES_FILE_NAME}: it names {key}, but the run directory holds no {file_name}")
+        elif not isinstance(value, str) or SHA256_TEXT.fullmatch(value) is None:
+            refusals.append(f"{CANDIDATES_FILE_NAME}: {key} is not a SHA-256 of 64 lowercase hexadecimal digits")
+        elif value != sha256_of(originals[file_name] if file_name in originals else rules_path.read_bytes()):
+            refusals.append(f"{CANDIDATES_FILE_NAME}: {key} is not the SHA-256 of {file_name} of the run")
+    return refusals
+
+
 def describe_copy(name: str, replaced_strings: List[Dict]) -> str:
     command = " ".join(GZIP_COMMAND)
     if not replaced_strings:
-        return "the file of the run" if name == PER_PROBLEM_FILE_NAME else f"compressed with {command}"
-    decompressed = "decompressed, " if name == PER_PROBLEM_FILE_NAME else ""
+        return "the file of the run" if name in GZIPPED_FILE_NAMES else f"compressed with {command}"
+    decompressed = "decompressed, " if name in GZIPPED_FILE_NAMES else ""
     return f"{decompressed}the listed strings replaced, written as the run writes it and compressed with {command}"
 
 
@@ -633,11 +691,15 @@ def copy_run(arguments: argparse.Namespace) -> int:
         refusals = [f"{name} is missing" for name in RUN_FILE_NAMES if not (run_directory / name).is_file()]
     exclusions = []
     if not refusals:
-        originals = {name: (run_directory / name).read_bytes() for name in RUN_FILE_NAMES}
+        # the files to copy: those of RUN_FILE_NAMES and the files of OPTIONAL_RUN_FILE_NAMES that the run holds
+        run_file_names = RUN_FILE_NAMES + tuple(
+            name for name in OPTIONAL_RUN_FILE_NAMES if (run_directory / name).is_file()
+        )
+        originals = {name: (run_directory / name).read_bytes() for name in run_file_names}
         parsed = {}
         for name, original in originals.items():
             try:
-                parsed[name] = parsed_json(gzip.decompress(original) if name == PER_PROBLEM_FILE_NAME else original)
+                parsed[name] = parsed_json(gzip.decompress(original) if name in GZIPPED_FILE_NAMES else original)
             except (ValueError, EOFError, OSError, zlib.error):  # json.JSONDecodeError and gzip.BadGzipFile among them
                 refusals.append(f"{name}: it is not a standard JSON file")
         protocol, summary = parsed.get("protocol.json"), parsed.get("summary.json")
@@ -646,6 +708,8 @@ def copy_run(arguments: argparse.Namespace) -> int:
             for name, value in (("protocol.json", protocol), ("summary.json", summary))
             if name in parsed and not isinstance(value, dict)
         ]
+        if CANDIDATES_FILE_NAME in parsed:
+            refusals += candidates_file_refusals(parsed[CANDIDATES_FILE_NAME], originals, run_directory)
         expected = [parsed_or_none(text) for text in (arguments.expected_environment, arguments.expected_arguments)]
         expected_refusals = expected_values_refusals(*expected)
         refusals += expected_refusals
@@ -666,7 +730,7 @@ def copy_run(arguments: argparse.Namespace) -> int:
                 [protocol.get("code"), summary.get("code_at_end")],
             )
             copies = {}
-            for name in RUN_FILE_NAMES:
+            for name in run_file_names:
                 if name in parsed:
                     try:
                         copies[name] = committed_copy(name, originals[name], parsed[name], check)
@@ -674,7 +738,7 @@ def copy_run(arguments: argparse.Namespace) -> int:
                         refusals.append(f"{name}: {refusal}")
     if not exclusions and not refusals:
         entries = []
-        for name in RUN_FILE_NAMES:
+        for name in run_file_names:
             committed, replaced_strings = copies[name]
             entries.append(
                 {
@@ -691,7 +755,7 @@ def copy_run(arguments: argparse.Namespace) -> int:
         gzip_version = subprocess.run(
             ["gzip", "--version"], capture_output=True, text=True, check=True, env=gzip_environment()
         ).stdout
-        not_committed = sorted(path.name for path in run_directory.iterdir() if path.name not in RUN_FILE_NAMES)
+        not_committed = sorted(path.name for path in run_directory.iterdir() if path.name not in run_file_names)
         manifest = {
             "run": run_name,
             "git_commit": arguments.git_commit,
@@ -795,8 +859,9 @@ def copy_gate_output(arguments: argparse.Namespace) -> int:
 
 
 def manifest_entries(manifest) -> Optional[List[Dict]]:
-    """The entries of ``manifest`` in the order of RUN_FILE_NAMES, checked to be those of a copy of a run: each file
-    of RUN_FILE_NAMES once, under its committed name, with every key of MANIFEST_ENTRY_KEYS; None when they are not."""
+    """The entries of ``manifest`` in the order of RUN_FILE_NAMES and OPTIONAL_RUN_FILE_NAMES, checked to be those of a
+    copy of a run: each file of RUN_FILE_NAMES once, each file of OPTIONAL_RUN_FILE_NAMES at most once and no other
+    file, each under its committed name, with every key of MANIFEST_ENTRY_KEYS; None when they are not."""
     entries = manifest.get("files") if isinstance(manifest, dict) and isinstance(manifest.get("run"), str) else None
     if not isinstance(entries, list) or not all(
         isinstance(entry, dict) and all(key in entry for key in MANIFEST_ENTRY_KEYS) for entry in entries
@@ -807,7 +872,7 @@ def manifest_entries(manifest) -> Optional[List[Dict]]:
         for entry in entries
         if isinstance(entry["original"], str) and entry["original"] in COMMITTED_NAMES
     }
-    if len(entries) != len(RUN_FILE_NAMES) or len(by_original) != len(RUN_FILE_NAMES):
+    if len(by_original) != len(entries) or not set(RUN_FILE_NAMES) <= set(by_original):
         return None
     for name, entry in by_original.items():
         replaced_strings = entry["replaced_strings"]
@@ -815,7 +880,7 @@ def manifest_entries(manifest) -> Optional[List[Dict]]:
             return None
         if not all(isinstance(item, dict) and isinstance(item.get("key_path"), str) for item in replaced_strings):
             return None
-    return [by_original[name] for name in RUN_FILE_NAMES]
+    return [by_original[name] for name in RUN_FILE_NAMES + OPTIONAL_RUN_FILE_NAMES if name in by_original]
 
 
 def restore_run(arguments: argparse.Namespace) -> int:
@@ -832,7 +897,7 @@ def restore_run(arguments: argparse.Namespace) -> int:
         if not entries:
             reasons.append(f"{MANIFEST_NAME} is not the manifest of a copy of a run")
         else:
-            listed = {MANIFEST_NAME, *COMMITTED_NAMES.values()}
+            listed = {MANIFEST_NAME, *(entry["committed"] for entry in entries)}
             names = sorted(path.name for path in copy_directory.iterdir())
             reasons += [
                 f"the copy holds {name}, which {MANIFEST_NAME} does not list" for name in names if name not in listed
@@ -848,7 +913,7 @@ def restore_run(arguments: argparse.Namespace) -> int:
             reasons.append(f"the SHA-256 or the size of {name} is not the one that {MANIFEST_NAME} gives")
             continue
         try:
-            restored = committed if name == PER_PROBLEM_FILE_NAME else gzip.decompress(committed)
+            restored = committed if name in GZIPPED_FILE_NAMES else gzip.decompress(committed)
         except (EOFError, OSError, zlib.error):  # gzip.BadGzipFile among them
             reasons.append(f"{name} does not decompress")
             continue
@@ -868,7 +933,7 @@ def restore_run(arguments: argparse.Namespace) -> int:
         if entry["replaced_strings"]:
             key_paths = ", ".join(item["key_path"] for item in entry["replaced_strings"])
             print(f"{entry['original']}: the copy replaced the strings at {key_paths}")
-    print(f"restored {manifest['run']}: {', '.join(RUN_FILE_NAMES)}")
+    print(f"restored {manifest['run']}: {', '.join(entry['original'] for entry in entries)}")
     return 0
 
 

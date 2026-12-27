@@ -2,10 +2,10 @@
 
     python evolve_update_rules.py --task-seed 10 --search-seed 10 --workers 2
 
-Problems are described in ``update_rule_problems.py``, scores in ``update_rule_evaluation.py`` and the
-statistics in ``update_rule_statistics.py``. The three sets of problems a search sees are what the literature
-calls meta-training, meta-validation and meta-test sets; here they are called meta-training, selection and
-held-out problems.
+Problems are described in ``update_rule_problems.py``, scores in ``update_rule_evaluation.py``, the
+statistics in ``update_rule_statistics.py`` and the JSON records of genomes, scores and problems in
+``update_rule_records.py``. The three sets of problems a search sees are what the literature calls meta-training,
+meta-validation and meta-test sets; here they are called meta-training, selection and held-out problems.
 
 What a run does
 ---------------
@@ -14,7 +14,8 @@ What a run does
    (``--meta-training-problems`` per training family), selection problems (``--selection-problems`` per
    training family), held-out problems (``--held-out-problems`` per family, for the training families and for
    ``--held-out-families``) and, for each held-out family, ``--retuning-problems`` problems on which update
-   scales are retuned. Then it writes ``protocol.json``, before any rule is scored.
+   scales are retuned. Then it writes ``protocol.json``, with a descriptor of every drawn problem, before any rule
+   is scored.
 2. Tunes the learning rate of every seed rule on the meta-training problems over ``LEARNING_RATE_FACTORS``,
    extending the grid while a family's best factor is its first or last entry. The scores of the seed rules
    also give the fixed weighting of the families (``FamilyStandardization``): for each family and score field,
@@ -79,8 +80,9 @@ What a run does
    tuned seed rule of the primary analysis is resolved here (``resolve_best_tuned_seed``).
    Every selected rule is then checked at ``--long-horizon-steps`` (``check_rules_at_horizon``, family by
    family): on the selection problems for the training families and, as it is, on the retuning problems for
-   the held-out families. ``selection.json`` and ``rules.pkl`` are written before any held-out problem is
-   scored.
+   the held-out families. ``selection.json``, ``rules.pkl`` and ``candidates.json.gz`` (every handed-over
+   candidate with its scores on the meta-training and the selection problems) are written before any held-out
+   problem is scored.
 5. Scores every selected rule on the held-out problems at ``--steps`` and at ``--long-horizon-steps`` and
    compares each evolved rule with every other rule within each family. On a held-out family the rules are
    compared twice: as they are and after an update scale is retuned for each rule on that family's retuning
@@ -152,6 +154,16 @@ logs their names (``files_of_an_earlier_run``). All JSON files write a missing n
     family's offset) and ``problem_digests`` (``problem_digest``: SHA-256 of every field of each problem that
     enters a score, from the family, the loss, the batch size and the structure of the model to the initial
     parameters and the training and validation data).
+    ``problem_descriptors`` (``update_rule_records.problem_descriptors``): for each of the four sets, one entry per
+    problem in the order of ``problem_digests``, with ``family``, ``index_in_family`` (the place of the problem
+    among the problems of its family in the set), ``initial_validation_loss`` and ``input_dimension`` (where the
+    problem's ``details`` hold one); a teacher_student_streaming problem adds
+    ``initial_validation_hessian_largest_eigenvalue`` (the largest eigenvalue of the Hessian of the validation loss
+    at the initial parameters) and a least_squares problem ``dimension`` and
+    ``training_loss_largest_hessian_eigenvalue`` (from its ``details``). They are computed from the drawn problems
+    alone, before any rule is scored; they draw no random number and change no problem.
+    ``problem_descriptors_error``: null, or the type and the message of the error that describing the problems
+    raised; ``problem_descriptors`` is then null. The run does not stop for this error.
     ``steps_without_sample_reuse``: the largest number of steps in which no streaming problem uses a training
     sample twice (null without streaming problems); ``largest_horizon_steps``.
     ``code``: ``git_commit``, ``git_changed_tracked_files``, ``git_untracked_files`` (empty outside a git
@@ -216,10 +228,53 @@ logs their names (``files_of_an_earlier_run``). All JSON files write a missing n
     ``long_horizon_check_on_retuning_problems``: the same on the retuning problems of the held-out families,
     with the update scales as selected; null also without retuning problems.
 
-``rules.pkl``, written with ``selection.json``: a dict from rule name to the selected genome.
+``rules.pkl``, written with ``selection.json``: a dict from rule name to the selected genome. ``candidates.json.gz``
+and ``summary.json`` hold its SHA-256.
+
+``candidates.json.gz``, written after ``rules.pkl`` and before any held-out problem is scored, as gzipped JSON
+(``write_gzipped_json``: the same content gives the same bytes):
+    ``protocol_json_sha256``, ``selection_json_sha256`` and ``rules_pkl_sha256``: the SHA-256 of the three files
+    as the run wrote them. A committed copy of a file whose strings scripts/copy_run_files.py replaced has other
+    bytes; the link from these SHA-256 to that copy is the ``original_sha256`` of the file's entry in the
+    manifest.json of the copy.
+    ``recording_error``: null, or the type and the message of the error that building or writing the record
+    raised. The run does not stop for this error: the file then holds the three SHA-256 and an empty ``methods``,
+    and the other keys as far as they were computed (null otherwise); when even this file cannot be written, the
+    run goes on without it.
+    ``selection_problem_set`` (as in ``selection.json``) and ``problem_families_by_set``: the family of every
+    problem of ``meta_training`` and of the selection problem set, in the order of ``problem_digests``, which is
+    the order of every per-problem list below.
+    ``methods``: the methods of ``selection.json["methods"]``, in its order, each with ``method``, ``seed_rule``,
+    ``search_mode``, ``selected_candidate_index`` and ``candidates``. A method that handed over no candidate has
+    no entry, as in ``selection.json``: an evolution without a valid rule, for which
+    ``summary.json["evolutions"]`` gives ``candidate_count_handed_to_selection`` 0, and the random search of a seed
+    rule that ran no trial, for which ``summary.json["random_search"]["by_seed_rule"]`` gives ``rules_run`` 0.
+    ``candidates``: every candidate that the method handed over, in hand-over order (the order of
+    ``selection_values``), each with ``index``, ``order_of_appearance``, ``genome``, ``rule``
+    (``describe_update_rule``), ``complexity``, ``is_structurally_new``, ``structure_signature`` and
+    ``structure_signature_sha256``, ``content_key`` (``rule_content_key``) and ``content_key_sha256`` (each of the
+    two the SHA-256 of the ``repr`` of the value before it), ``meta_training`` and ``selection``.
+    ``order_of_appearance`` decides between equal selection values on the meta-training problems, the lower first:
+    the place of the factor in the sorted grid of a seed rule, the place of the trial in the random search of a
+    seed rule or, in an evolution, the number of valid genomes that the evolution gave to its ``CandidatePool``
+    before this one. A rule that took the place of a kept rule with the same per-problem scores, since it has a
+    lower complexity, keeps the order of the rule that it replaced.
+    ``genome`` (``update_rule_records.genome_record``; ``genome_from_record`` builds the genome again): ``key``,
+    ``fitness``, ``nodes`` (each [key, bias, response, activation, aggregation]), ``connections`` (each [input key,
+    output key, weight, enabled]) and ``attributes`` (``seed_name``, ``hyperparameters``, ``learning_rate_factor``
+    and ``update_scale``, where the genome has them). The nodes and the connections are in their order in the genome.
+    ``meta_training`` and ``selection`` (``update_rule_records.score_record``): the score on the meta-training
+    problems with which the search ranked the candidate and the score on the selection problems with which
+    selection chose among the candidates, each with ``selection_value``, ``valid``, ``mean_log_ratios`` (by score
+    field), ``family_means`` (by family and score field), ``per_problem_log_ratios`` (by score field, one value per
+    problem), ``per_problem_diverged`` and ``per_problem_ends_above_initial_validation_loss``. The lists are empty
+    for a rule that could not be run.
 
 ``summary.json``, written at the end:
-    ``protocol`` and ``selection``: the contents of the two files above.
+    ``protocol`` and ``selection``: the contents of ``protocol.json`` and ``selection.json``.
+    ``file_sha256_before_the_held_out_problems``: by file name, the SHA-256 of ``protocol.json``,
+    ``selection.json``, ``rules.pkl`` and ``candidates.json.gz``, the files that the run wrote before it scored any
+    held-out problem, read when ``summary.json`` is written; null for a file that does not exist or cannot be read.
     ``code_at_end``: ``code`` read again; ``code_changed_during_run`` and ``code_differences`` say whether
     and where it differs from ``protocol["code"]`` in the commit, the changed tracked files or a SHA-256; the
     untracked files are not compared, since the run's own files can be among them. A change that the start of
@@ -325,6 +380,7 @@ import argparse
 import copy
 import gzip
 import hashlib
+import io
 import itertools
 import json
 import logging
@@ -386,6 +442,13 @@ from update_rule_problems import (
     make_problem_suite,
     problem_indices_by_family,
     steps_without_sample_reuse,
+)
+from update_rule_records import (
+    content_key_sha256,
+    genome_record,
+    problem_descriptors,
+    score_record,
+    structure_signature_sha256,
 )
 from update_rule_statistics import (
     LARGEST_SAMPLE_SIZE_FOR_EXACT_DISTRIBUTION,
@@ -508,7 +571,22 @@ SELECTION_FILE_NAME = "selection.json"
 RULES_FILE_NAME = "rules.pkl"
 SUMMARY_FILE_NAME = "summary.json"
 PER_PROBLEM_FILE_NAME = "per_problem_log_ratios.json.gz"
-RUN_FILE_NAMES = (PROTOCOL_FILE_NAME, SELECTION_FILE_NAME, RULES_FILE_NAME, SUMMARY_FILE_NAME, PER_PROBLEM_FILE_NAME)
+CANDIDATES_FILE_NAME = "candidates.json.gz"
+RUN_FILE_NAMES = (
+    PROTOCOL_FILE_NAME,
+    SELECTION_FILE_NAME,
+    RULES_FILE_NAME,
+    CANDIDATES_FILE_NAME,
+    SUMMARY_FILE_NAME,
+    PER_PROBLEM_FILE_NAME,
+)
+# The files written before any held-out problem is scored, whose SHA-256 summary.json repeats.
+FILE_NAMES_BEFORE_THE_HELD_OUT_PROBLEMS = (
+    PROTOCOL_FILE_NAME,
+    SELECTION_FILE_NAME,
+    RULES_FILE_NAME,
+    CANDIDATES_FILE_NAME,
+)
 # Top-level keys of the JSON files; the module docstring describes each of them.
 PROTOCOL_KEYS = (
     "arguments",
@@ -516,6 +594,8 @@ PROTOCOL_KEYS = (
     "search_seed",
     "largest_generation_count",
     "problem_sets",
+    "problem_descriptors",
+    "problem_descriptors_error",
     "steps_without_sample_reuse",
     "largest_horizon_steps",
     "code",
@@ -541,6 +621,7 @@ SELECTION_KEYS = (
 SUMMARY_KEYS = (
     "protocol",
     "selection",
+    "file_sha256_before_the_held_out_problems",
     "code_at_end",
     "code_changed_during_run",
     "code_differences",
@@ -556,6 +637,37 @@ SUMMARY_KEYS = (
     "seconds",
 )
 PER_PROBLEM_KEYS = ("problem_families", "per_problem_log_ratios", "per_problem_diverged")
+CANDIDATES_KEYS = (
+    "protocol_json_sha256",
+    "selection_json_sha256",
+    "rules_pkl_sha256",
+    "recording_error",
+    "selection_problem_set",
+    "problem_families_by_set",
+    "methods",
+)
+# The file whose SHA-256 each of the first three keys of CANDIDATES_KEYS holds.
+FILE_NAME_BY_CANDIDATES_SHA256_KEY = {
+    "protocol_json_sha256": PROTOCOL_FILE_NAME,
+    "selection_json_sha256": SELECTION_FILE_NAME,
+    "rules_pkl_sha256": RULES_FILE_NAME,
+}
+# The keys of a method of candidates.json.gz and of one of its candidates.
+CANDIDATE_METHOD_KEYS = ("method", "seed_rule", "search_mode", "selected_candidate_index", "candidates")
+CANDIDATE_KEYS = (
+    "index",
+    "order_of_appearance",
+    "genome",
+    "rule",
+    "complexity",
+    "is_structurally_new",
+    "structure_signature",
+    "structure_signature_sha256",
+    "content_key",
+    "content_key_sha256",
+    "meta_training",
+    "selection",
+)
 
 
 def selection_value(
@@ -840,6 +952,8 @@ class SeedTuning:
     tuning_record_by_seed_rule: Dict[str, Dict]
     standardization: FamilyStandardization
     rules_run: int = 0
+    # name -> the scored rules whose genomes are the candidates, in their order (hand_over_candidates)
+    handed_over: Dict[str, List[ScoredRule]] = field(default_factory=dict)
 
 
 def _family_mean(score: RuleScore, family: str, field_name: str) -> float:
@@ -933,6 +1047,7 @@ def tune_seeds(
     standardization = _standardization_from_seed_scores(score_by_seed_and_factor, families)
     tuned_seeds: Dict[str, UpdateRuleGenome] = {}
     candidates: Dict[str, List[UpdateRuleGenome]] = {}
+    handed_over: Dict[str, List[ScoredRule]] = {}
     tuning_record_by_seed_rule: Dict[str, Dict] = {}
     for name, seed in seeds.items():
         score_by_factor = score_by_seed_and_factor[name]
@@ -947,7 +1062,8 @@ def tune_seeds(
             genome.learning_rate_factor = factor
             scored_factors.append(ScoredRule(value_by_factor[factor], order, genome, score_by_factor[factor]))
         best_factor = best_valid_or_best(scored_factors).genome.learning_rate_factor
-        candidates[name] = [scored_rule.genome for scored_rule in hand_over_candidates(scored_factors, candidate_count)]
+        handed_over[name] = hand_over_candidates(scored_factors, candidate_count)
+        candidates[name] = [scored_rule.genome for scored_rule in handed_over[name]]
         tuned_seeds[name] = next(
             scored_rule.genome
             for scored_rule in scored_factors
@@ -974,6 +1090,7 @@ def tune_seeds(
         tuning_record_by_seed_rule=tuning_record_by_seed_rule,
         standardization=standardization,
         rules_run=evaluator.rules_run - rules_run_before,
+        handed_over=handed_over,
     )
 
 
@@ -1024,6 +1141,8 @@ class RandomSearchResult:
     budget: int
     rules_run: int
     rules_run_on_the_shared_evaluator: int
+    # name -> the scored trials whose genomes are the candidates, in their order (hand_over_candidates)
+    handed_over: Dict[str, List[ScoredRule]] = field(default_factory=dict)
 
 
 def random_search_over_seed_hyperparameters(
@@ -1078,6 +1197,7 @@ def random_search_over_seed_hyperparameters(
     all_trials = [trial for trials in trials_by_seed_rule.values() for trial in trials]
     all_scores = iter(budget.score_within_budget(all_trials))
     candidates: Dict[str, List[UpdateRuleGenome]] = {}
+    handed_over: Dict[str, List[ScoredRule]] = {}
     record_by_seed_rule: Dict[str, Dict] = {}
     for name, trials in trials_by_seed_rule.items():
         scored_trials = []
@@ -1088,10 +1208,12 @@ def random_search_over_seed_hyperparameters(
             scored_trials.append(ScoredRule(value, trial_index, trial, score))
         if not scored_trials:
             candidates[name] = []
+            handed_over[name] = []
             record_by_seed_rule[name] = {"rules_run": 0, "draw_count": draws_by_seed_rule[name]}
             continue
         best_trial = best_valid_or_best(scored_trials)
-        candidates[name] = [scored_rule.genome for scored_rule in hand_over_candidates(scored_trials, candidate_count)]
+        handed_over[name] = hand_over_candidates(scored_trials, candidate_count)
+        candidates[name] = [scored_rule.genome for scored_rule in handed_over[name]]
         best_factor = seed_tuning.tuning_record_by_seed_rule[name]["best_factor"]
         record_by_seed_rule[name] = {
             "rules_run": len(scored_trials),
@@ -1115,6 +1237,7 @@ def random_search_over_seed_hyperparameters(
         budget=int(rules_per_search),
         rules_run=budget.rules_run,
         rules_run_on_the_shared_evaluator=budget.rules_run_on_the_shared_evaluator,
+        handed_over=handed_over,
     )
 
 
@@ -1189,7 +1312,8 @@ class GenerationRecorder:
 @dataclass
 class EvolutionResult:
     """Result of ``evolve``. ``candidates`` are the rules handed over to selection, best first, as (genome,
-    score on the evolution's problems) (``CandidatePool.best``); ``best_genome`` is the first of them."""
+    score on the evolution's problems) (``CandidatePool.best``); ``best_genome`` is the first of them.
+    ``handed_over`` holds the scored rules of ``CandidatePool.best`` that give these pairs, in their order."""
 
     best_genome: Optional[UpdateRuleGenome]
     best_score: Optional[RuleScore]
@@ -1201,6 +1325,7 @@ class EvolutionResult:
     scoring_requests: int = 0
     budget_reached: bool = False
     generations: int = 0
+    handed_over: List[ScoredRule] = field(default_factory=list)
 
 
 def largest_generation_count_for(rules_per_search: int, population_size: int) -> int:
@@ -1309,7 +1434,8 @@ def evolve(
 
     while budget.remaining_rules > 0 and len(recorder.history) < largest_generation_count:
         population.run(evaluate_population, 1)
-    candidates = [(scored_rule.genome, scored_rule.score) for scored_rule in pool.best()]
+    handed_over = pool.best()
+    candidates = [(scored_rule.genome, scored_rule.score) for scored_rule in handed_over]
     best_genome, best_score = candidates[0] if candidates else (None, None)
     return EvolutionResult(
         best_genome=best_genome,
@@ -1322,6 +1448,7 @@ def evolve(
         scoring_requests=budget.scoring_requests,
         budget_reached=budget.remaining_rules == 0,
         generations=len(recorder.history),
+        handed_over=handed_over,
     )
 
 
@@ -1341,6 +1468,18 @@ def select_on_problems(
     the evaluator's problems the first candidate is returned, ``no_candidate_valid`` is true and a warning is
     logged. Ties go to the earlier candidate.
     """
+    selected, record, _ = select_on_problems_with_scores(candidates, evaluator, selection_objective, standardization)
+    return selected, record
+
+
+def select_on_problems_with_scores(
+    candidates: Sequence,
+    evaluator,
+    selection_objective: str = DEFAULT_SELECTION_OBJECTIVE,
+    standardization: Optional[FamilyStandardization] = None,
+) -> Tuple[object, Dict, List[RuleScore]]:
+    """``select_on_problems``, which also returns the scores of the candidates on the evaluator's problems, in the
+    order of the candidates: the scores of the one ``score_many`` call that the selection makes."""
     if not candidates:
         raise ValueError("no candidate to select from")
     scores = evaluator.score_many(list(candidates))
@@ -1361,7 +1500,7 @@ def select_on_problems(
     }
     if not valid_indices:
         logger.warning("no candidate of %d is valid on the selection problems; the first is kept", len(candidates))
-    return candidates[selected_index], record
+    return candidates[selected_index], record, scores
 
 
 def tuned_seed_rule_names() -> List[str]:
@@ -2308,6 +2447,18 @@ def write_json(path, value) -> None:
         json.dump(json_ready(value), handle, indent=1, allow_nan=False)
 
 
+def write_gzipped_json(path, value) -> None:
+    """Write ``value`` as standard JSON (NaN and infinities as null) without spaces, gzipped with a fixed time stamp
+    and no file name, so that the same content gives the same bytes. The text is made and compressed before the
+    file is opened."""
+    text = json.dumps(json_ready(value), allow_nan=False, separators=(",", ":"))
+    compressed_text = io.BytesIO()
+    with gzip.GzipFile(filename="", mode="wb", fileobj=compressed_text, mtime=0) as handle:
+        handle.write(text.encode("utf-8"))
+    with open(path, "wb") as raw_handle:
+        raw_handle.write(compressed_text.getvalue())
+
+
 # --------------------------------------------------------------------------------------------------
 # The protocol in words
 # --------------------------------------------------------------------------------------------------
@@ -2852,19 +3003,55 @@ class MetaTrainingSearches:
     candidates_by_rule_name: Dict[str, List]
     # rule name -> (method, seed rule or None)
     method_by_rule_name: Dict[str, Tuple[str, Optional[str]]]
+    # rule name -> the scored rules of its method whose genomes are its candidates, in the order of
+    # candidates_by_rule_name: the same genome objects, with the scores that the search ranked them by
+    handed_over_by_rule_name: Dict[str, List[ScoredRule]]
+
+
+def _error_text(error: Exception) -> str:
+    """The type and the message of ``error``, as protocol.json and candidates.json.gz record an error."""
+    return f"{type(error).__name__}: {error}"
+
+
+def _sha256_by_file_name(output_dir: str, file_names: Sequence[str]) -> Dict[str, Optional[str]]:
+    """File name -> the SHA-256 of that file of ``output_dir``; None for a file that does not exist or cannot be
+    read."""
+    sha256_by_file_name: Dict[str, Optional[str]] = {}
+    for file_name in file_names:
+        try:
+            sha256_by_file_name[file_name] = file_sha256(os.path.join(output_dir, file_name))
+        except OSError:
+            sha256_by_file_name[file_name] = None
+    return sha256_by_file_name
+
+
+def _problem_descriptors_or_error(
+    problem_sets: Dict[str, ProblemSet]
+) -> Tuple[Optional[Dict[str, List[Dict]]], Optional[str]]:
+    """``problem_descriptors`` and ``problem_descriptors_error`` of protocol.json: the descriptors of the problems of
+    every set (``update_rule_records.problem_descriptors``) and None or, when describing the problems raises, None
+    and the text of the error. No score depends on the descriptors, so the run goes on without them."""
+    try:
+        return {name: problem_descriptors(problem_set.problems) for name, problem_set in problem_sets.items()}, None
+    except Exception as error:
+        logger.warning("the problems could not be described; protocol.json records the error: %s", _error_text(error))
+        return None, _error_text(error)
 
 
 def _write_protocol(
     args: argparse.Namespace, problem_sets: Dict[str, ProblemSet], all_problems: List, code: Dict
 ) -> Dict:
-    """Write protocol.json, the plan of the run with its code record ``code``, before any rule is scored; return
-    its contents."""
+    """Write protocol.json, the plan of the run with its code record ``code`` and the descriptors of its problems,
+    before any rule is scored; return its contents."""
+    descriptors_by_set, descriptors_error = _problem_descriptors_or_error(problem_sets)
     protocol = {
         "arguments": protocol_arguments(args),
         "task_seed": args.task_seed,
         "search_seed": args.search_seed,
         "largest_generation_count": largest_generation_count_for(args.rules_per_search, args.population_size),
         "problem_sets": {name: problem_set.record() for name, problem_set in problem_sets.items()},
+        "problem_descriptors": descriptors_by_set,
+        "problem_descriptors_error": descriptors_error,
         "steps_without_sample_reuse": steps_without_sample_reuse(all_problems),
         "largest_horizon_steps": max(args.steps, args.long_horizon_steps),
         "code": code,
@@ -2891,6 +3078,7 @@ def _search_on_meta_training(
     evolutions, all on one evaluator of the meta-training problems."""
     tuning_config = load_neat_config(args.config_file, args.population_size)
     candidates_by_rule_name: Dict[str, List] = {}
+    handed_over_by_rule_name: Dict[str, List[ScoredRule]] = {}
     method_by_rule_name: Dict[str, Tuple[str, Optional[str]]] = {}
     evolution_records: Dict[str, Dict] = {}
     meta_training_problems = problem_sets["meta_training"].problems
@@ -2911,6 +3099,7 @@ def _search_on_meta_training(
         )
         for name, seed_candidates in seed_tuning.candidates.items():
             candidates_by_rule_name[name] = seed_candidates
+            handed_over_by_rule_name[name] = seed_tuning.handed_over.get(name, [])
             method_by_rule_name[name] = ("learning_rate_grid", name)
 
         stage_start_time = time.perf_counter()
@@ -2930,6 +3119,7 @@ def _search_on_meta_training(
         for name, seed_candidates in random_search.candidates.items():
             if seed_candidates:
                 candidates_by_rule_name[name + RANDOM_SEARCH_SUFFIX] = seed_candidates
+                handed_over_by_rule_name[name + RANDOM_SEARCH_SUFFIX] = random_search.handed_over.get(name, [])
                 method_by_rule_name[name + RANDOM_SEARCH_SUFFIX] = ("random_search", name)
 
         for search_mode in args.search_modes:
@@ -2971,6 +3161,7 @@ def _search_on_meta_training(
                 logger.warning("%s: no valid rule was found", search_mode)
                 continue
             candidates_by_rule_name[rule_name] = [genome for genome, _ in evolution.candidates]
+            handed_over_by_rule_name[rule_name] = evolution.handed_over
             method_by_rule_name[rule_name] = ("evolution", None)
     return MetaTrainingSearches(
         seed_tuning=seed_tuning,
@@ -2978,7 +3169,123 @@ def _search_on_meta_training(
         evolution_records=evolution_records,
         candidates_by_rule_name=candidates_by_rule_name,
         method_by_rule_name=method_by_rule_name,
+        handed_over_by_rule_name=handed_over_by_rule_name,
     )
+
+
+def problem_families_by_set(problem_sets: Dict[str, ProblemSet], selection_problem_set: str) -> Dict[str, List[str]]:
+    """``problem_families_by_set`` of candidates.json.gz: the family of every problem of the meta-training set and of
+    the selection problem set, in the order of the problems."""
+    return {
+        set_name: [problem.family for problem in problem_sets[set_name].problems]
+        for set_name in dict.fromkeys(("meta_training", selection_problem_set))
+    }
+
+
+def candidate_record(
+    index: int,
+    scored_rule: ScoredRule,
+    selection_score: RuleScore,
+    value_on_selection_problems: float,
+    seed_signatures: Iterable[Tuple],
+) -> Dict:
+    """One entry of ``candidates`` in candidates.json.gz: the candidate at place ``index`` of its method, with
+    ``scored_rule`` as the method ranked it on the meta-training problems, ``selection_score`` its score on the
+    selection problems and ``value_on_selection_problems`` the selection value that selection gave it. It reads the
+    genome and the scores and changes neither."""
+    genome = scored_rule.genome
+    return {
+        "index": index,
+        "order_of_appearance": scored_rule.order_of_appearance,
+        "genome": genome_record(genome),
+        "rule": describe_update_rule(genome),
+        "complexity": rule_complexity(genome),
+        "is_structurally_new": is_structurally_new(genome, seed_signatures),
+        "structure_signature": structure_signature(genome),
+        "structure_signature_sha256": structure_signature_sha256(genome),
+        "content_key": rule_content_key(genome),
+        "content_key_sha256": content_key_sha256(genome),
+        "meta_training": score_record(scored_rule.score, scored_rule.selection_value),
+        "selection": score_record(selection_score, value_on_selection_problems),
+    }
+
+
+def candidate_records_by_method(
+    searches: MetaTrainingSearches,
+    selection_scores_by_rule_name: Dict[str, List[RuleScore]],
+    method_records: Dict[str, Dict],
+    seed_signatures: Iterable[Tuple],
+) -> Dict[str, Dict]:
+    """``methods`` of candidates.json.gz, in the order of selection.json["methods"]. Raises RuntimeError when the
+    scored rules that a method kept are not its candidates in their order, or when their number is not the number of
+    its selection scores and of its selection values."""
+    methods = {}
+    for rule_name, genomes in searches.candidates_by_rule_name.items():
+        handed_over = searches.handed_over_by_rule_name[rule_name]
+        selection_scores = selection_scores_by_rule_name[rule_name]
+        method_record = method_records[rule_name]
+        selection_values = method_record["selection_values"]
+        if not len(handed_over) == len(genomes) == len(selection_scores) == len(selection_values):
+            raise RuntimeError(
+                f"{rule_name}: {len(handed_over)} kept scored rules, {len(genomes)} candidates,"
+                f" {len(selection_scores)} selection scores and {len(selection_values)} selection values"
+            )
+        if any(scored_rule.genome is not genome for scored_rule, genome in zip(handed_over, genomes)):
+            raise RuntimeError(f"{rule_name}: the kept scored rules are not the candidates in their order")
+        methods[rule_name] = {
+            "method": method_record["method"],
+            "seed_rule": method_record["seed_rule"],
+            "search_mode": method_record["search_mode"],
+            "selected_candidate_index": method_record["selected_candidate_index"],
+            "candidates": [
+                candidate_record(index, scored_rule, selection_score, selection_values[index], seed_signatures)
+                for index, (scored_rule, selection_score) in enumerate(zip(handed_over, selection_scores))
+            ],
+        }
+    return methods
+
+
+def _write_candidates_file(
+    output_dir: str,
+    problem_sets: Dict[str, ProblemSet],
+    selection_problem_set: str,
+    searches: MetaTrainingSearches,
+    selection_scores_by_rule_name: Dict[str, List[RuleScore]],
+    method_records: Dict[str, Dict],
+    seed_signatures: Iterable[Tuple],
+) -> None:
+    """Write candidates.json.gz after selection.json and rules.pkl. Recording never stops the run: when building or
+    writing the record raises, a warning is logged and the file holds the text of the error (``recording_error``),
+    an empty ``methods`` and the other keys as far as they were computed (null otherwise); when even that file
+    cannot be written, a warning is logged, a partly written file is removed and the run goes on without it."""
+    path = os.path.join(output_dir, CANDIDATES_FILE_NAME)
+    record: Dict = dict.fromkeys(CANDIDATES_KEYS)
+    try:
+        for key, file_name in FILE_NAME_BY_CANDIDATES_SHA256_KEY.items():
+            record[key] = file_sha256(os.path.join(output_dir, file_name))
+        record["selection_problem_set"] = selection_problem_set
+        record["problem_families_by_set"] = problem_families_by_set(problem_sets, selection_problem_set)
+        record["methods"] = candidate_records_by_method(
+            searches, selection_scores_by_rule_name, method_records, seed_signatures
+        )
+        write_gzipped_json(path, record)
+        return
+    except Exception as error:
+        record["recording_error"] = _error_text(error)
+        record["methods"] = {}
+        logger.warning(
+            "the candidates could not be recorded; %s holds the error: %s", CANDIDATES_FILE_NAME, _error_text(error)
+        )
+    try:
+        write_gzipped_json(path, record)
+    except Exception as error:
+        logger.warning(
+            "%s could not be written, the run goes on without it: %s", CANDIDATES_FILE_NAME, _error_text(error)
+        )
+        try:
+            os.remove(path)
+        except OSError:
+            pass
 
 
 def _select_rules(
@@ -2988,8 +3295,9 @@ def _select_rules(
     elapsed_seconds_by_stage: Dict[str, float],
 ) -> Tuple[Dict[str, object], Dict]:
     """Step 4 of the module docstring: select one rule per method by the same procedure for every method,
-    check the selected rules at the long horizon and write selection.json and rules.pkl. Return the rules and
-    the contents of selection.json; the records of the evolutions get the description of their rule."""
+    check the selected rules at the long horizon and write selection.json, rules.pkl and candidates.json.gz.
+    Return the rules and the contents of selection.json; the records of the evolutions get the description of
+    their rule."""
     stage_start_time = time.perf_counter()
     seed_tuning = searches.seed_tuning
     seed_signatures = {structure_signature(seed) for seed in seed_tuning.tuned_seeds.values()}
@@ -2997,11 +3305,14 @@ def _select_rules(
     selection_problems = problem_sets[selection_problem_set].problems
     rules: Dict[str, object] = {}
     method_records: Dict[str, Dict] = {}
+    selection_scores_by_rule_name: Dict[str, List[RuleScore]] = {}
     with RuleEvaluator(selection_problems, args.steps, args.workers, args.scoring_path) as selection_evaluator:
         for rule_name, rule_candidates in searches.candidates_by_rule_name.items():
-            rules[rule_name], selection_record = select_on_problems(
+            selected_rule, selection_record, selection_scores = select_on_problems_with_scores(
                 rule_candidates, selection_evaluator, args.selection_objective, seed_tuning.standardization
             )
+            rules[rule_name] = selected_rule
+            selection_scores_by_rule_name[rule_name] = selection_scores
             method, seed_rule = searches.method_by_rule_name[rule_name]
             method_records[rule_name] = {
                 **_selected_rule_record(rules[rule_name], method, seed_rule, seed_signatures, seed_tuning),
@@ -3055,6 +3366,15 @@ def _select_rules(
     write_json(os.path.join(args.output_dir, SELECTION_FILE_NAME), selection)
     with open(os.path.join(args.output_dir, RULES_FILE_NAME), "wb") as handle:
         pickle.dump(rules, handle)
+    _write_candidates_file(
+        args.output_dir,
+        problem_sets,
+        selection_problem_set,
+        searches,
+        selection_scores_by_rule_name,
+        method_records,
+        seed_signatures,
+    )
     for rule_name, evolution_record in searches.evolution_records.items():
         if rule_name in rules:
             evolution_record["rule"] = method_records[rule_name]["rule"]
@@ -3293,6 +3613,9 @@ def _run_with_the_code_record(
     summary = {
         "protocol": protocol,
         "selection": selection,
+        "file_sha256_before_the_held_out_problems": _sha256_by_file_name(
+            args.output_dir, FILE_NAMES_BEFORE_THE_HELD_OUT_PROBLEMS
+        ),
         "code_at_end": code_at_end,
         "code_changed_during_run": bool(differences),
         "code_differences": differences,

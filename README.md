@@ -231,7 +231,12 @@ python evolve_update_rules.py --task-seed 0 --search-seed 0 --workers 2
 It writes its files to `artifacts/update_rules/task_seed_0_search_seed_0` under the current directory.
 It prints the rules selected from the two evolutions, the name of the best tuned seed rule and the result of the primary analysis.
 For each horizon it prints the median log ratio of the `--selection-objective` score of every rule in every family and the three least favorable tests of the rules of the two evolutions in every family, also after the update scale is retuned on each held-out family.
-`python evolve_update_rules.py --help` prints the module docstring of `evolve_update_rules.py`, which describes every step and every key of the five files a run writes (`protocol.json`, `selection.json`, `rules.pkl`, `summary.json` and `per_problem_log_ratios.json.gz`).
+`python evolve_update_rules.py --help` prints the module docstring of `evolve_update_rules.py`, which describes
+every step and every key of the six files a run writes (`protocol.json`, `selection.json`, `rules.pkl`,
+`candidates.json.gz`, `summary.json` and `per_problem_log_ratios.json.gz`).
+`candidates.json.gz` records every rule that a method handed to selection, with its scores on every meta-training
+and selection problem, and the SHA-256 of `protocol.json`, `selection.json` and `rules.pkl`; runs of commits before
+the one that added it, such as the confirmatory runs below, have no such file.
 
 ### Results of the confirmatory runs (commit 35d7cab)
 The confirmatory runs of the update-rule search ran at commit `35d7cab` under a pre-registration written on 26 December 2026, before the benchmark gate, the pilot and these runs ([docs/preregistration_update_rules.md](docs/preregistration_update_rules.md)).
@@ -243,6 +248,10 @@ In a family a task seed counts as lower when the Hodges-Lehmann estimate of the 
 The p-value of a claim is the largest of its one-sided exact sign-test p-values over the training families, and a claim holds when its p-value after Holm's adjustment over the two claims is at most 0.05.
 With 20 task seeds this happens exactly when at least 15 of them are lower in every training family, and it is likely to happen only when a task seed is lower with a probability of about 0.8 or more in every training family (section 2 of the pre-registration).
 The analysis of section 6 of the pre-registration reads only committed files: it restores the files of every run with a committed copy under `results/update_rules/runs/` from that copy.
+`scripts/copy_run_files.py run` commits `candidates.json.gz` with the other files when a run holds it; the copy
+tool of commit `35d7cab` takes only copies without it, so a copy that holds `candidates.json.gz` is restored with
+the copy tool of the commit that added the file or a later one.
+The copies of the confirmatory runs hold no `candidates.json.gz` and restore in the same way with both versions.
 [docs/results_update_rules.md](docs/results_update_rules.md) holds the report of the analysis and every attempt of the pilot and of the confirmatory runs as the ledgers record it.
 [Section 9 of the pre-registration](docs/preregistration_update_rules.md#9-what-the-runs-cannot-show) says what the runs cannot show, whatever their outcome.
 `python scripts/summarize_update_rule_runs.py --from-extract results/update_rules/runs.json --readme-table` computes the tables below from `results/update_rules/runs.json`, the committed extract of the runs.

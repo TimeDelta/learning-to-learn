@@ -11,19 +11,24 @@ up to rounding, its probe values.
 from __future__ import annotations
 
 import gzip
+import json
 import math
 import re
+import shutil
 
 import pytest
 from conftest import REPOSITORY_ROOT, load_script
 
+import evolve_update_rules
 import update_rule_graph
+import update_rule_records
 
 exploration = load_script("explore_failed_selections")
 
 RECORD_DIRECTORY = REPOSITORY_ROOT / "results" / "update_rules_exploration"
 RUNS_DIRECTORY = REPOSITORY_ROOT / "results" / "update_rules"
 NOTE = REPOSITORY_ROOT / "docs" / "exploration_failed_selections.md"
+CANDIDATES = evolve_update_rules.CANDIDATES_FILE_NAME
 # The start of an absolute path of a machine or of a user's directory, or of an identifier of a session: none
 # belongs in a committed file of the record.
 MACHINE_TEXT = re.compile(r"/home/|/tmp/|/root/|/Users/|/private/|/var/folders/|[A-Za-z]:\\|session_")
@@ -140,6 +145,103 @@ def test_tables_check_finds_a_changed_number(tmp_path, capsys):
     )
     assert status == 1
     assert "differs" in capsys.readouterr().out
+
+
+def test_the_exploration_uses_the_json_records_of_the_runs():
+    for name in (
+        "genome_record",
+        "genome_from_record",
+        "content_key_sha256",
+        "structure_signature_sha256",
+        "problem_descriptors",
+        "TEACHER_STUDENT",
+        "LEAST_SQUARES",
+    ):
+        assert getattr(exploration, name) is getattr(update_rule_records, name), name
+
+
+@pytest.fixture
+def run_with_candidates(small_update_rule_run, tmp_path):
+    """A copy of the files of the small run that export-rules reads, with its candidates.json.gz."""
+    run_directory = tmp_path / "task_seed_3_search_seed_3"
+    run_directory.mkdir()
+    for name in ("protocol.json", "selection.json", "rules.pkl", CANDIDATES):
+        shutil.copyfile(small_update_rule_run.output_directory / name, run_directory / name)
+    return run_directory
+
+
+def with_the_candidates_changed(change):
+    def change_directory(run_directory):
+        path = run_directory / CANDIDATES
+        candidates = exploration.read_json_file(str(path))
+        change(candidates)
+        with gzip.open(path, "wt", encoding="utf-8") as handle:
+            json.dump(candidates, handle)
+
+    return change_directory
+
+
+def with_another_candidate_selected(candidates):
+    for method in candidates["methods"].values():
+        selected_genome = method["candidates"][method["selected_candidate_index"]]["genome"]
+        others = [
+            index for index, candidate in enumerate(method["candidates"]) if candidate["genome"] != selected_genome
+        ]
+        if others:
+            method["selected_candidate_index"] = others[0]
+            return
+    raise AssertionError("no method of the small run hands over two genomes")
+
+
+def with_other_rules(run_directory):
+    with open(run_directory / "rules.pkl", "ab") as handle:
+        handle.write(b"\n")  # another SHA-256, and pickle.load reads the rules as before
+
+
+def without_candidates_and_with_other_rules(run_directory):
+    (run_directory / CANDIDATES).unlink()
+    with_other_rules(run_directory)
+
+
+RECORDING_ERROR = {"recording_error": "RuntimeError: the record failed", "methods": {}}
+# change of the run directory, and the error of export-rules (None: it exports the rules)
+CANDIDATES_CHECKS = {
+    "the_file_of_the_run": (lambda run_directory: None, None),
+    "no_candidates_file": (without_candidates_and_with_other_rules, None),
+    "a_file_that_records_an_error": (
+        with_the_candidates_changed(lambda candidates: candidates.update(RECORDING_ERROR)),
+        None,
+    ),
+    "other_rules": (with_other_rules, "names the SHA-256 of another rules.pkl"),
+    "a_file_that_records_an_error_and_other_rules": (
+        with_the_candidates_changed(lambda candidates: candidates.update(RECORDING_ERROR, rules_pkl_sha256="0" * 64)),
+        "names the SHA-256 of another rules.pkl",
+    ),
+    "the_methods_in_another_order": (
+        with_the_candidates_changed(
+            lambda candidates: candidates.update(methods=dict(reversed(candidates["methods"].items())))
+        ),
+        "name other methods",
+    ),
+    "another_selected_candidate": (
+        with_the_candidates_changed(with_another_candidate_selected),
+        "is not the genome of rules.pkl",
+    ),
+}
+
+
+@pytest.mark.parametrize("change_directory, error", CANDIDATES_CHECKS.values(), ids=list(CANDIDATES_CHECKS))
+def test_export_rules_checks_the_candidates_file_against_the_files_of_the_run(
+    change_directory, error, run_with_candidates
+):
+    run_directory = run_with_candidates
+    change_directory(run_directory)
+    if error is None:
+        (run,) = exploration.export_rules([str(run_directory)])["runs"]
+        assert list(run["rules"]) == list(exploration.read_run_file(str(run_directory), "selection.json")["methods"])
+    else:
+        with pytest.raises(RuntimeError, match=error):
+            exploration.export_rules([str(run_directory)])
 
 
 @pytest.mark.parametrize(

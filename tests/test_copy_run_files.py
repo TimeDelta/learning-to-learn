@@ -23,6 +23,8 @@ from typing import Callable, Dict
 import pytest
 from conftest import REPOSITORY_ROOT, load_script
 
+import evolve_update_rules
+
 copy_run_files = load_script("copy_run_files")
 
 pytestmark = [
@@ -36,6 +38,7 @@ pytestmark = [
 
 RUN_NAME = "task_seed_3_search_seed_3"
 PER_PROBLEM = copy_run_files.PER_PROBLEM_FILE_NAME
+CANDIDATES = copy_run_files.CANDIDATES_FILE_NAME
 GZIP = "gzip --no-name --best"
 # environment variables of git that would point the git commands of the tests at another repository
 GIT_REPOSITORY_VARIABLES = (
@@ -189,6 +192,122 @@ def test_a_clean_run_is_copied_compressed_with_gzip_and_described_by_its_manifes
     assert [entry["how"] for entry in manifest["files"]] == [f"compressed with {GZIP}"] * 3 + ["the file of the run"]
     assert manifest["files_of_the_run_not_committed"] == ["rules.pkl"]
     assert capsys.readouterr().out == f"wrote {RUN_NAME}: {', '.join(committed_names)}; 0 strings replaced\n"
+
+
+def the_sha256_of_the_files_of(run_directory: Path) -> Dict:
+    """The three SHA-256 of candidates.json.gz for the files in ``run_directory``, null for a missing rules.pkl."""
+    rules_path = run_directory / "rules.pkl"
+    return {
+        "protocol_json_sha256": sha256((run_directory / "protocol.json").read_bytes()),
+        "selection_json_sha256": sha256((run_directory / "selection.json").read_bytes()),
+        "rules_pkl_sha256": sha256(rules_path.read_bytes()) if rules_path.is_file() else None,
+    }
+
+
+def with_a_candidates_file(**changes):
+    """Write a candidates.json.gz without candidates into the run directory, as evolve_update_rules.py writes it, that
+    names the SHA-256 of the files of the run directory; ``changes`` replace its entries."""
+
+    def change_directory(run_directory, checkouts):
+        candidates = {
+            **the_sha256_of_the_files_of(run_directory),
+            "recording_error": None,
+            "selection_problem_set": "selection",
+            "problem_families_by_set": {"meta_training": ["least_squares"], "selection": ["least_squares"]},
+            "methods": {},
+            **changes,
+        }
+        evolve_update_rules.write_gzipped_json(run_directory / CANDIDATES, candidates)
+
+    return change_directory
+
+
+def a_candidates_file_that_names_the_rules_of_a_run_without_rules_pkl(run_directory, checkouts):
+    with_a_candidates_file()(run_directory, checkouts)
+    (run_directory / "rules.pkl").unlink()
+
+
+def test_a_run_with_a_candidates_file_is_copied_with_it_and_restored(
+    small_update_rule_run, run_files, checkouts, tmp_path, capsys
+):
+    run_directory = write_run(tmp_path / "run", run_files)
+    # the records of the small run, with the genomes, formulas and scores of its candidates
+    candidates = json.loads(gzip.decompress((small_update_rule_run.output_directory / CANDIDATES).read_bytes()))
+    assert candidates["methods"] and candidates["recording_error"] is None
+    evolve_update_rules.write_gzipped_json(
+        run_directory / CANDIDATES, {**candidates, **the_sha256_of_the_files_of(run_directory)}
+    )
+    destination = checkouts.results / "runs" / RUN_NAME
+    assert copy_run_files.main(run_arguments(run_directory, destination.parent, checkouts)) == 0
+    committed_names = [CANDIDATES, "manifest.json", PER_PROBLEM, "protocol.json.gz", "selection.json.gz"]
+    committed_names.append("summary.json.gz")
+    assert sorted(path.name for path in destination.iterdir()) == committed_names
+    assert (destination / CANDIDATES).read_bytes() == (run_directory / CANDIDATES).read_bytes()
+    manifest = json.loads((destination / "manifest.json").read_text())
+    run_file_names = [*copy_run_files.RUN_FILE_NAMES, CANDIDATES]
+    assert [entry["original"] for entry in manifest["files"]] == run_file_names
+    entry = manifest["files"][-1]
+    original = (run_directory / CANDIDATES).read_bytes()
+    assert (entry["original_sha256"], entry["original_bytes"]) == (sha256(original), len(original))
+    assert (entry["committed"], entry["committed_sha256"]) == (CANDIDATES, sha256(original))
+    assert (entry["how"], entry["replaced_strings"]) == ("the file of the run", [])
+    assert manifest["files_of_the_run_not_committed"] == ["rules.pkl"]
+    assert capsys.readouterr().out == f"wrote {RUN_NAME}: {', '.join(committed_names)}; 0 strings replaced\n"
+
+    restored = tmp_path / "analysis" / RUN_NAME
+    assert copy_run_files.main(["restore", str(destination), str(restored)]) == 0
+    assert capsys.readouterr().out == f"restored {RUN_NAME}: {', '.join(run_file_names)}\n"
+    assert sorted(path.name for path in restored.iterdir()) == sorted(run_file_names)
+    for name in run_file_names:
+        assert (restored / name).read_bytes() == (run_directory / name).read_bytes()
+
+
+@pytest.mark.parametrize(
+    "change_directory",
+    [
+        with_a_candidates_file(recording_error="RuntimeError: the record failed", methods={}),
+        with_a_candidates_file(selection_problem_set=None, problem_families_by_set=None, methods={}),
+    ],
+    ids=["a_recording_error", "entries_that_were_not_computed"],
+)
+def test_a_candidates_file_that_records_an_error_is_committed(change_directory, run_files, checkouts, tmp_path, capsys):
+    run_directory = write_run(tmp_path / "run", run_files)
+    change_directory(run_directory, checkouts)
+    destination = checkouts.results / "runs" / RUN_NAME
+    assert copy_run_files.main(run_arguments(run_directory, destination.parent, checkouts)) == 0
+    assert (destination / CANDIDATES).read_bytes() == (run_directory / CANDIDATES).read_bytes()
+
+
+def test_a_run_without_rules_pkl_is_copied_with_a_candidates_file_that_names_no_rules(run_files, checkouts, tmp_path):
+    run_directory = write_run(tmp_path / "run", run_files)
+    (run_directory / "rules.pkl").unlink()
+    with_a_candidates_file(rules_pkl_sha256=None)(run_directory, checkouts)
+    destination = checkouts.results / "runs" / RUN_NAME
+    assert copy_run_files.main(run_arguments(run_directory, destination.parent, checkouts)) == 0
+    manifest = json.loads((destination / "manifest.json").read_text())
+    assert [entry["original"] for entry in manifest["files"]][-1] == CANDIDATES
+    assert manifest["files_of_the_run_not_committed"] == []
+
+
+def test_a_path_in_the_candidates_file_is_replaced_and_the_copy_compressed_again(run_files, checkouts, tmp_path):
+    run_directory = write_run(tmp_path / "run", run_files)
+    with_a_candidates_file(recording_error=f"OSError: {checkouts.run}/artifacts/candidates.json.gz is full")(
+        run_directory, checkouts
+    )
+    destination = checkouts.results / "runs" / RUN_NAME
+    assert copy_run_files.main(run_arguments(run_directory, destination.parent, checkouts)) == 0
+    entry = json.loads((destination / "manifest.json").read_text())["files"][-1]
+    assert entry["original"] == CANDIDATES
+    assert entry["replaced_strings"] == [{"key_path": "recording_error", "replaced": "value"}]
+    replaced = f"the listed strings replaced, written as the run writes it and compressed with {GZIP}"
+    assert entry["how"] == f"decompressed, {replaced}"
+    expected = {
+        **json.loads(gzip.decompress((run_directory / CANDIDATES).read_bytes())),
+        "recording_error": "OSError: candidates.json.gz is full",
+    }
+    committed = (destination / CANDIDATES).read_bytes()
+    assert committed == gzip_of(json.dumps(expected, allow_nan=False, separators=(",", ":")).encode())
+    assert str(checkouts.run) not in gzip.decompress(committed).decode()
 
 
 def with_whole_strings_replaced(value, replaced_by):
@@ -645,6 +764,60 @@ RUN_REFUSALS = {
         None,
         lambda run_directory, checkouts: (run_directory / PER_PROBLEM).write_bytes(b"not gzip"),
         f"{PER_PROBLEM}: it is not a standard JSON file",
+    ),
+    "a_candidates_file_that_is_not_compressed_json": (
+        {},
+        None,
+        lambda run_directory, checkouts: (run_directory / CANDIDATES).write_bytes(b"not gzip"),
+        f"{CANDIDATES}: it is not a standard JSON file",
+    ),
+    "a_candidates_file_that_is_a_list": (
+        {},
+        None,
+        lambda run_directory, checkouts: (run_directory / CANDIDATES).write_bytes(gzip_of(b"[]")),
+        f"{CANDIDATES}: it is not a JSON object",
+    ),
+    "a_candidates_file_of_another_protocol": (
+        {},
+        None,
+        with_a_candidates_file(protocol_json_sha256="0" * 64),
+        f"{CANDIDATES}: protocol_json_sha256 is not the SHA-256 of protocol.json of the run",
+    ),
+    "a_candidates_file_of_another_selection": (
+        {},
+        None,
+        with_a_candidates_file(selection_json_sha256="0" * 64),
+        f"{CANDIDATES}: selection_json_sha256 is not the SHA-256 of selection.json of the run",
+    ),
+    "a_candidates_file_of_other_rules": (
+        {},
+        None,
+        with_a_candidates_file(rules_pkl_sha256="0" * 64),
+        f"{CANDIDATES}: rules_pkl_sha256 is not the SHA-256 of rules.pkl of the run",
+    ),
+    "a_candidates_file_with_a_sha256_in_capital_letters": (
+        {},
+        None,
+        with_a_candidates_file(selection_json_sha256="A" * 64),
+        f"{CANDIDATES}: selection_json_sha256 is not a SHA-256 of 64 lowercase hexadecimal digits",
+    ),
+    "a_candidates_file_without_the_sha256_of_the_protocol": (
+        {},
+        None,
+        with_a_candidates_file(protocol_json_sha256=None),
+        f"{CANDIDATES}: protocol_json_sha256 is not a SHA-256 of 64 lowercase hexadecimal digits",
+    ),
+    "a_candidates_file_without_the_sha256_of_the_rules": (
+        {},
+        None,
+        with_a_candidates_file(rules_pkl_sha256=None),
+        f"{CANDIDATES}: rules_pkl_sha256 is not a SHA-256 of 64 lowercase hexadecimal digits",
+    ),
+    "a_candidates_file_that_names_the_rules_of_a_run_without_rules_pkl": (
+        {},
+        None,
+        a_candidates_file_that_names_the_rules_of_a_run_without_rules_pkl,
+        f"{CANDIDATES}: it names rules_pkl_sha256, but the run directory holds no rules.pkl",
     ),
     "a_commit_that_the_run_checkout_does_not_hold": (
         {"git_commit": "f" * 40},
@@ -1121,6 +1294,20 @@ RESTORE_REFUSALS = {
     ),
     "a_manifest_that_names_a_file_outside_the_copy": (
         with_the_manifest_changed(lambda manifest: manifest["files"][0].update(committed="../protocol.json.gz")),
+        "manifest.json is not the manifest of a copy of a run",
+    ),
+    "a_candidates_file_that_the_manifest_does_not_list": (
+        lambda copy, restored: (copy / CANDIDATES).write_bytes(gzip_of(b"{}")),
+        f"the copy holds {CANDIDATES}, which manifest.json does not list",
+    ),
+    "a_manifest_that_lists_a_file_twice": (
+        with_the_manifest_changed(lambda manifest: manifest["files"].append(dict(manifest["files"][0]))),
+        "manifest.json is not the manifest of a copy of a run",
+    ),
+    "a_manifest_that_lists_a_file_that_is_not_copied": (
+        with_the_manifest_changed(
+            lambda manifest: manifest["files"].append({**manifest["files"][0], "original": "rules.pkl"})
+        ),
         "manifest.json is not the manifest of a copy of a run",
     ),
     "a_file_that_the_manifest_does_not_list": (
