@@ -2851,10 +2851,34 @@ class StagedBetaSchedule:
         return floor + frac * (self.target_beta - floor)
 
 
+# The parts of the two reconstruction loss terms of OnlineTrainer.train, by loss term: the docstring of
+# OnlineTrainer._compute_reconstruction_losses says what each part is. The parts of a term add up to it.
+RECONSTRUCTION_LOSS_PARTS = {
+    "adjacency_recon": (
+        "hard_edge_comparison_term",
+        "node_count_penalty_term",
+        "teacher_forced_stop_loss",
+        "teacher_forced_edge_loss",
+    ),
+    "attribute_recon": (
+        "attribute_value_comparison_term",
+        "teacher_forced_attribute_name_loss",
+        "teacher_forced_attribute_value_loss",
+        "teacher_forced_attribute_dimension_loss",
+        "teacher_forced_node_type_loss",
+    ),
+}
+
+
 class OnlineTrainer:
     """
     Incremental trainer with ARD-KL + loss-thresholded iterative pruning,
     supporting variable node-feature dimensions via list-of-graphs decoding.
+
+    A graph enters the trainer with a fitness target (add_data) or without one (add_unscored_graphs). A graph
+    without a target trains the encoder and the decoder like any other, and the fitness loss leaves it out:
+    every Data object of the trainer holds ``fitness_mask``, 1.0 for a graph with a target and 0.0 for one
+    without.
     """
 
     _BASE_MODULE_ORDER = ("encoder", "decoder", "fitness")
@@ -2887,6 +2911,14 @@ class OnlineTrainer:
         self.invalid_dataset = []
         self._graph_signatures: Set[str] = set()
         self.loss_history = []
+        # The parts of the reconstruction losses (RECONSTRUCTION_LOSS_PARTS): the values of the last batch, and
+        # one dictionary per epoch of train() with their means over the batches of the epoch.
+        self.last_reconstruction_loss_parts: Dict[str, float] = {}
+        self.loss_part_history: List[Dict[str, float]] = []
+        # Per epoch of train(): the graphs it trained on and those of them whose fitness entered the fitness loss.
+        self.graph_count_history: List[Dict[str, int]] = []
+        # Optimizer steps of train() over all its calls.
+        self.optimizer_steps = 0
         self.initial_loss = None
         self._baseline_loss_buffer: list[float] = []
         self.last_prune_epoch = 0
@@ -3098,6 +3130,38 @@ class OnlineTrainer:
         teacher_node_types: Optional[Sequence[Any]] = None,
         teacher_force_weight: float = 1.0,
     ) -> tuple[torch.Tensor, torch.Tensor]:
+        """The loss terms ``adjacency_recon`` and ``attribute_recon`` of a batch, in this order.
+
+        ``adjacency_recon`` adds up four parts:
+
+        * ``hard_edge_comparison_term``: for each graph, binary_cross_entropy_with_logits of the decoded 0/1
+          adjacency matrix, read as logits, against the target adjacency above the diagonal, averaged over the
+          graphs of the batch. Both matrices are built from edges, not from the decoder's logits, so the term
+          has no gradient: it changes when the decoded edges change, but no optimizer step acts on it. With 0/1
+          logits an absent edge that is not decoded costs ln 2 (about 0.69), so the term stays near ln 2.
+        * ``node_count_penalty_term``: decoder_missing_node_penalty, decoder_excess_node_penalty and
+          decoder_empty_penalty times the nodes or graphs they count, averaged in the same way (no gradient;
+          zero with the default penalties of 0).
+        * ``teacher_forced_stop_loss``: the decoder's teacher-forced stop loss (``node_loss`` of decoder_aux)
+          over its stop decisions (``node_tokens``), times decoder_stop_loss_weight.
+        * ``teacher_forced_edge_loss``: the teacher-forced edge loss (``edge_loss``) over the edge decisions
+          (``edge_tokens``).
+
+        ``attribute_recon`` adds up five parts:
+
+        * ``attribute_value_comparison_term``: the squared differences of the decoded and the target
+          attribute values (and the absolute values of those without a counterpart) of the nodes whose decoded
+          type is the target type, over the attribute cells compared, or over the graphs of the batch when no
+          cell is compared. The decoded values are detached, so this term has no gradient either.
+        * ``teacher_forced_attribute_name_loss`` (``loss`` over ``attribute_tokens``),
+          ``teacher_forced_attribute_value_loss`` (``attr_value_loss`` over ``attr_value_tokens``),
+          ``teacher_forced_attribute_dimension_loss`` (``attr_dim_loss`` over ``attr_dim_tokens``) and
+          ``teacher_forced_node_type_loss`` (``node_type_loss`` over ``node_type_tokens``), each times
+          ``teacher_force_weight``.
+
+        A teacher-forced part without decisions in the batch is 0. ``last_reconstruction_loss_parts`` holds the
+        value of each part (RECONSTRUCTION_LOSS_PARTS) for the batch; they are records only and change no loss.
+        """
         dense_adj = to_dense_adj(batch.edge_index, batch.batch, max_num_nodes=None)
         num_target_graphs = dense_adj.size(0)
         graphs_to_compare = min(len(decoded_graphs), num_target_graphs, len(target_graph_attrs))
@@ -3109,6 +3173,12 @@ class OnlineTrainer:
         missing_node_penalty = float(getattr(self, "decoder_missing_node_penalty", 0.0) or 0.0)
         excess_node_penalty = float(getattr(self, "decoder_excess_node_penalty", 0.0) or 0.0)
         empty_hits = 0
+        # records of the parts of the two terms (see the docstring); they enter no loss
+        hard_edge_comparison_sum = torch.tensor(0.0, device=self.device)
+        node_count_penalty_sum = 0.0
+        loss_parts: Dict[str, float] = {
+            part_name: 0.0 for part_names in RECONSTRUCTION_LOSS_PARTS.values() for part_name in part_names
+        }
 
         def _resolve_node_type(seq: Any, index: int) -> Optional[int]:
             if seq is None:
@@ -3150,9 +3220,11 @@ class OnlineTrainer:
             missing_nodes = max(0, num_target_nodes - num_pred_nodes)
             if missing_node_penalty > 0 and missing_nodes > 0:
                 loss_adj = loss_adj + missing_node_penalty * missing_nodes
+                node_count_penalty_sum += missing_node_penalty * missing_nodes
             excess_nodes = max(0, num_pred_nodes - num_target_nodes)
             if excess_node_penalty > 0 and excess_nodes > 0:
                 loss_adj = loss_adj + excess_node_penalty * excess_nodes
+                node_count_penalty_sum += excess_node_penalty * excess_nodes
             if num_nodes == 0:
                 empty_hits += 1
                 continue
@@ -3169,11 +3241,13 @@ class OnlineTrainer:
 
             upper_mask = torch.triu(torch.ones_like(adj_pred), diagonal=1).bool()
             if adj_pred[upper_mask].size(0) > 0 and adj_true[upper_mask].size(0) > 0:
-                loss_adj += F.binary_cross_entropy_with_logits(adj_pred[upper_mask], adj_true[upper_mask])
+                hard_edge_comparison = F.binary_cross_entropy_with_logits(adj_pred[upper_mask], adj_true[upper_mask])
             elif adj_pred[upper_mask].size(0) > 0:
-                loss_adj += adj_pred[upper_mask].sum()
+                hard_edge_comparison = adj_pred[upper_mask].sum()
             else:
-                loss_adj += adj_true[upper_mask].sum()
+                hard_edge_comparison = adj_true[upper_mask].sum()
+            loss_adj += hard_edge_comparison
+            hard_edge_comparison_sum = hard_edge_comparison_sum + hard_edge_comparison.detach()
 
             # node feature loss
             def convert_string(value):
@@ -3239,42 +3313,60 @@ class OnlineTrainer:
             token_count = float(decoder_aux.get("attribute_tokens", 0) or 0)
             if token_count > 0:
                 ce_loss = decoder_aux["loss"] / token_count
-                extra_attr_loss = extra_attr_loss + float(teacher_force_weight) * ce_loss.to(self.device)
+                name_term = float(teacher_force_weight) * ce_loss.to(self.device)
+                extra_attr_loss = extra_attr_loss + name_term
+                loss_parts["teacher_forced_attribute_name_loss"] = float(name_term.detach())
             value_tokens = float(decoder_aux.get("attr_value_tokens", 0) or 0)
             if value_tokens > 0:
                 value_loss = decoder_aux["attr_value_loss"] / value_tokens
-                extra_attr_loss = extra_attr_loss + float(teacher_force_weight) * value_loss.to(self.device)
+                value_term = float(teacher_force_weight) * value_loss.to(self.device)
+                extra_attr_loss = extra_attr_loss + value_term
+                loss_parts["teacher_forced_attribute_value_loss"] = float(value_term.detach())
             dim_tokens = float(decoder_aux.get("attr_dim_tokens", 0) or 0)
             if dim_tokens > 0:
                 dim_loss = decoder_aux["attr_dim_loss"] / dim_tokens
-                extra_attr_loss = extra_attr_loss + float(teacher_force_weight) * dim_loss.to(self.device)
+                dim_term = float(teacher_force_weight) * dim_loss.to(self.device)
+                extra_attr_loss = extra_attr_loss + dim_term
+                loss_parts["teacher_forced_attribute_dimension_loss"] = float(dim_term.detach())
             node_tokens = float(decoder_aux.get("node_tokens", 0) or 0)
             if node_tokens > 0:
                 node_loss = decoder_aux["node_loss"] / node_tokens
                 weight = float(getattr(self, "decoder_stop_loss_weight", 1.0) or 1.0)
-                extra_adj_loss = extra_adj_loss + weight * node_loss.to(self.device)
+                stop_term = weight * node_loss.to(self.device)
+                extra_adj_loss = extra_adj_loss + stop_term
+                loss_parts["teacher_forced_stop_loss"] = float(stop_term.detach())
             edge_tokens = float(decoder_aux.get("edge_tokens", 0) or 0)
             if edge_tokens > 0:
                 edge_loss = decoder_aux["edge_loss"] / edge_tokens
-                extra_adj_loss = extra_adj_loss + edge_loss.to(self.device)
+                edge_term = edge_loss.to(self.device)
+                extra_adj_loss = extra_adj_loss + edge_term
+                loss_parts["teacher_forced_edge_loss"] = float(edge_term.detach())
             node_type_tokens = float(decoder_aux.get("node_type_tokens", 0) or 0)
             if node_type_tokens > 0:
                 type_loss = decoder_aux["node_type_loss"] / node_type_tokens
-                extra_attr_loss = extra_attr_loss + float(teacher_force_weight) * type_loss.to(self.device)
+                type_term = float(teacher_force_weight) * type_loss.to(self.device)
+                extra_attr_loss = extra_attr_loss + type_term
+                loss_parts["teacher_forced_node_type_loss"] = float(type_term.detach())
 
         denom = max(1, int(batch.num_graphs))
         if empty_penalty > 0 and empty_hits:
             loss_adj = loss_adj + empty_penalty * empty_hits
+            node_count_penalty_sum += empty_penalty * empty_hits
         # loss_adj so far sums one comparison term per graph; the teacher terms are already means over
         # all stop and edge decisions of the batch.
         loss_adj = loss_adj / denom + extra_adj_loss
+        loss_parts["hard_edge_comparison_term"] = float(hard_edge_comparison_sum / denom)
+        loss_parts["node_count_penalty_term"] = node_count_penalty_sum / denom
         if attribute_value_cells > 0:
             loss_feat = loss_feat / float(attribute_value_cells)
         else:
             loss_feat = loss_feat / denom
+        loss_parts["attribute_value_comparison_term"] = float(loss_feat.detach())
         loss_feat = loss_feat + extra_attr_loss
         if graphs_to_compare == 0 and empty_penalty > 0:
             loss_adj = loss_adj + empty_penalty
+            loss_parts["node_count_penalty_term"] += empty_penalty
+        self.last_reconstruction_loss_parts = loss_parts
         return _finite_loss(loss_adj), _finite_loss(loss_feat)
 
     def _structural_alignment_loss(self, batch, graph_latent) -> torch.Tensor:
@@ -3322,6 +3414,8 @@ class OnlineTrainer:
             edge_index = torch.as_tensor(edge_index, dtype=torch.long)
         data = Data(node_types=node_types, edge_index=edge_index, node_attributes=node_attributes)
         data.y = torch.zeros(self.num_metrics)
+        # batched with the stored graphs, which all hold a fitness mask; this graph has no fitness target
+        data.fitness_mask = torch.zeros(1)
         return data
 
     def _metric_name_for_index(self, idx: int) -> str:
@@ -3367,6 +3461,7 @@ class OnlineTrainer:
             data = graph.clone()
             fitness = [float(fitness_dict[metric]) for metric in self.sorted_metrics]
             data.y = torch.as_tensor(fitness, dtype=torch.float)
+            data.fitness_mask = torch.ones(1)
             seed_flag = bool(mark_seed or getattr(graph, "_trainer_seed", False))
             data._trainer_signature = signature
             data._trainer_seed = seed_flag
@@ -3375,6 +3470,24 @@ class OnlineTrainer:
             target_list.append(data)
         if skipped and DEBUG_TRAINER:
             logger.info("OnlineTrainer.add_data skipped %d duplicate graphs", skipped)
+
+    def add_unscored_graphs(self, graphs):
+        """Add graphs without a fitness target, each as one more training item, to the trainer's dataset.
+
+        Unlike add_data this keeps every graph, also one whose signature the trainer holds already, so a copy
+        of a stored graph enters as one more item: an exact duplicate of its graph, node types and attributes.
+        Each item has the fitness target 0 for every metric and ``fitness_mask`` 0.0, so the fitness loss of
+        ``train`` leaves it out; it adds no signature, so add_data still takes a scored graph with the same
+        signature later.
+        """
+        for graph in graphs:
+            data = graph.clone()
+            data.y = torch.zeros(self.num_metrics, dtype=torch.float)
+            data.fitness_mask = torch.zeros(1)
+            data._trainer_signature = graph_signature_from_data(graph)
+            data._trainer_seed = False
+            data._trainer_invalid = False
+            self.dataset.append(data)
 
     def configure_dataset_sampling(
         self,
@@ -3511,6 +3624,48 @@ class OnlineTrainer:
         random.shuffle(combined)
         return combined
 
+    @staticmethod
+    def _rows_with_a_fitness_target(batch) -> Optional[torch.Tensor]:
+        """Which graphs of ``batch`` have a fitness target (``fitness_mask`` 1), as a boolean tensor; None when
+        all of them have one, or when the batch holds no mask, so that such a batch takes the fitness loss as
+        it did before graphs without a target existed."""
+        fitness_mask = getattr(batch, "fitness_mask", None)
+        if fitness_mask is None:
+            return None
+        rows = fitness_mask.reshape(-1) > 0.5
+        return None if bool(rows.all()) else rows
+
+    def _fitness_loss(self, batch, target_y, fitness_pred, metric_log_scales):
+        """The fitness loss of a batch of ``train``, with what the per-metric sums of the epoch add up.
+
+        Returns the loss, the weighted squared errors and the weights of its terms (one row per graph in the
+        loss, one column per metric) and the number of graphs in the loss. A graph without a fitness target
+        (``fitness_mask`` 0) adds nothing to the loss, its denominator or the per-metric sums. A batch whose
+        graphs all have a target gives the loss of the trainer before graphs without a target existed.
+        """
+        target = target_y.to(self.device)
+        if target.dim() == 1:
+            target = target.view(batch.num_graphs, self.num_metrics)
+        best = self.task_metric_best_values.to(self.device)
+        weights = self.task_metric_guidance_weights.to(self.device)
+        target_canonical = canonical_log_distance(target, best)
+        pred_canonical = canonical_log_distance(fitness_pred, best)
+        sq_error = (pred_canonical - target_canonical).pow(2)
+        hetero_term = sq_error * torch.exp(-metric_log_scales) + metric_log_scales
+        scored_rows = self._rows_with_a_fitness_target(batch)
+        if scored_rows is None:
+            graphs_in_the_loss = int(batch.num_graphs)
+        else:
+            sq_error = sq_error[scored_rows]
+            hetero_term = hetero_term[scored_rows]
+            graphs_in_the_loss = int(scored_rows.sum().item())
+        weight_expand = weights.unsqueeze(0).expand_as(sq_error)
+        weighted_error = hetero_term * weight_expand
+        denom = weight_expand.sum().clamp_min(1.0)
+        loss_fitness = weighted_error.sum() / denom
+        raw_weighted_error = torch.nan_to_num(sq_error * weight_expand, nan=0.0)
+        return loss_fitness, raw_weighted_error, weight_expand, graphs_in_the_loss
+
     def train(
         self,
         epochs=1,
@@ -3553,6 +3708,8 @@ class OnlineTrainer:
                 epochs,
             )
         epoch = 1
+        # adjacency_recon and attribute_recon: see _compute_reconstruction_losses for their parts, whose means
+        # over the batches of each epoch loss_part_history records.
         loss_term_labels = [
             "adjacency_recon",
             "attribute_recon",
@@ -3588,6 +3745,8 @@ class OnlineTrainer:
             epoch_timer = time.perf_counter() if DEBUG_TRAINER else None
             prev_loss_terms = avg_loss_terms.clone()
             total_loss_terms = torch.zeros(num_loss_terms)
+            loss_part_totals: Dict[str, float] = {}
+            graphs_of_the_epoch = graphs_in_the_fitness_loss = 0
             per_metric_error_sum = None
             per_metric_weight_sum = None
             attr_type_mismatch_total = 0.0
@@ -3664,6 +3823,8 @@ class OnlineTrainer:
                     teacher_node_types=teacher_node_types,
                     teacher_force_weight=1.0,
                 )
+                for part_name, part_value in self.last_reconstruction_loss_parts.items():
+                    loss_part_totals[part_name] = loss_part_totals.get(part_name, 0.0) + part_value
 
                 if decoder_aux is not None:
                     mismatch = float(decoder_aux.get("attr_type_mismatch_skips", 0) or 0)
@@ -3688,23 +3849,14 @@ class OnlineTrainer:
                 graph_kl_loss = _finite_loss(self._reduce_kl_loss(kl_per_dim))
 
                 # --- 4) fitness loss ---
-                target = target_y.to(self.device)
-                if target.dim() == 1:
-                    target = target.view(batch.num_graphs, self.num_metrics)
-                best = self.task_metric_best_values.to(self.device)
-                weights = self.task_metric_guidance_weights.to(self.device)
-                target_canonical = canonical_log_distance(target, best)
-                pred_canonical = canonical_log_distance(fitness_pred, best)
-                sq_error = (pred_canonical - target_canonical).pow(2)
-                hetero_term = sq_error * torch.exp(-metric_log_scales) + metric_log_scales
-                weight_expand = weights.unsqueeze(0).expand_as(sq_error)
-                weighted_error = hetero_term * weight_expand
-                denom = weight_expand.sum().clamp_min(1.0)
-                loss_fitness = weighted_error.sum() / denom
-                raw_weighted_error = torch.nan_to_num(sq_error * weight_expand, nan=0.0)
-                if per_metric_error_sum is None or per_metric_error_sum.numel() != weighted_error.size(-1):
-                    per_metric_error_sum = torch.zeros(weighted_error.size(-1))
-                    per_metric_weight_sum = torch.zeros(weighted_error.size(-1))
+                loss_fitness, raw_weighted_error, weight_expand, graphs_in_the_batch_loss = self._fitness_loss(
+                    batch, target_y, fitness_pred, metric_log_scales
+                )
+                graphs_of_the_epoch += int(batch.num_graphs)
+                graphs_in_the_fitness_loss += graphs_in_the_batch_loss
+                if per_metric_error_sum is None or per_metric_error_sum.numel() != raw_weighted_error.size(-1):
+                    per_metric_error_sum = torch.zeros(raw_weighted_error.size(-1))
+                    per_metric_weight_sum = torch.zeros(raw_weighted_error.size(-1))
                 per_metric_error_sum += raw_weighted_error.detach().sum(dim=0).cpu()
                 per_metric_weight_sum += weight_expand.detach().sum(dim=0).cpu()
 
@@ -3728,6 +3880,7 @@ class OnlineTrainer:
                 self._follow_replaced_vocabulary_embedding()  # the forward pass may have registered names
                 self._clip_gradients()
                 self.optimizer.step()
+                self.optimizer_steps += 1
                 total_loss_terms += torch.tensor(loss_terms)
                 if DEBUG_TRAINER and batch_timer is not None:
                     logger.info(
@@ -3739,6 +3892,10 @@ class OnlineTrainer:
                     )
             avg_loss_terms = total_loss_terms / len(loader)
             self.loss_history.append(avg_loss_terms.cpu().numpy())
+            self.loss_part_history.append({name: total / len(loader) for name, total in loss_part_totals.items()})
+            self.graph_count_history.append(
+                {"graphs": graphs_of_the_epoch, "graphs_in_the_fitness_loss": graphs_in_the_fitness_loss}
+            )
             total_loss = float(avg_loss_terms.sum().item())
             recent_loss_window.append(total_loss)
             smoothed_loss = sum(recent_loss_window) / len(recent_loss_window)

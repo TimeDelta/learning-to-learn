@@ -7,7 +7,7 @@ from torch_geometric.data import Batch, Data
 
 import genes
 import search_space_compression
-from metrics import AreaUnderTaskMetrics
+from metrics import AreaUnderTaskMetrics, MSELoss, TimeCost, canonical_log_distance
 from search_space_compression import (
     AsynchronousDAGEncoding,
     GraphDecoder,
@@ -2051,6 +2051,134 @@ def test_online_trainer_seed_lock_keeps_seed_graphs_temporarily():
 
     without_seed_lock = trainer._build_training_samples(generation=2)
     assert len(without_seed_lock) == 1
+
+
+THREE_METRICS = [MSELoss, AreaUnderTaskMetrics, TimeCost]
+
+
+def _trainer_of_three_metrics():
+    model = MinimalGuide()
+    return OnlineTrainer(model, torch.optim.Adam(model.parameters(), lr=1e-3), metric_keys=THREE_METRICS)
+
+
+def _fitness_of(value: float):
+    return {MSELoss: value, AreaUnderTaskMetrics: 2.0 * value, TimeCost: value + 1.0}
+
+
+def test_online_trainer_adds_graphs_without_a_fitness_target_as_exact_copies():
+    trainer = _trainer_of_three_metrics()
+    scored_graph = _make_linear_graph(1.0)
+    trainer.add_data([scored_graph], [_fitness_of(0.5)])
+    trainer.add_unscored_graphs([scored_graph, scored_graph])
+    # add_data drops a graph whose signature the trainer holds; a graph without a target enters all the same
+    assert len(trainer.dataset) == 3
+    scored_item, *copies = trainer.dataset
+    assert float(scored_item.fitness_mask) == 1.0
+    assert copies[0] is not copies[1]
+    for copy_item in copies:
+        assert torch.equal(copy_item.node_types, scored_item.node_types)
+        assert torch.equal(copy_item.edge_index, scored_item.edge_index)
+        assert repr(copy_item.node_attributes) == repr(scored_item.node_attributes)
+        assert copy_item._trainer_signature == scored_item._trainer_signature
+        assert float(copy_item.fitness_mask) == 0.0
+        assert torch.equal(copy_item.y, torch.zeros(len(THREE_METRICS)))
+        assert not copy_item._trainer_seed and not copy_item._trainer_invalid
+    # the copies add no signature of their own: add_data still drops the scored graph and takes a graph that
+    # entered without a target before
+    trainer.add_data([scored_graph.clone()], [_fitness_of(0.75)])
+    assert len(trainer.dataset) == 3
+    other_graph = _make_linear_graph(2.0)
+    trainer.add_unscored_graphs([other_graph])
+    trainer.add_data([other_graph], [_fitness_of(0.25)])
+    assert [float(item.fitness_mask) for item in trainer.dataset] == [1.0, 0.0, 0.0, 0.0, 1.0]
+
+
+def _fitness_loss_before_graphs_without_a_target(trainer, target_y, fitness_pred, metric_log_scales):
+    """The fitness loss of OnlineTrainer.train before graphs without a fitness target existed, written out."""
+    target = target_y.view(-1, trainer.num_metrics)
+    best = trainer.task_metric_best_values
+    squared_error = (canonical_log_distance(fitness_pred, best) - canonical_log_distance(target, best)).pow(2)
+    weights = trainer.task_metric_guidance_weights.unsqueeze(0).expand_as(squared_error)
+    weighted_error = (squared_error * torch.exp(-metric_log_scales) + metric_log_scales) * weights
+    return weighted_error.sum() / weights.sum().clamp_min(1.0), torch.nan_to_num(squared_error * weights, nan=0.0)
+
+
+def _predictions(graph_count):
+    generator = torch.Generator().manual_seed(graph_count)
+    fitness_pred = torch.randn(graph_count, len(THREE_METRICS), generator=generator).requires_grad_()
+    metric_log_scales = (0.1 * torch.randn(graph_count, len(THREE_METRICS), generator=generator)).requires_grad_()
+    return fitness_pred, metric_log_scales
+
+
+def test_the_fitness_loss_of_a_batch_leaves_out_its_graphs_without_a_fitness_target():
+    trainer = _trainer_of_three_metrics()
+    trainer.add_data(
+        [_make_linear_graph(float(index)) for index in range(3)], [_fitness_of(0.5), _fitness_of(1.5), _fitness_of(3.0)]
+    )
+    trainer.add_unscored_graphs([_make_linear_graph(10.0), _make_linear_graph(0.0)])
+    scored_items, unscored_items = trainer.dataset[:3], trainer.dataset[3:]
+
+    # graphs that all have a target: the loss as before, to the last bit
+    batch = Batch.from_data_list(scored_items)
+    fitness_pred, metric_log_scales = _predictions(3)
+    loss, weighted_errors, weights, graphs_in_the_loss = trainer._fitness_loss(
+        batch, batch.y, fitness_pred, metric_log_scales
+    )
+    expected_loss, expected_weighted_errors = _fitness_loss_before_graphs_without_a_target(
+        trainer, batch.y, fitness_pred, metric_log_scales
+    )
+    assert torch.equal(loss, expected_loss) and torch.equal(weighted_errors, expected_weighted_errors)
+    assert graphs_in_the_loss == 3 and weights.shape == (3, len(THREE_METRICS))
+
+    # graphs without a target only: a loss of 0, no term of the per-metric sums and no gradient
+    batch = Batch.from_data_list(unscored_items)
+    fitness_pred, metric_log_scales = _predictions(2)
+    loss, weighted_errors, weights, graphs_in_the_loss = trainer._fitness_loss(
+        batch, batch.y, fitness_pred, metric_log_scales
+    )
+    assert torch.equal(loss.detach(), torch.tensor(0.0)) and graphs_in_the_loss == 0
+    assert weighted_errors.shape == weights.shape == (0, len(THREE_METRICS))
+    loss.backward()
+    assert torch.equal(fitness_pred.grad, torch.zeros_like(fitness_pred))
+    assert torch.equal(metric_log_scales.grad, torch.zeros_like(metric_log_scales))
+
+    # a mixed batch: the loss of its graphs with a target, its denominator and per-metric sums theirs alone
+    mixed_items = [scored_items[0], unscored_items[0], scored_items[1], unscored_items[1], scored_items[2]]
+    batch = Batch.from_data_list(mixed_items)
+    fitness_pred, metric_log_scales = _predictions(5)
+    loss, weighted_errors, weights, graphs_in_the_loss = trainer._fitness_loss(
+        batch, batch.y, fitness_pred, metric_log_scales
+    )
+    scored_rows = [0, 2, 4]
+    expected_loss, expected_weighted_errors = _fitness_loss_before_graphs_without_a_target(
+        trainer,
+        Batch.from_data_list(scored_items).y,
+        fitness_pred[scored_rows],
+        metric_log_scales[scored_rows],
+    )
+    assert torch.equal(loss, expected_loss) and torch.equal(weighted_errors, expected_weighted_errors)
+    assert graphs_in_the_loss == 3 and torch.equal(weights.sum(dim=0), torch.full((len(THREE_METRICS),), 3.0))
+    loss.backward()
+    assert torch.equal(fitness_pred.grad[[1, 3]], torch.zeros(2, len(THREE_METRICS)))
+    assert bool((fitness_pred.grad[scored_rows] != 0).all())
+
+
+def test_a_batch_of_graphs_without_a_fitness_mask_takes_the_fitness_loss_as_before():
+    trainer = _trainer_of_three_metrics()
+    graphs = [_make_linear_graph(float(index)) for index in range(3)]
+    for graph, value in zip(graphs, (0.5, 1.5, 3.0)):
+        graph.y = torch.tensor([float(_fitness_of(value)[metric]) for metric in trainer.sorted_metrics])
+    batch = Batch.from_data_list(graphs)
+    assert not hasattr(batch, "fitness_mask")
+    fitness_pred, metric_log_scales = _predictions(3)
+    loss, weighted_errors, _, graphs_in_the_loss = trainer._fitness_loss(
+        batch, batch.y, fitness_pred, metric_log_scales
+    )
+    expected_loss, expected_weighted_errors = _fitness_loss_before_graphs_without_a_target(
+        trainer, batch.y, fitness_pred, metric_log_scales
+    )
+    assert torch.equal(loss, expected_loss) and torch.equal(weighted_errors, expected_weighted_errors)
+    assert graphs_in_the_loss == 3
 
 
 def test_node_attribute_encoder_accepts_tensor_values():
