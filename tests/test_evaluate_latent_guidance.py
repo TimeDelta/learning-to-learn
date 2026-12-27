@@ -17,11 +17,21 @@ import neat
 import numpy as np
 import pytest
 import torch
+import torch_geometric.nn.norm as geometric_normalization
+from torch_geometric.data import Batch
 
+from search_space_compression import RECONSTRUCTION_LOSS_PARTS, group_node_attributes, group_node_types
 from update_rule_evaluation import INVALID_SCORE, LOG_RATIO_CAP, FamilyStandardization, RuleEvaluator
 from update_rule_graph import INPUT_NAMES, UpdateRuleGenome, build_seed_genomes
 from update_rule_problems import make_problem_suite
-from update_rule_vae_bridge import SMALLEST_NODE_COUNT, genome_to_graph_data, graph_to_genome
+from update_rule_vae_bridge import (
+    SMALLEST_NODE_COUNT,
+    canonical_form,
+    genome_to_graph_data,
+    graph_to_genome,
+    register_update_rule_vocabulary,
+    structure_form,
+)
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT_PATH = REPOSITORY_ROOT / "scripts" / "evaluate_latent_guidance.py"
@@ -264,13 +274,13 @@ def test_the_trainer_takes_the_learning_rate_of_each_epoch_from_its_schedule(see
         return step_of_the_optimizer(*arguments, **keyword_arguments)
 
     trainer.optimizer.step = recording_step
-    latent_guidance.train_vae(trainer, len(rules), epochs=1, batch_size=2, kl_weight=0.0, prune=False)
+    latent_guidance.train_vae(trainer, epochs=1, batch_size=2, kl_weight=0.0, prune=False)
     assert learning_rates_at_the_optimizer_steps == [1e-3]  # without a schedule the optimizer's rate stays
 
     trainer.learning_rate_schedule = lambda epochs_trained_so_far: 0.1 / epochs_trained_so_far
     # Two calls: the schedule counts the epochs of all calls, here the one above too.
-    latent_guidance.train_vae(trainer, len(rules), epochs=2, batch_size=2, kl_weight=0.0, prune=False)
-    latent_guidance.train_vae(trainer, len(rules), epochs=1, batch_size=2, kl_weight=0.0, prune=False)
+    latent_guidance.train_vae(trainer, epochs=2, batch_size=2, kl_weight=0.0, prune=False)
+    latent_guidance.train_vae(trainer, epochs=1, batch_size=2, kl_weight=0.0, prune=False)
     assert learning_rates_at_the_optimizer_steps[1:] == pytest.approx([0.1, 0.05, 0.1 / 3])
 
 
@@ -305,7 +315,7 @@ def test_the_schedule_sets_every_parameter_group_once_per_epoch_and_not_per_batc
     rates_of_every_step = _record_the_rates_of_every_optimizer_step(trainer)
     trainer.learning_rate_schedule = lambda epochs_trained_so_far: 0.1 / (1 + epochs_trained_so_far)
     # batch size 1: two optimizer steps per epoch, which share the rate of their epoch
-    latent_guidance.train_vae(trainer, len(rules), epochs=2, batch_size=1, kl_weight=0.0, prune=False)
+    latent_guidance.train_vae(trainer, epochs=2, batch_size=1, kl_weight=0.0, prune=False)
     assert rates_of_every_step == [[0.1, 0.1], [0.1, 0.1], [0.05, 0.05], [0.05, 0.05]]
 
 
@@ -315,9 +325,9 @@ def test_resetting_the_kl_scheduler_does_not_reset_the_epochs_of_the_learning_ra
     rules, trainer = _trainer_of_two_rules(seed_genomes, standardization)
     rates_of_every_step = _record_the_rates_of_every_optimizer_step(trainer)
     trainer.learning_rate_schedule = lambda epochs_trained_so_far: 0.1 / (1 + epochs_trained_so_far)
-    latent_guidance.train_vae(trainer, len(rules), epochs=2, batch_size=2, kl_weight=0.0, prune=False)
+    latent_guidance.train_vae(trainer, epochs=2, batch_size=2, kl_weight=0.0, prune=False)
     trainer.configure_kl_scheduler(None, reset_state=True)
-    latent_guidance.train_vae(trainer, len(rules), epochs=1, batch_size=2, kl_weight=0.0, prune=False)
+    latent_guidance.train_vae(trainer, epochs=1, batch_size=2, kl_weight=0.0, prune=False)
     assert [rates[0] for rates in rates_of_every_step] == pytest.approx([0.1, 0.05, 0.1 / 3])
     assert trainer.epochs_trained == 3
 
@@ -327,7 +337,7 @@ def test_a_schedule_that_gives_a_negative_or_not_finite_rate_is_refused(seed_gen
     rules, trainer = _trainer_of_two_rules(seed_genomes, standardization)
     trainer.learning_rate_schedule = lambda epochs_trained_so_far: refused_rate
     with pytest.raises(ValueError, match="learning rate must be finite and not negative"):
-        latent_guidance.train_vae(trainer, len(rules), epochs=1, batch_size=2, kl_weight=0.0, prune=False)
+        latent_guidance.train_vae(trainer, epochs=1, batch_size=2, kl_weight=0.0, prune=False)
 
 
 def test_the_teacher_force_pass_rehearses_the_extra_graphs_together_with_the_stored_graphs(
@@ -408,6 +418,600 @@ def test_reconstruction_summary_counts_copies_as_exact(neat_config, seed_genomes
     # in the order of the originals, so that two runs can be compared rule by rule
     assert summary["rule_keys"] == [genome.key for genome in originals]
     assert summary["same_structure_by_rule"] == [True, False, False]
+
+
+def _momentum_without_the_input_of_its_first_state_output(seed_genomes, bias):
+    """The momentum seed without its connection into next_state_0 (output key 1), whose bias is ``bias``."""
+    genome = copy.deepcopy(seed_genomes["momentum"])
+    del genome.connections[(5, 1)]
+    genome.nodes[1].bias = bias
+    return genome
+
+
+def _reading_the_parameter_where_it_read_the_gradient(genome, genome_config):
+    """The rule whose first edge, from the gradient pin to a weight node, leaves the parameter pin instead: its
+    VAE graph has the node types of the rule's graph and one other edge."""
+    graph = genome_to_graph_data(genome)
+    edge_index = graph.edge_index.clone()
+    assert int(edge_index[0, 0]) == INPUT_NAMES.index("gradient")
+    edge_index[0, 0] = INPUT_NAMES.index("parameter")
+    rewired, report = graph_to_genome(
+        graph.node_types, edge_index, graph.node_attributes, genome_config, genome_key=78, first_hidden_key=6_000
+    )
+    assert sum(report.repairs.values()) == 0
+    return rewired
+
+
+def _applying_tanh_where_it_applied_the_identity(genome, genome_config):
+    """The rule whose first sum node with the identity as activation applies tanh instead: its VAE graph has the
+    edges of the rule's graph and one other node type."""
+    graph = genome_to_graph_data(genome)
+    type_index_by_name = register_update_rule_vocabulary()
+    node_types = graph.node_types.clone()
+    node_index = node_types.tolist().index(type_index_by_name["update_rule::node::sum::identity"])
+    node_types[node_index] = type_index_by_name["update_rule::node::sum::tanh"]
+    retyped, report = graph_to_genome(
+        node_types, graph.edge_index, graph.node_attributes, genome_config, genome_key=79, first_hidden_key=7_000
+    )
+    assert sum(report.repairs.values()) == 0
+    return retyped
+
+
+def test_reconstruction_summary_tells_the_graph_of_a_rule_from_its_structure_form(
+    neat_config, seed_genomes, standardization
+):
+    without_bias = _momentum_without_the_input_of_its_first_state_output(seed_genomes, 0.0)
+    with_bias = _momentum_without_the_input_of_its_first_state_output(seed_genomes, 0.5)
+    # A state output without input is the constant zero at bias 0, which the graph leaves out; the structure
+    # form ignores biases and cannot tell the two rules apart.
+    assert structure_form(without_bias) == structure_form(with_bias)
+    graph_sizes = [
+        (graph.node_types.numel(), graph.edge_index.size(1))
+        for graph in map(genome_to_graph_data, (without_bias, with_bias))
+    ]
+    assert graph_sizes == [(14, 7), (16, 8)]
+    sgd, adam = seed_genomes["sgd"], seed_genomes["adam"]
+    rewired_sgd = _reading_the_parameter_where_it_read_the_gradient(sgd, neat_config.genome_config)
+    sgd_graph, rewired_graph = latent_guidance.vae_graph(sgd), latent_guidance.vae_graph(rewired_sgd)
+    assert rewired_graph[0] == sgd_graph[0] and rewired_graph[1] != sgd_graph[1]
+    retyped_sgd = _applying_tanh_where_it_applied_the_identity(sgd, neat_config.genome_config)
+    retyped_graph = latent_guidance.vae_graph(retyped_sgd)
+    assert retyped_graph[1] == sgd_graph[1]
+    assert [old != new for old, new in zip(sgd_graph[0], retyped_graph[0], strict=True)].count(True) == 1
+    originals = [without_bias, sgd, adam, seed_genomes["lion"], sgd, seed_genomes["momentum"], sgd]
+    decoded = [
+        with_bias,
+        _with_new_hidden_keys(sgd, neat_config.genome_config),
+        _with_new_hidden_keys(adam, neat_config.genome_config),
+        None,  # unreadable
+        rewired_sgd,  # the node types of the original, another edge: the original's graph is a training graph
+        _with_new_hidden_keys(sgd, neat_config.genome_config),  # a training graph decoded from another rule
+        retyped_sgd,  # the edges of the original, another node type
+    ]
+    repair_counts = [0, 0, 2, None, 0, 0, 0]
+    with RuleEvaluator(make_problem_suite(FAMILIES, 1, 11), 4) as evaluator:
+        summary = latent_guidance.reconstruction_summary(
+            originals,
+            decoded,
+            repair_counts,
+            evaluator,
+            "final_validation",
+            standardization,
+            training_graphs={sgd_graph},
+        )
+        summary_without_training_graphs = latent_guidance.reconstruction_summary(
+            originals, decoded, repair_counts, evaluator, "final_validation", standardization
+        )
+    assert summary["same_structure_by_rule"] == [True, True, True, False, False, False, False]
+    assert summary["same_graph_by_rule"] == [False, True, True, False, False, False, False]
+    assert summary["same_graph"] == 2 and summary["same_graph_without_repairs"] == 1
+    # the decoded graph counts, not the graph of the original
+    assert summary["decoded_as_a_training_graph_by_rule"] == [False, True, False, False, False, True, False]
+    assert summary["decoded_as_a_training_graph"] == 2
+    assert {key: value for key, value in summary.items() if not key.startswith("decoded_as")} == (
+        summary_without_training_graphs
+    )
+
+
+def test_the_default_split_holds_out_the_first_fifth_of_a_shuffle_as_before():
+    rules = [object()] * 23  # the default split reads only the number of rules
+    random.seed(5)
+    held_out, training = latent_guidance.split_rule_indices(rules, by_graph=False)
+    state_after_the_split = random.getstate()
+    random.seed(5)
+    order = list(range(23))
+    random.shuffle(order)
+    assert (held_out, training) == (order[:4], order[4:])
+    assert random.getstate() == state_after_the_split
+
+
+def _twin_of(genome, key):
+    """The genome under another key with other weights: the same VAE graph and structure form."""
+    twin = copy.deepcopy(genome)
+    twin.key = key
+    for connection in twin.connections.values():
+        connection.weight *= 2.0
+    return twin
+
+
+def test_the_split_by_graph_holds_out_no_graph_and_no_structure_form_of_a_training_rule(seed_genomes):
+    rules = list(seed_genomes.values()) + [
+        _twin_of(seed_genomes["sgd"], 20),
+        _momentum_without_the_input_of_its_first_state_output(seed_genomes, 0.0),
+        _momentum_without_the_input_of_its_first_state_output(seed_genomes, 0.5),
+    ]
+    for key, genome in zip((21, 22), rules[-2:]):
+        genome.key = key
+    eligible = latent_guidance.rules_eligible_for_a_held_out_graph(rules)
+    keys_of_the_eligible_rules = {rules[index].key for index in eligible}
+    # sgd and its twin share a graph, the two momentum variants a structure form
+    assert not keys_of_the_eligible_rules & {seed_genomes["sgd"].key, 20, 21, 22}
+    assert seed_genomes["momentum"].key in keys_of_the_eligible_rules
+    graphs = [latent_guidance.vae_graph(genome) for genome in rules]
+    forms = [structure_form(genome) for genome in rules]
+    held_out_sets = set()
+    for random_seed in range(10):
+        random.seed(random_seed)
+        held_out, training = latent_guidance.split_rule_indices(rules, by_graph=True)
+        state_after_the_split = random.getstate()
+        assert len(held_out) == len(rules) // 5 and set(held_out) <= set(eligible)
+        assert training == [index for index in range(len(rules)) if index not in held_out]
+        assert not {graphs[index] for index in held_out} & {graphs[index] for index in training}
+        assert not {forms[index] for index in held_out} & {forms[index] for index in training}
+        # the held-out rules are the first fifth of a shuffle of the eligible rules, as with the default split
+        random.seed(random_seed)
+        shuffled = latent_guidance.rules_eligible_for_a_held_out_graph(rules)
+        random.shuffle(shuffled)
+        assert held_out == shuffled[: len(rules) // 5]
+        assert random.getstate() == state_after_the_split
+        held_out_sets.add(frozenset(held_out))
+    assert len(held_out_sets) > 1
+    random.seed(0)
+    first_split = latent_guidance.split_rule_indices(rules, by_graph=True)
+    random.seed(0)
+    assert latent_guidance.split_rule_indices(rules, by_graph=True) == first_split
+    copies_of_one_rule = [_twin_of(seed_genomes["sgd"], key) for key in range(30, 36)]
+    with pytest.raises(ValueError, match="--split-by-graph holds out 1 rules, but only 0 of the 6 rules"):
+        latent_guidance.split_rule_indices(copies_of_one_rule, by_graph=True)
+
+
+def test_token_edit_distance_counts_the_node_tokens_to_insert_delete_or_replace():
+    chain = ((0, 1, 2), ((0, 1), (1, 2)))
+    assert latent_guidance.node_tokens(chain) == [(0, ()), (1, (0,)), (2, (1,))]
+    other_type = ((0, 3, 2), ((0, 1), (1, 2)))
+    other_edge = ((0, 1, 2), ((0, 1), (0, 2)))
+    longer = ((0, 1, 2, 2), ((0, 1), (1, 2), (2, 3)))
+    distance = latent_guidance.token_edit_distance
+    tokens = latent_guidance.node_tokens
+    assert distance(tokens(chain), tokens(chain)) == 0
+    assert distance(tokens(chain), tokens(other_type)) == 1
+    assert distance(tokens(chain), tokens(other_edge)) == 1
+    assert distance(tokens(chain), tokens(longer)) == distance(tokens(longer), tokens(chain)) == 1
+    assert distance([], tokens(longer)) == 4
+
+
+def test_the_rule_record_names_the_twins_and_the_distances_of_the_held_out_rules(seed_genomes):
+    sgd, adam, lion = seed_genomes["sgd"], seed_genomes["adam"], seed_genomes["lion"]
+    train_rules = [sgd, seed_genomes["momentum"]]
+    test_rules = [_twin_of(sgd, 20), adam]
+    record = latent_guidance.rule_set_record(
+        [*train_rules, *test_rules], seed_genomes, train_rules, test_rules, [], 0, by_graph=False
+    )
+    assert record["split"] == "random"
+    assert record["test_rule_keys"] == [20, adam.key] and record["train_rule_keys"] == [
+        sgd.key,
+        record["train_rule_keys"][1],
+    ]
+    assert record["test_rule_has_a_training_graph_twin"] == [True, False]
+    assert record["test_rules_with_a_training_graph_twin"] == 1
+    assert record["test_rule_graph_sha256"][0] == record["train_rule_graph_sha256"][0]
+    assert record["test_rule_graph_sha256"][0] == latent_guidance.vae_graph_sha256(latent_guidance.vae_graph(sgd))
+    distances = record["test_rule_distance_to_the_nearest_scored_training_graph"]
+    assert distances[0] == 0 and distances[1] >= 1
+    assert record["test_rule_distance_to_the_nearest_unscored_training_graph"] == [None, None]
+    assert record["unscored_training_rules"] == record["unscored_training_rule_attempts"] == 0
+    assert record["tuned_seed_keys"] == [genome.key for genome in seed_genomes.values()]
+    with_unscored_rules = latent_guidance.rule_set_record(
+        [*train_rules, *test_rules], seed_genomes, train_rules, test_rules, [lion, adam], 7, by_graph=True
+    )
+    assert with_unscored_rules["split"] == "by_graph"
+    assert with_unscored_rules["test_rule_distance_to_the_nearest_unscored_training_graph"][1] == 0
+    assert with_unscored_rules["unscored_training_rules"] == 2
+    assert with_unscored_rules["unscored_training_rule_attempts"] == 7
+    assert with_unscored_rules["unscored_training_rule_keys"] == [lion.key, adam.key]
+    # copies of the training graphs are unscored training graphs at the distance of the training graphs
+    with_copies = latent_guidance.rule_set_record(
+        [*train_rules, *test_rules], seed_genomes, train_rules, test_rules, [], 0, False, 2
+    )
+    assert with_copies["test_rule_distance_to_the_nearest_unscored_training_graph"] == distances
+    assert with_copies["unscored_training_rules"] == 0 and with_copies["unscored_training_rule_keys"] == []
+
+
+def _contents_of(genome):
+    """Key, node genes and connection genes of a genome, as text."""
+    return (
+        genome.key,
+        sorted(str(node) for node in genome.nodes.values()),
+        sorted(str(connection) for connection in genome.connections.values()),
+    )
+
+
+def test_the_unscored_training_rules_are_new_to_the_vae_distinct_and_the_same_in_every_call(neat_config, seed_genomes):
+    random.seed(1)
+    rules = latent_guidance.build_rules(neat_config, seed_genomes, 20, 4)
+    assert neat_config.genome_config.node_indexer is not None
+    random.seed(123)
+    state_before, counter_before = random.getstate(), repr(neat_config.genome_config.node_indexer)
+    mutants, attempts = latent_guidance.make_unscored_training_rules(
+        neat_config, seed_genomes, rules, 12, max_mutations=4, random_seed=2
+    )
+    # the draws after the call and the node keys of later mutations are those of a run without the call
+    assert random.getstate() == state_before
+    assert repr(neat_config.genome_config.node_indexer) == counter_before
+    assert len(mutants) == 12 and 12 <= attempts <= 20 * 12
+    graphs = [latent_guidance.vae_graph(genome) for genome in mutants]
+    assert len(set(graphs)) == len(graphs)
+    assert not set(graphs) & {latent_guidance.vae_graph(genome) for genome in rules}
+    assert not {structure_form(genome) for genome in mutants} & {structure_form(genome) for genome in rules}
+    keys = [genome.key for genome in mutants]
+    first_key = latent_guidance.UNSCORED_RULE_FIRST_KEY
+    assert keys == sorted(keys) and first_key <= keys[0] and keys[-1] == first_key + attempts - 1
+    assert not set(keys) & {genome.key for genome in rules}
+    # the same mutants from another state of the random module and another node counter
+    random.seed(321)
+    next(neat_config.genome_config.node_indexer)
+    mutants_again, attempts_again = latent_guidance.make_unscored_training_rules(
+        neat_config, seed_genomes, rules, 12, max_mutations=4, random_seed=2
+    )
+    assert attempts_again == attempts
+    assert [canonical_form(genome) for genome in mutants_again] == [canonical_form(genome) for genome in mutants]
+    assert [latent_guidance.vae_graph(genome) for genome in mutants_again] == graphs
+    other_seed, _ = latent_guidance.make_unscored_training_rules(
+        neat_config, seed_genomes, rules, 12, max_mutations=4, random_seed=3
+    )
+    assert [canonical_form(genome) for genome in other_seed] != [canonical_form(genome) for genome in mutants]
+
+
+def _replay_of_the_unscored_training_rules(
+    config, tuned_seeds, rules, count, max_mutations, random_seed, skip_repeated_graphs=True
+):
+    """The recipe of make_unscored_training_rules written out: the random module seeded with EXTRA_RULE_SEED_BASE
+    plus ``random_seed``, keys from UNSCORED_RULE_FIRST_KEY by attempt, a mutant kept when its graph and its
+    structure form are new to ``rules`` and, with ``skip_repeated_graphs``, its graph new to the mutants kept
+    before it. Returns the mutants and the attempts made."""
+    genome_config = latent_guidance.copy_of_the_genome_config(config.genome_config)
+    rule_graphs = {latent_guidance.vae_graph(genome) for genome in rules}
+    rule_forms = {structure_form(genome) for genome in rules}
+    seed_list = list(tuned_seeds.values())
+    mutants, mutant_graphs, attempts = [], [], 0
+    state_before = random.getstate()
+    random.seed(latent_guidance.EXTRA_RULE_SEED_BASE + random_seed)
+    try:
+        while len(mutants) < count:
+            child = copy.deepcopy(random.choice(seed_list))
+            child.key = latent_guidance.UNSCORED_RULE_FIRST_KEY + attempts
+            attempts += 1
+            for _ in range(random.randint(1, max_mutations)):
+                child.mutate(genome_config)
+            graph = latent_guidance.vae_graph(child)
+            if graph in rule_graphs or structure_form(child) in rule_forms:
+                continue
+            if skip_repeated_graphs and graph in mutant_graphs:
+                continue
+            mutants.append(child)
+            mutant_graphs.append(graph)
+    finally:
+        random.setstate(state_before)
+    return mutants, attempts
+
+
+def test_the_unscored_training_rules_follow_their_seed_and_skip_a_repeated_graph(neat_config, seed_genomes):
+    rules = list(seed_genomes.values())
+    # with one mutation each, an attempt among the first 42 repeats the graph of an earlier kept mutant
+    with_repeats, _ = _replay_of_the_unscored_training_rules(
+        neat_config, seed_genomes, rules, 12, 1, random_seed=1, skip_repeated_graphs=False
+    )
+    graphs_with_repeats = [latent_guidance.vae_graph(genome) for genome in with_repeats]
+    assert len(set(graphs_with_repeats)) < len(graphs_with_repeats)
+    mutants, attempts = latent_guidance.make_unscored_training_rules(
+        neat_config, seed_genomes, rules, 12, 1, random_seed=1
+    )
+    replay, replay_attempts = _replay_of_the_unscored_training_rules(
+        neat_config, seed_genomes, rules, 12, 1, random_seed=1
+    )
+    assert attempts == replay_attempts
+    assert [_contents_of(genome) for genome in mutants] == [_contents_of(genome) for genome in replay]
+    graphs = [latent_guidance.vae_graph(genome) for genome in mutants]
+    assert len(set(graphs)) == len(graphs) == 12
+
+
+def test_the_unscored_training_rules_repeat_their_genes_in_every_call(neat_config, seed_genomes):
+    random.seed(1)
+    rules = latent_guidance.build_rules(neat_config, seed_genomes, 15, 4)
+    first_call = latent_guidance.make_unscored_training_rules(neat_config, seed_genomes, rules, 5, 4, random_seed=0)
+    second_call = latent_guidance.make_unscored_training_rules(neat_config, seed_genomes, rules, 5, 4, random_seed=0)
+    assert [_contents_of(genome) for genome in first_call[0]] == [_contents_of(genome) for genome in second_call[0]]
+    assert first_call[1] == second_call[1]
+
+
+def test_making_unscored_training_rules_stops_after_twenty_attempts_per_rule(neat_config, seed_genomes, monkeypatch):
+    rules = list(seed_genomes.values())
+    assert latent_guidance.make_unscored_training_rules(neat_config, seed_genomes, rules, 0, 4, random_seed=2) == (
+        [],
+        0,
+    )
+    random.seed(7)
+    state_before = random.getstate()
+    # every mutant then has the structure form of a scored rule
+    monkeypatch.setattr(latent_guidance, "structure_form", lambda genome: "one form")
+    with pytest.raises(ValueError, match="^60 attempts gave 0 of the 3 unscored training rules"):
+        latent_guidance.make_unscored_training_rules(neat_config, seed_genomes, rules, 3, 4, random_seed=2)
+    assert random.getstate() == state_before
+    monkeypatch.undo()
+    rule_with_a_key_of_the_range = _twin_of(seed_genomes["sgd"], latent_guidance.UNSCORED_RULE_FIRST_KEY + 5)
+    with pytest.raises(ValueError, match="a scored rule has a key of the range"):
+        latent_guidance.make_unscored_training_rules(
+            neat_config, seed_genomes, rules + [rule_with_a_key_of_the_range], 3, 4, random_seed=2
+        )
+
+
+def _structure_decisions_wrong_from_the_logits(model, rules, monkeypatch):
+    """Run teacher_forced_summary on ``rules`` and count the wrong stop, node-type and edge decisions of each
+    rule from the logits of the decoder's stop and type heads and of its pairwise edge scorer."""
+    logits_of_each_rule = []
+    decode, pairwise_edge_logits = model.decode, model.decoder._pairwise_edge_logits
+
+    def recording_decode(*arguments, **keyword_arguments):
+        logits_of_each_rule.append({"stop": [], "type": [], "edge": []})
+        return decode(*arguments, **keyword_arguments)
+
+    def recording_pairwise_edge_logits(earlier_node_embeddings, new_node_embedding):
+        edge_logits = pairwise_edge_logits(earlier_node_embeddings, new_node_embedding)
+        logits_of_each_rule[-1]["edge"].append(edge_logits.detach().reshape(-1).clone())
+        return edge_logits
+
+    monkeypatch.setattr(model, "decode", recording_decode)
+    monkeypatch.setattr(model.decoder, "_pairwise_edge_logits", recording_pairwise_edge_logits)
+    hooks = [
+        model.decoder.stop_head.register_forward_hook(
+            lambda module, inputs, output: logits_of_each_rule[-1]["stop"].append(float(output.reshape(-1)[0]))
+        ),
+        model.decoder.type_head.register_forward_hook(
+            lambda module, inputs, output: logits_of_each_rule[-1]["type"].append(output.detach().reshape(-1).clone())
+        ),
+    ]
+    try:
+        summary = latent_guidance.teacher_forced_summary(model, rules)
+    finally:
+        for hook in hooks:
+            hook.remove()
+    wrong_by_rule = []
+    for genome, logits in zip(rules, logits_of_each_rule):
+        graph = genome_to_graph_data(genome)
+        node_types = graph.node_types.tolist()
+        node_count = len(node_types)
+        adjacency = torch.zeros(node_count, node_count, dtype=torch.bool)
+        adjacency[graph.edge_index[0], graph.edge_index[1]] = True
+        # one stop decision after each node and before the first, one type per node, edges into each later node
+        assert len(logits["stop"]) == node_count + 1
+        assert len(logits["type"]) == node_count == len(logits["edge"]) + 1
+        wrong = sum(
+            (logit > 0.0) != (emitted_nodes >= node_count) for emitted_nodes, logit in enumerate(logits["stop"])
+        )
+        wrong += sum(
+            int(type_logits.argmax()) != node_type for type_logits, node_type in zip(logits["type"], node_types)
+        )
+        for target_node, edge_logits in enumerate(logits["edge"], start=1):
+            wrong += int(((edge_logits > 0.0) != adjacency[:target_node, target_node]).sum())
+        wrong_by_rule.append(int(wrong))
+    return summary, wrong_by_rule
+
+
+def test_structure_decisions_wrong_counts_the_wrong_teacher_forced_decisions_of_each_rule(seed_genomes, monkeypatch):
+    torch.manual_seed(0)
+    model, _ = latent_guidance.build_vae(latent_dimension=8, learning_rate=1e-3)
+    rules = [seed_genomes[name] for name in ("sgd", "momentum", "adam", "lion")]
+    summary, wrong_by_rule = _structure_decisions_wrong_from_the_logits(model, rules, monkeypatch)
+    assert summary["structure_decisions_wrong_by_rule"] == wrong_by_rule
+    assert summary["structure_decisions_wrong"] == sum(wrong_by_rule) > 0  # an untrained model errs
+    assert summary["every_structure_decision_right_by_rule"] == [count == 0 for count in wrong_by_rule]
+
+
+TYPES_THAT_ACT_OTHERWISE_IN_TRAINING_MODE = (
+    torch.nn.modules.dropout._DropoutNd,
+    torch.nn.modules.batchnorm._NormBase,  # batch and instance normalization
+    torch.nn.LayerNorm,
+    torch.nn.GroupNorm,
+    torch.nn.LocalResponseNorm,
+    torch.nn.RMSNorm,
+) + tuple(getattr(geometric_normalization, name) for name in geometric_normalization.__all__)
+
+
+@pytest.mark.parametrize("edge_decoder", ["pairwise", "recurrent"])
+@pytest.mark.parametrize("message_passing", ["asynchronous", "attention"])
+def test_the_model_holds_no_module_that_acts_otherwise_in_training_mode(seed_genomes, message_passing, edge_decoder):
+    """teacher_forced_summary puts the decoder in training mode, in which alone it reads its targets; any other
+    difference between the modes would change what it measures."""
+    torch.manual_seed(0)
+    model, _ = latent_guidance.build_vae(
+        latent_dimension=8, learning_rate=1e-3, message_passing=message_passing, edge_decoder=edge_decoder
+    )
+    for module in model.modules():
+        assert not isinstance(module, TYPES_THAT_ACT_OTHERWISE_IN_TRAINING_MODE), type(module).__name__
+        dropout = getattr(module, "dropout", 0.0)
+        assert not isinstance(dropout, (int, float)) or dropout == 0.0, type(module).__name__
+    outputs_of_each_mode = []
+    for mode in ("train", "eval"):
+        getattr(model, mode)()
+        with torch.no_grad():
+            latents = []
+            for genome in (seed_genomes["sgd"], seed_genomes["adam"]):
+                graph = genome_to_graph_data(genome)
+                batch_vector = torch.zeros(graph.node_types.numel(), dtype=torch.long)
+                latents.append(
+                    model.encode(
+                        graph.node_types, graph.edge_index, [graph.node_attributes], batch_vector, num_graphs=1
+                    )
+                )
+            means = torch.cat([mean for mean, _ in latents])
+            decoded = model.decode(means, sample=False)
+            graphs = decoded[0] if isinstance(decoded, tuple) else decoded
+            fitness = model.fitness_predictor(means)
+        outputs_of_each_mode.append((latents, repr(graphs), fitness))
+    (train_latents, train_graphs, train_fitness), (eval_latents, eval_graphs, eval_fitness) = outputs_of_each_mode
+    for (train_mean, train_log_variance), (eval_mean, eval_log_variance) in zip(train_latents, eval_latents):
+        assert torch.equal(train_mean, eval_mean) and torch.equal(train_log_variance, eval_log_variance)
+    assert train_graphs == eval_graphs
+    assert all(torch.equal(first, second) for first, second in zip(train_fitness, eval_fitness))
+
+
+def _trainer_of_three_rules(seed_genomes, standardization):
+    torch.manual_seed(0)
+    model, trainer = latent_guidance.build_vae(latent_dimension=8, learning_rate=1e-3)
+    rules = [seed_genomes[name] for name in ("sgd", "momentum", "adam")]
+    trainer.add_data(
+        [genome_to_graph_data(genome) for genome in rules],
+        [latent_guidance.fitness_dictionary(genome, INVALID_SCORE, standardization) for genome in rules],
+        invalid_flags=[True, True, True],
+    )
+    return model, trainer, rules
+
+
+@pytest.mark.parametrize("stop_loss_weight, node_count_penalties", [(1.0, (0.0, 0.0, 0.0)), (2.0, (0.5, 0.25, 2.0))])
+def test_the_parts_of_the_reconstruction_losses_add_up_to_their_loss_terms(
+    seed_genomes, standardization, stop_loss_weight, node_count_penalties
+):
+    _, trainer, _ = _trainer_of_three_rules(seed_genomes, standardization)
+    trainer.decoder_stop_loss_weight = stop_loss_weight
+    # teacher forcing decodes the target's number of nodes, so the penalties of missing, excess and empty graphs
+    # count nothing in training
+    (
+        trainer.decoder_missing_node_penalty,
+        trainer.decoder_excess_node_penalty,
+        trainer.decoder_empty_penalty,
+    ) = node_count_penalties
+    trainer.add_unscored_graphs([genome_to_graph_data(seed_genomes["lion"])])
+    steps = latent_guidance.train_vae(trainer, epochs=3, batch_size=2, kl_weight=0.0, prune=False)
+    assert steps == 3 * 2 == trainer.optimizer_steps
+    assert len(trainer.loss_part_history) == len(trainer.loss_history) == 3
+    assert trainer.graph_count_history == [{"graphs": 4, "graphs_in_the_fitness_loss": 3}] * 3
+    for loss_terms, loss_parts in zip(trainer.loss_history, trainer.loss_part_history):
+        assert set(loss_parts) == {part for parts in RECONSTRUCTION_LOSS_PARTS.values() for part in parts}
+        for term_index, term_name in enumerate(("adjacency_recon", "attribute_recon")):
+            assert sum(loss_parts[part] for part in RECONSTRUCTION_LOSS_PARTS[term_name]) == pytest.approx(
+                float(loss_terms[term_index]), rel=1e-5, abs=1e-6
+            )
+        # the teacher-forced losses carry the training; the comparison of 0/1 adjacencies stays near ln 2
+        assert loss_parts["teacher_forced_stop_loss"] > 0 and loss_parts["teacher_forced_edge_loss"] > 0
+        assert loss_parts["teacher_forced_node_type_loss"] > 0 and loss_parts["node_count_penalty_term"] == 0.0
+        assert 0.5 < loss_parts["hard_edge_comparison_term"] < 1.0
+
+
+def test_the_comparison_terms_of_the_reconstruction_losses_have_no_gradient(seed_genomes, standardization):
+    _, trainer, rules = _trainer_of_three_rules(seed_genomes, standardization)
+    graphs = [genome_to_graph_data(genome) for genome in rules]
+    batch = Batch.from_data_list(graphs)
+    shift = torch.tensor(0.5, requires_grad=True)
+    decoded_graphs = []
+    for graph in graphs:
+        node_attributes = [
+            {
+                name: torch.as_tensor(value, dtype=torch.float).reshape(-1) + shift
+                if not isinstance(value, str)
+                else value
+                for name, value in attributes.items()
+            }
+            for attributes in graph.node_attributes
+        ]
+        # the target graph with its last edge left out and every attribute value shifted by a parameter
+        decoded_graphs.append(
+            {
+                "node_types": graph.node_types.tolist(),
+                "edge_index": graph.edge_index[:, :-1],
+                "node_attributes": node_attributes,
+            }
+        )
+    loss_adjacency, loss_attributes = trainer._compute_reconstruction_losses(
+        batch,
+        decoded_graphs,
+        None,
+        group_node_attributes(batch.node_attributes, batch.batch),
+        teacher_node_types=group_node_types(batch.node_types, batch.batch, batch.num_graphs),
+    )
+    parts = trainer.last_reconstruction_loss_parts
+    assert parts["hard_edge_comparison_term"] > 0 and parts["attribute_value_comparison_term"] > 0
+    assert float(loss_adjacency) == pytest.approx(parts["hard_edge_comparison_term"])
+    assert float(loss_attributes) == pytest.approx(parts["attribute_value_comparison_term"])
+    assert not loss_adjacency.requires_grad and not loss_attributes.requires_grad
+
+
+def test_the_node_count_penalties_and_the_weighted_teacher_forced_losses_are_parts_of_the_loss_terms(
+    seed_genomes, standardization
+):
+    _, trainer, rules = _trainer_of_three_rules(seed_genomes, standardization)
+    trainer.decoder_missing_node_penalty, trainer.decoder_excess_node_penalty = 0.5, 0.25
+    trainer.decoder_empty_penalty, trainer.decoder_stop_loss_weight = 2.0, 2.0
+    graphs = [genome_to_graph_data(genome) for genome in rules]
+    batch = Batch.from_data_list(graphs)
+    sgd_graph, momentum_graph, adam_graph = graphs
+    kept = sgd_graph.node_types.numel() - 1
+    sgd_edges = sgd_graph.edge_index
+    decoded_graphs = [
+        # sgd without its last node
+        {
+            "node_types": sgd_graph.node_types.tolist()[:kept],
+            "edge_index": sgd_edges[:, (sgd_edges < kept).all(dim=0)],
+            "node_attributes": list(sgd_graph.node_attributes)[:kept],
+        },
+        # momentum with a node more
+        {
+            "node_types": momentum_graph.node_types.tolist() + momentum_graph.node_types.tolist()[-1:],
+            "edge_index": momentum_graph.edge_index,
+            "node_attributes": list(momentum_graph.node_attributes) + [{}],
+        },
+        # nothing for adam
+        {"node_types": [], "edge_index": torch.zeros((2, 0), dtype=torch.long), "node_attributes": []},
+    ]
+    decoder_aux = {
+        "node_tokens": 4,
+        "node_loss": torch.tensor(2.0),
+        "edge_tokens": 5,
+        "edge_loss": torch.tensor(1.5),
+        "attribute_tokens": 2,
+        "loss": torch.tensor(1.0),
+        "attr_value_tokens": 4,
+        "attr_value_loss": torch.tensor(2.0),
+        "attr_dim_tokens": 1,
+        "attr_dim_loss": torch.tensor(0.25),
+        "node_type_tokens": 10,
+        "node_type_loss": torch.tensor(3.0),
+    }
+    target_attributes = group_node_attributes(batch.node_attributes, batch.batch)
+    target_node_types = group_node_types(batch.node_types, batch.batch, batch.num_graphs)
+    for decoded, penalty_sum in (
+        # one missing node, one excess node, an empty graph whose nodes are all missing
+        (decoded_graphs, 0.5 * 1 + 0.25 * 1 + 0.5 * adam_graph.node_types.numel() + 2.0 * 1),
+        # nothing decoded: the empty penalty once
+        ([], 3 * 2.0),
+    ):
+        loss_adjacency, loss_attributes = trainer._compute_reconstruction_losses(
+            batch,
+            decoded,
+            decoder_aux,
+            target_attributes,
+            teacher_node_types=target_node_types,
+            teacher_force_weight=0.5,
+        )
+        parts = trainer.last_reconstruction_loss_parts
+        assert parts["node_count_penalty_term"] == pytest.approx(penalty_sum / 3)
+        assert parts["teacher_forced_stop_loss"] == pytest.approx(2.0 * 2.0 / 4)
+        assert parts["teacher_forced_edge_loss"] == pytest.approx(1.5 / 5)
+        assert parts["teacher_forced_attribute_name_loss"] == pytest.approx(0.5 * 1.0 / 2)
+        assert parts["teacher_forced_attribute_value_loss"] == pytest.approx(0.5 * 2.0 / 4)
+        assert parts["teacher_forced_attribute_dimension_loss"] == pytest.approx(0.5 * 0.25 / 1)
+        assert parts["teacher_forced_node_type_loss"] == pytest.approx(0.5 * 3.0 / 10)
+        for loss_term, term_name in ((loss_adjacency, "adjacency_recon"), (loss_attributes, "attribute_recon")):
+            assert float(loss_term) == pytest.approx(sum(parts[part] for part in RECONSTRUCTION_LOSS_PARTS[term_name]))
 
 
 def test_latent_separation_names_the_rules_that_share_a_latent():
@@ -548,7 +1152,8 @@ def test_evaluation_run_writes_a_partial_summary_after_each_stage(evaluation_sum
         keys_so_far = set(keys)
     assert keys_added_by_each_write == [
         {"arguments", "run_start", "seeds", "rules", "seconds"},  # after scoring, before the VAE is built
-        {"encoder", "optimizer_steps", "active_latent_dimensions", "final_loss_terms"},  # after training
+        {"encoder", "optimizer_steps", "active_latent_dimensions", "final_loss_terms"}  # after training
+        | {"final_loss_parts", "training_items"},
         {"teacher_forced_decisions"},
         {"reconstruction", "latent_separation_of_training_rules"},
         {"prediction"},
@@ -633,6 +1238,8 @@ LARGEST_RANDOM_SEED_OF_THE_DEFAULT_FAMILIES = latent_guidance.largest_random_see
         ["--training-seed", str(2**32)],
         ["--random-seed", str(2**32)],
         ["--random-seed", str(LARGEST_RANDOM_SEED_OF_THE_DEFAULT_FAMILIES + 1)],
+        ["--unscored-training-rules", "-1"],
+        ["--unscored-copies-per-training-rule", "-1"],
     ],
     ids=[
         "fraction_0",
@@ -647,6 +1254,8 @@ LARGEST_RANDOM_SEED_OF_THE_DEFAULT_FAMILIES = latent_guidance.largest_random_see
         "training_seed_2**32",
         "random_seed_2**32",
         "random_seed_above_the_largest",
+        "unscored_training_rules_-1",
+        "unscored_copies_per_training_rule_-1",
     ],
 )
 def test_main_refuses_an_option_out_of_its_range_before_any_work(tmp_path, capsys, refused_option):
@@ -717,7 +1326,8 @@ def test_run_start_is_written_before_the_rules_are_scored(tmp_path, monkeypatch,
         (
             "reconstruction_summary",
             {"arguments", "run_start", "seeds", "rules", "seconds", "encoder", "optimizer_steps"}
-            | {"active_latent_dimensions", "final_loss_terms", "teacher_forced_decisions"},
+            | {"active_latent_dimensions", "final_loss_terms", "final_loss_parts", "training_items"}
+            | {"teacher_forced_decisions"},
         ),
     ],
 )
@@ -741,6 +1351,187 @@ def test_a_run_that_fails_leaves_the_partial_summary_of_the_stages_before(
     assert rule_counts["total"] >= 10 and rule_counts["train"] + rule_counts["test"] == rule_counts["total"]
     assert partial_summary["seconds"]["scoring_all_rules"] > 0
     assert not (tmp_path / "summary.json").exists()
+
+
+@pytest.mark.parametrize(
+    "option",
+    [
+        ["--split-by-graph"],
+        ["--unscored-training-rules", "1"],
+        ["--unscored-copies-per-training-rule", "1"],
+        ["--stop-before-training"],
+    ],
+)
+def test_a_memorization_check_refuses_the_options_of_the_evaluation_split(tmp_path, capsys, option):
+    output_directory = tmp_path / "run"
+    with pytest.raises(SystemExit) as exit_information:
+        latent_guidance.main(
+            SMALL_PROBLEM_ARGUMENTS + ["--memorize", "1"] + option + ["--output-dir", str(output_directory)]
+        )
+    assert exit_information.value.code == 2
+    assert option[0] in capsys.readouterr().err
+    assert not output_directory.exists()
+
+
+def test_a_run_without_the_new_options_holds_out_a_random_fifth_and_trains_on_the_scored_rules_alone(
+    evaluation_summary,
+):
+    summary = evaluation_summary.stored_summary
+    rules = summary["rules"]
+    train_count, test_count = rules["train"], rules["test"]
+    assert rules["split"] == "random"
+    assert rules["unscored_training_rules"] == rules["unscored_training_rule_attempts"] == 0
+    assert rules["unscored_training_rule_keys"] == rules["unscored_training_rule_graph_sha256"] == []
+    assert rules["test_rule_distance_to_the_nearest_unscored_training_graph"] == [None] * test_count
+    assert rules["test_rule_keys"] == summary["teacher_forced_decisions"]["test"]["rule_keys"]
+    assert rules["train_rule_keys"] == summary["teacher_forced_decisions"]["train"]["rule_keys"]
+    assert len(rules["train_rule_graph_sha256"]) == train_count and len(rules["test_rule_graph_sha256"]) == test_count
+    twins = rules["test_rule_has_a_training_graph_twin"]
+    assert sum(twins) == rules["test_rules_with_a_training_graph_twin"]
+    assert [distance == 0 for distance in rules["test_rule_distance_to_the_nearest_scored_training_graph"]] == twins
+    assert summary["training_items"] == {
+        "scored": train_count,
+        "unscored": 0,
+        "graphs_of_the_last_epoch": train_count,
+        "graphs_in_the_fitness_loss_of_the_last_epoch": train_count,
+    }
+    for split_name in ("train", "test"):
+        teacher_forced = summary["teacher_forced_decisions"][split_name]
+        wrong_by_rule = teacher_forced["structure_decisions_wrong_by_rule"]
+        assert sum(wrong_by_rule) == teacher_forced["structure_decisions_wrong"]
+        assert [count == 0 for count in wrong_by_rule] == teacher_forced["every_structure_decision_right_by_rule"]
+        reconstruction = summary["reconstruction"][split_name]
+        assert sum(reconstruction["same_graph_by_rule"]) == reconstruction["same_graph"]
+        assert reconstruction["same_graph_without_repairs"] <= reconstruction["same_graph"]
+    assert "decoded_as_a_training_graph" not in summary["reconstruction"]["train"]
+    decoded_as_a_training_graph = summary["reconstruction"]["test"]["decoded_as_a_training_graph_by_rule"]
+    assert sum(decoded_as_a_training_graph) == summary["reconstruction"]["test"]["decoded_as_a_training_graph"]
+    loss_parts = summary["final_loss_parts"]
+    for term_index, term_name in enumerate(("adjacency_recon", "attribute_recon")):
+        assert sum(loss_parts[part] for part in RECONSTRUCTION_LOSS_PARTS[term_name]) == pytest.approx(
+            summary["final_loss_terms"][term_index], rel=1e-5, abs=1e-6
+        )
+
+
+def _items_of(trainer, fitness_mask):
+    return [item for item in trainer.dataset + trainer.invalid_dataset if float(item.fitness_mask) == fitness_mask]
+
+
+def _spy_on_the_unscored_rules_and_the_held_out_decodes(monkeypatch):
+    """Record the unscored training rules and, for the reconstruction of the held-out rules (the second decoding
+    at genome key 500 000), decode the first latent as a copy of the first unscored training rule; returns the
+    record, whose ``held_out_decodes`` are the genomes that reconstruction_summary compares."""
+    record = {"unscored_rules": [], "held_out_decodes": None}
+    make_unscored_training_rules, decode_latents = (
+        latent_guidance.make_unscored_training_rules,
+        latent_guidance.decode_latents,
+    )
+    calls_at_the_reconstruction_key = []
+
+    def recording_make_unscored_training_rules(*arguments, **keyword_arguments):
+        mutants, attempts = make_unscored_training_rules(*arguments, **keyword_arguments)
+        record["unscored_rules"] = list(mutants)
+        return mutants, attempts
+
+    def changing_decode_latents(model, latents, genome_config, first_genome_key, *arguments, **keyword_arguments):
+        genomes, repair_counts = decode_latents(
+            model, latents, genome_config, first_genome_key, *arguments, **keyword_arguments
+        )
+        if first_genome_key == 500_000:
+            calls_at_the_reconstruction_key.append(first_genome_key)
+            if len(calls_at_the_reconstruction_key) == 2:
+                unscored_rule = copy.deepcopy(record["unscored_rules"][0])
+                unscored_rule.key = first_genome_key
+                genomes[0], repair_counts[0] = unscored_rule, 0
+                record["held_out_decodes"] = list(genomes)
+        return genomes, repair_counts
+
+    monkeypatch.setattr(latent_guidance, "make_unscored_training_rules", recording_make_unscored_training_rules)
+    monkeypatch.setattr(latent_guidance, "decode_latents", changing_decode_latents)
+    return record
+
+
+def test_a_run_with_unscored_training_items_trains_on_them_without_their_fitness(tmp_path, monkeypatch):
+    record = _spy_on_the_builds_and_the_trainings(monkeypatch, tmp_path)
+    decodes = _spy_on_the_unscored_rules_and_the_held_out_decodes(monkeypatch)
+    summary = latent_guidance.main(
+        SMALL_PROBLEM_ARGUMENTS
+        + ["--rules", "20", "--proposals", "2", "--parents", "2", "--max-decoded-nodes", "14"]
+        + ["--epochs", "2", "--batch-size", "4", "--latent-dimension", "8", "--split-by-graph"]
+        + ["--unscored-training-rules", "3", "--unscored-copies-per-training-rule", "1"]
+        + ["--output-dir", str(tmp_path)]
+    )
+    rules = summary["rules"]
+    train_count, test_count = rules["train"], rules["test"]
+    item_count = 2 * train_count + 3  # each training rule twice, the three unscored rules once
+    assert summary["optimizer_steps"] == 2 * math.ceil(item_count / 4)
+    [build] = record["builds"]
+    assert len(build["rates_of_every_step"]) == summary["optimizer_steps"]
+    assert summary["training_items"] == {
+        "scored": train_count,
+        "unscored": train_count + 3,
+        "graphs_of_the_last_epoch": item_count,
+        "graphs_in_the_fitness_loss_of_the_last_epoch": train_count,
+    }
+    trainer = build["trainer"]
+    assert trainer.graph_count_history == [{"graphs": item_count, "graphs_in_the_fitness_loss": train_count}] * 2
+    # the copies first, one per training rule in the order of the rules; then the unscored training rules
+    unscored_items = _items_of(trainer, 0.0)
+    copies, unscored_rule_items = unscored_items[:train_count], unscored_items[train_count:]
+    assert [
+        (item.node_types.tolist(), item.edge_index.tolist(), repr(item.node_attributes)) for item in copies
+    ] == build["training_graphs"]
+    assert all(torch.equal(item.y, torch.zeros_like(item.y)) for item in unscored_items)
+    assert [
+        latent_guidance.vae_graph_sha256(latent_guidance.vae_graph_of_data(item)) for item in unscored_rule_items
+    ] == rules["unscored_training_rule_graph_sha256"]
+    assert len(rules["unscored_training_rule_keys"]) == rules["unscored_training_rules"] == 3
+    assert all(training["vocabulary_unchanged"] for training in record["trainings"])
+    # no held-out graph among the graphs the VAE trained on
+    assert rules["split"] == "by_graph" and rules["test_rules_with_a_training_graph_twin"] == 0
+    held_out_graphs = set(rules["test_rule_graph_sha256"])
+    assert not held_out_graphs & set(rules["train_rule_graph_sha256"])
+    assert not held_out_graphs & set(rules["unscored_training_rule_graph_sha256"])
+    distances = rules["test_rule_distance_to_the_nearest_scored_training_graph"]
+    unscored_distances = rules["test_rule_distance_to_the_nearest_unscored_training_graph"]
+    assert all(distance >= 1 for distance in distances + unscored_distances)
+    # the copies are unscored training graphs: none is farther than the nearest scored training graph
+    assert all(unscored <= scored for unscored, scored in zip(unscored_distances, distances))
+    # the measures stay on the scored rules
+    for split_name, rule_count in (("train", train_count), ("test", test_count)):
+        assert summary["teacher_forced_decisions"][split_name]["rules"] == rule_count
+        assert summary["teacher_forced_decisions"][split_name]["rule_keys"] == rules[f"{split_name}_rule_keys"]
+    assert summary["latent_separation_of_training_rules"]["rules"] == train_count
+    assert summary["reconstruction"]["test"]["rules"] == test_count
+    # a held-out rule decoded as an unscored training rule is decoded as a training graph; the training graphs
+    # are those of every item of the trainer, scored or not
+    graphs_of_the_items = {
+        latent_guidance.vae_graph_of_data(item) for item in trainer.dataset + trainer.invalid_dataset
+    }
+    decoded_as_a_training_graph = [
+        genome is not None and latent_guidance.vae_graph(genome) in graphs_of_the_items
+        for genome in decodes["held_out_decodes"]
+    ]
+    assert decoded_as_a_training_graph[0]
+    reconstruction = summary["reconstruction"]["test"]
+    assert reconstruction["decoded_as_a_training_graph_by_rule"] == decoded_as_a_training_graph
+    assert reconstruction["decoded_as_a_training_graph"] == sum(decoded_as_a_training_graph)
+
+
+def test_a_run_that_stops_before_training_records_the_rules_and_builds_no_vae(tmp_path, monkeypatch):
+    def failing_build_vae(*arguments, **keyword_arguments):
+        raise AssertionError("the VAE was built")
+
+    monkeypatch.setattr(latent_guidance, "build_vae", failing_build_vae)
+    summary = latent_guidance.main(
+        SMALL_PROBLEM_ARGUMENTS
+        + EVALUATION_RUN_ARGUMENTS
+        + ["--unscored-training-rules", "2", "--stop-before-training", "--output-dir", str(tmp_path)]
+    )
+    assert set(summary) == {"arguments", "run_start", "seeds", "rules", "seconds"}
+    assert summary["rules"]["unscored_training_rules"] == 2 <= summary["rules"]["unscored_training_rule_attempts"]
+    with open(tmp_path / "summary.json") as summary_file:
+        assert json.load(summary_file)["rules"] == summary["rules"]
 
 
 class _Unwritable:
