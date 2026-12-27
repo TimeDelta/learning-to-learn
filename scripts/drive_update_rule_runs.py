@@ -100,9 +100,10 @@ well. Started again, the driver goes on: it makes the rerun after an exclusion o
 refused copy.
 
 An attempt that the ledger shows as started and not ended (the driver or the machine stopped during it) is judged by
-these rules when the driver starts again; when it started at another commit than git_commit, the driver refuses to go on
-(exit status 2) when it reaches its task seed, so that it is judged with the configuration of its commit. The driver
-refuses to start (exit status 5) while another driver holds the lock of runs_checkout or of results_checkout
+these rules when the driver starts again; when it started at another commit than git_commit (an attempt of the pilot:
+the driver refuses to start when the ledger holds confirmatory attempts at another commit, below), the driver refuses to
+go on (exit status 2) when it reaches its task seed, so that it is judged with the configuration of its commit. The
+driver refuses to start (exit status 5) while another driver holds the lock of runs_checkout or of results_checkout
 (LOCK_FILE_NAME in the git directory of each, taken with flock for the life of the driver) or while a process whose
 command line names evolve_update_rules.py runs in runs_checkout, which it finds in /proc; the time limit of such a run
 is kept by hand. It also refuses to start (exit status 2) when the configuration is not as above, when runs_checkout is
@@ -114,8 +115,10 @@ LEDGER_ENTRY_KEYS or of KEYS_OF_AN_EVENT, an event other than started and ended,
 attempt, attempt numbers of a stage and task seed that do not run from 1 without a gap, an attempt without a started
 entry or an attempt without an ended entry before the last attempt of its stage and task seed) and when the ledger holds
 confirmatory attempts at another commit than git_commit (the confirmatory runs are made at one commit). It also refuses
-to go on (exit status 2) when it reaches a task seed whose run directory exists before its first attempt at git_commit.
-When it refuses to go on, every task seed before that one has a finished run or is without a rule at git_commit.
+to go on (exit status 2) when it reaches a task seed whose run directory exists before an attempt at git_commit that is
+not a rerun (above): the first attempt of the task seed at git_commit or one after attempts at git_commit that all have
+the outcome not_started. When it refuses to go on, every task seed before that one has a finished run or is without a
+rule at git_commit.
 
 The ledger
 ----------
@@ -123,32 +126,33 @@ The driver appends an entry with the event "started" before an attempt and one w
 commits the ledger after each. A start entry records the commit, the command, with the interpreter written as python,
 the variables of environment and the log. An end entry records the command, the exit status, the name of the signal that
 ended the process, whether the driver ended it and whether that took SIGKILL, the seconds, the log, the outcome
-(finished, excluded, stopped_kind_a, stopped_kind_b or not_started), the number of files whose state the driver recorded
-before the attempt (watched_file_count: the tracked files of runs_checkout and the files under watched_directories
-outside __pycache__ directories), the files that changed and the output of the copy, or, for a run that finished during
-an attempt in which a file changed, the exclusion_reason FILES_CHANGED_DURING_THE_ATTEMPT in place of that output; after
-a stop it records the last LAST_LOG_LINE_COUNT lines of the log and, after a stop or an exclusion, the copy of the run
-directory with the names of its files. The end entry of an attempt judged at the next start holds a note in place of the
-command, which its start entry holds, and of the exit status, the signal and the seconds, which the driver cannot know
-then. Every commit names its paths (git commit --only), so that changes staged by hand in results_checkout stay out of
-it. When git add or git commit fails, both are tried again after each wait of GIT_WAIT_SECONDS, and a commit of the
-paths that a person made meanwhile counts as the commit; when they still fail or the driver is interrupted, the entry is
-taken out of the ledger and out of the index and the driver stops with an error. A driver that is killed between the
-append and the commit leaves the entry uncommitted, and the next start refuses (above). A push has no terminal to ask on
-and is ended when it takes longer than PUSH_TIMEOUT_SECONDS; one that fails is tried again after each wait of
-PUSH_WAIT_SECONDS and then left to the next push, so the push never stops the driver. When the driver has gone through
-the task seeds or stopped at one of them (make_the_runs), it pushes once more and ends with exit status 7 when that push
-fails and nothing else went wrong; it makes no last push when it refuses to start (exit status 2 or 5) or when an
-exception, an interrupt or another signal ends it. In the strings of an entry, every e-mail address (E_MAIL_ADDRESS,
-also one without a domain) is replaced by <e-mail address> and every absolute path (TEXT_ABSOLUTE_PATH: a "/" that
-follows no letter, digit, ".", "_" or "-", as section 6 defines an absolute path) by its last component, or by "~" and
-the rest of the path when the path is the home directory, alone or followed by a rest that holds no "/" and begins with
-a character other than a letter, a digit, ".", "_" or "-" (a parenthesis or a colon, for example); a path below the home
-directory, such as <home directory>/x, is replaced by its last component, x, as in section 6. A home directory that is
-still left, after a letter, a digit, ".", "_" or "-" (-I<home directory>/include, for example), is then replaced by "~"
-as well. So the ledger holds no e-mail address, no absolute path as section 6 defines it and no home directory. A path
-outside the home directory that follows a letter, digit, ".", "_" or "-", such as /usr/include in -I/usr/include, is
-kept, and so is the rest of a path after a whitespace character, where an absolute path ends.
+(finished, excluded, stopped_kind_a, stopped_kind_b or not_started), the number of tracked files of runs_checkout and of
+files under watched_directories outside __pycache__ directories whose state the driver recorded before the attempt
+(watched_file_count, which leaves out protocol.json and summary.json of the run directory), the files that changed and
+the output of the copy, or, for a run that finished during an attempt in which a file changed, the exclusion_reason
+FILES_CHANGED_DURING_THE_ATTEMPT in place of that output; after a stop it records the last LAST_LOG_LINE_COUNT lines of
+the log and, after a stop or an exclusion, the copy of the run directory with the names of its files. The end entry of
+an attempt judged at the next start holds a note in place of the command, which its start entry holds, and of the exit
+status, the signal and the seconds, which the driver cannot know then. Every commit names its paths (git commit --only),
+so that changes staged by hand in results_checkout stay out of it. When git add or git commit fails, both are tried
+again after each wait of GIT_WAIT_SECONDS, and a commit of the paths that a person made meanwhile counts as the commit;
+when they still fail or the driver is interrupted, the entry is taken out of the ledger and out of the index and the
+driver stops with an error. A driver that is killed between the append and the commit leaves the entry uncommitted, and
+the next start refuses (above). A push has no terminal to ask on and is ended when it takes longer than
+PUSH_TIMEOUT_SECONDS; one that fails is tried again after each wait of PUSH_WAIT_SECONDS and then left to the next push,
+so the push never stops the driver. When the driver has gone through the task seeds or stopped at one of them
+(make_the_runs), it pushes once more and ends with exit status 7 when that push fails and nothing else went wrong; it
+makes no last push when it refuses to start before its first task seed (exit status 2 or 5) or when an exception, an
+interrupt or another signal ends it. In the strings of an entry, every e-mail address (E_MAIL_ADDRESS, also one without
+a domain) is replaced by <e-mail address> and every absolute path (TEXT_ABSOLUTE_PATH: a "/" that follows no letter,
+digit, ".", "_" or "-", as section 6 defines an absolute path) by its last component, or by "~" and the rest of the path
+when the path is the home directory, alone or followed by a rest that holds no "/" and begins with a character other
+than a letter, a digit, ".", "_" or "-" (a parenthesis or a colon, for example); a path below the home directory, such
+as <home directory>/x, is replaced by its last component, x, as in section 6. A home directory that is still left, after
+a letter, a digit, ".", "_" or "-" (-I<home directory>/include, for example), is then replaced by "~" as well. So the
+ledger holds no e-mail address, no absolute path as section 6 defines it and no home directory. A path outside the home
+directory that follows a letter, digit, ".", "_" or "-", such as /usr/include in -I/usr/include, is kept, and so is the
+rest of a path after a whitespace character, where an absolute path ends.
 
 Exit status 0: every task seed of the stage has a finished run or is without a rule.
 """
