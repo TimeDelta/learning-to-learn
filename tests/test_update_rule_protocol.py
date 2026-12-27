@@ -1065,8 +1065,9 @@ def _score_of_two_problems(offset, valid=True):
 
 
 def test_the_record_of_each_handed_over_candidate_holds_its_own_genome_and_its_own_scores(seed_signatures):
-    """candidate_records_by_method on two methods whose candidates differ in every recorded value: entry i of a
-    method holds the genome, the order and the meta-training score of scored rule i and selection score i."""
+    """candidate_records_by_method on three methods, one of each kind, whose candidates differ in every recorded
+    value: entry i of a method holds the genome, the order and the meta-training score of scored rule i and selection
+    score i. The orders of the random search are trial indexes that differ from the candidates' indexes."""
     seeds = build_seed_genomes(load_neat_config().genome_config)
     grid_candidates = []
     for factor in (0.3, 1.0, 3.0):
@@ -1074,6 +1075,7 @@ def test_the_record_of_each_handed_over_candidate_holds_its_own_genome_and_its_o
         genome.seed_name, genome.learning_rate_factor = "adam", factor
         grid_candidates.append(genome)
     evolution_candidates = [scale_update(seeds[name], 0.5) for name in ("sgd", "momentum", "rmsprop")]
+    random_search_candidates = [scale_update(seeds["momentum"], factor) for factor in (0.2, 0.7, 1.3)]
     handed_over = {
         "adam": [
             ScoredRule(0.1 * index, 2 - index, genome, _score_of_two_problems(index))
@@ -1082,6 +1084,11 @@ def test_the_record_of_each_handed_over_candidate_holds_its_own_genome_and_its_o
         "evolved": [
             ScoredRule(1.0 + index, 7 * index + 3, genome, _score_of_two_problems(10 + index, valid=index != 2))
             for index, genome in enumerate(evolution_candidates)
+        ],
+        # trial indexes as orders (evolve_update_rules.random_search), unlike the indexes 0, 1 and 2
+        "momentum_random_search": [
+            ScoredRule(2.0 + index, trial_index, genome, _score_of_two_problems(30 + index))
+            for index, (trial_index, genome) in enumerate(zip((6, 4, 5), random_search_candidates))
         ],
     }
     selection_scores = {
@@ -1103,6 +1110,13 @@ def test_the_record_of_each_handed_over_candidate_holds_its_own_genome_and_its_o
             "selected_candidate_index": 2,
             "selection_values": [9.0, 8.5, 8.0],
         },
+        "momentum_random_search": {
+            "method": "random_search",
+            "seed_rule": "momentum",
+            "search_mode": None,
+            "selected_candidate_index": 0,
+            "selection_values": [7.0, 7.5, 7.25],
+        },
     }
 
     def searches(candidates_by_rule_name, handed_over_by_rule_name):
@@ -1111,7 +1125,11 @@ def test_the_record_of_each_handed_over_candidate_holds_its_own_genome_and_its_o
             random_search=None,
             evolution_records={},
             candidates_by_rule_name=candidates_by_rule_name,
-            method_by_rule_name={"adam": ("learning_rate_grid", "adam"), "evolved": ("evolution", None)},
+            method_by_rule_name={
+                "adam": ("learning_rate_grid", "adam"),
+                "evolved": ("evolution", None),
+                "momentum_random_search": ("random_search", "momentum"),
+            },
             handed_over_by_rule_name=handed_over_by_rule_name,
         )
 
@@ -1121,7 +1139,7 @@ def test_the_record_of_each_handed_over_candidate_holds_its_own_genome_and_its_o
     methods = candidate_records_by_method(
         searches(candidates, handed_over), selection_scores, method_records, seed_signatures
     )
-    assert list(methods) == ["adam", "evolved"]
+    assert list(methods) == ["adam", "evolved", "momentum_random_search"]
     for name, method in methods.items():
         method_record = method_records[name]
         assert tuple(method) == CANDIDATE_METHOD_KEYS
@@ -1150,7 +1168,7 @@ def test_the_record_of_each_handed_over_candidate_holds_its_own_genome_and_its_o
     # no two candidates share one of these values, so an entry that held a value of another candidate fails above
     for key in ("order_of_appearance", "genome", "rule", "content_key_sha256", "meta_training", "selection"):
         values = [json.dumps(candidate[key]) for method in methods.values() for candidate in method["candidates"]]
-        assert len(set(values)) == len(values) == 6, key
+        assert len(set(values)) == len(values) == 9, key
 
     with pytest.raises(RuntimeError, match="adam: the kept scored rules are not the candidates in their order"):
         candidate_records_by_method(
@@ -1504,7 +1522,7 @@ def smallest_run(tmp_path_factory):
 
 
 @pytest.mark.parametrize("unreadable_file", [PROTOCOL_FILE_NAME, RULES_FILE_NAME])
-def test_a_run_that_cannot_read_one_of_its_files_records_the_other_entries_and_the_copy_tool_commits_the_record(
+def test_a_run_that_cannot_read_one_of_its_files_records_the_other_entries_and_the_copy_tool_accepts_its_sha256(
     unreadable_file, smallest_run, tmp_path, monkeypatch
 ):
     """The first SHA-256 that the run computes of ``unreadable_file`` raises PermissionError: the candidates file holds
@@ -1542,7 +1560,7 @@ def test_a_run_that_cannot_read_one_of_its_files_records_the_other_entries_and_t
     assert load_script("copy_run_files").candidates_file_refusals(candidates, originals, directory) == []
 
 
-def test_a_recorded_error_that_named_the_output_directory_holds_no_path_and_the_copy_tool_commits_the_record(
+def test_a_recorded_error_that_named_the_output_directory_holds_no_path_and_the_copy_tool_accepts_its_sha256(
     tmp_path, monkeypatch
 ):
     directory = tmp_path / "run"
@@ -1660,7 +1678,18 @@ def test_an_error_text_holds_no_absolute_path(tmp_path, monkeypatch):
     assert error_text(ValueError("a ratio of 3/4 and the key a/b")) == "ValueError: a ratio of 3/4 and the key a/b"
     assert error_text(KeyError("input_dimension")) == "KeyError: 'input_dimension'"
     named_absolute_path = load_script("copy_run_files").NAMED_ABSOLUTE_PATH
-    for text in (str(home), f"'{home}/x'", f"x://{home}", "~/x", "(/x)", "a /b", "/"):
+    # the last two: a last component that holds the user name before a ':' or a ','
+    for text in (
+        str(home),
+        f"'{home}/x'",
+        f"x://{home}",
+        "~/x",
+        "(/x)",
+        "a /b",
+        "/",
+        "/srv/someone:",
+        "/srv/someone, a",
+    ):
         replaced = error_text(OSError(text))
         assert named_absolute_path.search(replaced) is None, (text, replaced)
         assert "someone" not in replaced, (text, replaced)

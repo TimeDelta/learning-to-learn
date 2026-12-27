@@ -858,6 +858,12 @@ RUN_REFUSALS = {
         with_a_candidates_file(recording_error="", rules_pkl_sha256=None),
         f"{CANDIDATES}: rules_pkl_sha256 is not a SHA-256 of 64 lowercase hexadecimal digits",
     ),
+    "a_candidates_file_with_a_recording_error_that_is_not_a_text_without_the_sha256_of_the_rules": (
+        {},
+        None,
+        with_a_candidates_file(recording_error=["RuntimeError: the record failed"], rules_pkl_sha256=None),
+        f"{CANDIDATES}: rules_pkl_sha256 is not a SHA-256 of 64 lowercase hexadecimal digits",
+    ),
     "a_candidates_file_that_records_an_error_and_names_other_rules": (
         {},
         None,

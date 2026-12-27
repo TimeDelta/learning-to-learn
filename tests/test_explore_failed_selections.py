@@ -222,6 +222,17 @@ CANDIDATES_CHECKS = {
         with_the_candidates_changed(lambda candidates: candidates.update(RECORDING_ERROR, rules_pkl_sha256="0" * 64)),
         "does not name the SHA-256 of the rules.pkl of the run",
     ),
+    # the copy tool's test of a recorded error: a text that is not empty
+    "an_empty_recording_error_and_no_sha256_of_the_rules": (
+        with_the_candidates_changed(
+            lambda candidates: candidates.update(RECORDING_ERROR, recording_error="", rules_pkl_sha256=None)
+        ),
+        "is neither null nor a text that is not empty",
+    ),
+    "a_recording_error_that_is_not_a_text": (
+        with_the_candidates_changed(lambda candidates: candidates.update(RECORDING_ERROR, recording_error=["error"])),
+        "is neither null nor a text that is not empty",
+    ),
     "a_file_without_an_error_and_without_the_sha256_of_the_rules": (
         with_the_candidates_changed(lambda candidates: candidates.update(rules_pkl_sha256=None)),
         "does not name the SHA-256 of the rules.pkl of the run",

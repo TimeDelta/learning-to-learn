@@ -398,20 +398,28 @@ def check_candidates_file(run_directory: str, rules_path: str, pickled_rules: Di
     """When the run directory holds candidates.json.gz (``evolve_update_rules.CANDIDATES_FILE_NAME``): raise
     RuntimeError unless the file names the SHA-256 of the run's own rules.pkl and, when it records no error, names
     the methods of rules.pkl in their order and holds the genome JSON of each rule of rules.pkl as the selected
-    candidate of its method. A file that records an error holds no candidate and may hold null for the SHA-256 of
-    rules.pkl, which the run then could not compute; only a SHA-256 that it names is checked, and a line says that
-    its candidates are not checked. A run directory without the file, as every committed run, is not checked."""
+    candidate of its method. A file that records an error (a recording_error that is a text that is not empty, as
+    for the copy tool) holds no candidate and may hold null for the SHA-256 of rules.pkl, which the run then could not
+    compute; only a SHA-256 that it names is checked, and a line says that its candidates are not checked. A
+    recording_error that is neither null nor such a text raises RuntimeError. A run directory without the file, as
+    every committed run, is not checked."""
     candidates_path = os.path.join(run_directory, eur.CANDIDATES_FILE_NAME)
     if not os.path.exists(candidates_path):
         return
     candidates = read_json_file(candidates_path)
     recording_error, rules_sha256 = candidates["recording_error"], candidates["rules_pkl_sha256"]
+    records_an_error = isinstance(recording_error, str) and recording_error != ""  # the copy tool's test
+    if recording_error is not None and not records_an_error:
+        raise RuntimeError(
+            f"{run_directory}: the recording_error of {eur.CANDIDATES_FILE_NAME} is neither null nor a text that is"
+            " not empty"
+        )
     # null with a recorded error: the run could not compute the SHA-256
-    if (rules_sha256 is not None or recording_error is None) and rules_sha256 != file_sha256(rules_path):
+    if (rules_sha256 is not None or not records_an_error) and rules_sha256 != file_sha256(rules_path):
         raise RuntimeError(
             f"{run_directory}: {eur.CANDIDATES_FILE_NAME} does not name the SHA-256 of the rules.pkl of the run"
         )
-    if recording_error is not None:
+    if records_an_error:
         print(f"{run_name(run_directory)}: {eur.CANDIDATES_FILE_NAME} records an error; its candidates are not checked")
         return
     if list(candidates["methods"]) != list(pickled_rules):
