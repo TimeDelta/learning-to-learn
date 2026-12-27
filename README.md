@@ -130,7 +130,10 @@ Another part of the project is a variational autoencoder (VAE) meant to allow st
 Traditional neuroevolution methods like NEAT ([62](#references)) use crossover within the same "species" of networks and rely on aligning connection genes by their historical markings (innovation numbers) to recombine two parents.
 Those methods struggle to recombine vastly different topologies because the correspondence between parts of two very different networks is ambiguous.
 The approach addresses this by **learning a continuous encoding of network graphs** with a variational autoencoder for directed acyclic graphs.
-It follows D-VAE ([59](#references)) in decoding a graph node by node and is in the line of GraphVAE ([54](#references)), which encodes and generates small molecular graphs.
+It follows D-VAE ([59](#references)) in decoding a graph node by node, but unlike the decoder of D-VAE it does not update the state of a node over the edges decoded into it.
+Its stop, type and edge decisions depend on the states of a GRU that starts from a projection of the latent and, with `feed_node_types` (which `scripts/evaluate_latent_guidance.py` sets), reads at each node that projection and the type of the node before.
+The decoded edges, or the target edges under teacher forcing, enter neither the GRU state nor the node embeddings of the node loop; after the last node, graph deconvolution layers (`gdn_layers`) refine the node embeddings along them, and only the attribute heads read the refined embeddings.
+It is in the line of GraphVAE ([54](#references)), which encodes and generates small molecular graphs.
 It has two encoders.
 The default of `GraphEncoder` (`message_passing="attention"`) attends, like DAGNN's aggregator ([60](#references)), over each node's predecessors, but it also attends over the node itself and updates all nodes at once from the previous layer, as a graph attention layer ([65](#references)) does, rather than in topological order as DAGNN does; it then takes the mean of the node states.
 The other (`"asynchronous"`, the default of `scripts/evaluate_latent_guidance.py`) follows the encoder of D-VAE (section 3.1 of [59](#references)): once the states of all predecessors of a node are known, a GRU cell computes the node's state from its features and the gated sum of their states, and the state of an added ending node, which the nodes without successors feed, is the state of the graph.
@@ -423,7 +426,10 @@ Descriptive table: the median over the runs of each encoder, with the smallest a
 - With the asynchronous encoder the decoder gets every structure decision right under teacher forcing on more training rules and decodes more training rules from their latent means with the same structure (constants ignored), in all 8 pairs.
   The Hodges–Lehmann estimates of the differences are 11.25 and 11.5 rules of 96.
 - On held-out rules the tests find no difference (p = 1; estimates 0, with unadjusted intervals from -1 to +1 under teacher forcing and from -2 to +1.5 when decoding).
-  With either encoder a median of 3 of the 24 held-out rules have every structure decision right under teacher forcing, and 3 (attention) and 3.5 (asynchronous) are decoded with the same structure, so the gain is on rules the VAE was trained on.
+  With either encoder a median of 3 of the 24 held-out rules have every structure decision right under teacher forcing, and 3 (attention) and 3.5 (asynchronous) are decoded with the same structure.
+  In an exploratory analysis made after the runs and not pre-registered ([docs/exploration_vae_held_out.md](docs/exploration_vae_held_out.md)), every held-out rule that is right under teacher forcing in some run has the graph (node types and edges) of a training rule or of a tuned seed: the 3 held-out rules with the graph of a training rule are right in 40 of their 48 rule-runs (3 rules in 16 runs), the held-out tuned seeds `sgd` (key 0) and `adabelief` (key 8) and rule 10089, which has the graph of `sgd`, in 5 of their 48 and the 18 held-out rules with any other graph in 0 of their 288.
+  "Decoded with the same structure" compares structure forms, which leave out constants, so it can count a decode whose graph differs from the rule's by a state output without inputs: rules 0 and 10089 have the structure form of training rule 10034, whose graph has one such output more, and they are decoded with the same structure in 7 of the 16 runs each but right under teacher forcing in 1 each.
+  The summaries do not record which graphs these decodes gave.
 - Rule by rule (descriptive), 40 training rules had every structure decision right under teacher forcing at more training seeds with the asynchronous encoder and 7 at more seeds with attention.
   12 were right at every seed with attention and 12 with the asynchronous encoder, 9 of them with both.
 - The fitness head's prediction of the objective ranks the 24 held-out rules, 10 of which are not valid, with a median Spearman correlation of 0.34 (attention) and 0.33 (asynchronous).
@@ -507,7 +513,9 @@ Descriptive table: the median over the runs of each encoder, with the smallest a
   In the first comparison the share was lower with it in 6 of the 8 pairs, and the test found no difference (Holm-adjusted p = 0.5859375).
 - On held-out rules neither comparison finds a difference.
   In the replication the asynchronous run is higher in 4 pairs and tied in 4 at both held-out endpoints (p = 0.125, Holm-adjusted p = 0.25; estimates 1, with unadjusted intervals from 0 to 2).
+  With 4 tied pairs among 8, 0.125 is the smallest two-sided p that the exact test can give.
   With either encoder a median of 3 of the 24 held-out rules have every structure decision right under teacher forcing, and a median of 3 are decoded with the same structure.
+  In the exploratory analysis ([docs/exploration_vae_held_out.md](docs/exploration_vae_held_out.md)) every held-out rule of the replication that is right under teacher forcing or decoded with the same structure in some run is one of the 4 held-out rules with the graph of a training rule, which are right under teacher forcing in 44 of their 64 rule-runs, while the 20 held-out rules with other graphs are right in 0 of their 320 under either measure.
 - Rule by rule (descriptive), 35 training rules had every structure decision right under teacher forcing at more training seeds with the asynchronous encoder and 7 at more seeds with attention.
   23 were right at every seed with attention and 26 with the asynchronous encoder, 19 of them with both.
 - Among the 320 decoded proposals of a run, the asynchronous encoder gave more distinct new valid structures than attention in 6 of the 8 pairs and fewer valid optimizers in 7; the plan did not include these comparisons.

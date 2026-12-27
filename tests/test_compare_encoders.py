@@ -756,8 +756,15 @@ def test_the_help_text_gives_the_values_that_the_checks_and_the_tables_use(capsy
 GRAPH_VAE_RESULTS_DIRECTORY = REPOSITORY_ROOT / "results" / "graph_vae"
 FIRST_COMPARISON_DIRECTORY = GRAPH_VAE_RESULTS_DIRECTORY / "encoder_comparison_98ed5a2"
 REPLICATION_DIRECTORY = GRAPH_VAE_RESULTS_DIRECTORY / "encoder_replication_6d00399"
-# Every directory in results/graph_vae holds committed runs; README.md must hold the block of tables of each.
-COMMITTED_RUN_DIRECTORIES = sorted(path for path in GRAPH_VAE_RESULTS_DIRECTORY.iterdir() if path.is_dir())
+# The directories of results/graph_vae that hold data about the committed runs (docs/exploration_vae_held_out.md)
+# rather than runs.
+ANALYSIS_DIRECTORY_NAMES = {"held_out_by_graph"}
+# Every other directory in results/graph_vae holds committed runs; README.md must hold the block of tables of each.
+COMMITTED_RUN_DIRECTORIES = sorted(
+    path
+    for path in GRAPH_VAE_RESULTS_DIRECTORY.iterdir()
+    if path.is_dir() and path.name not in ANALYSIS_DIRECTORY_NAMES
+)
 
 
 def committed_summaries(run_directory) -> dict:
