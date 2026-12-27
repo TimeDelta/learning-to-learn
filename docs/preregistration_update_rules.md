@@ -422,7 +422,7 @@ excludes a run with another config (section 7).
 changes no file that a run, the gate, the driver, the copy or the summary script reads:
 `git diff --stat <parent of the commit that adds this document> <commit of the runs>` lists only files under `docs/`
 and `results/`. So the runs use the code described here, unless a fix of section 5 changes it (section 8.2). The
-commit of the runs is to be filled in (section 8.1).
+commit of the runs is `35d7cab7a61b20a7ee2e1fd5c49f2d0677cf15e2` (section 8.1).
 
 Before the first pilot run, these checks are made at the commit of the runs, in the run checkout (section 7), and
 their results are entered in section 8.1:
@@ -1211,8 +1211,8 @@ except the wall times of the pilot, which follow the pilot.
 | 27 December 2026 | `git diff --stat` from the parent of the commit that adds this document to the commit of the runs: four files, all under `docs/` and `results/` (`docs/preregistration_update_rules.md`, `results/benchmark/README.md`, `results/benchmark/check_problem_families.json` and `results/benchmark/cost_estimate_task_seed_40_held_out_8.json`) | 4 |
 | 27 December 2026 | the `--help` check at the commit of the runs: `python evolve_update_rules.py --help` prints the 22 options of the table of section 4 | 4 |
 | 27 December 2026 | the value of `--workers` of the gate (`arguments.workers` of its output) and the values of `--workers` in the `run_arguments` of the configurations of the driver for the pilot and for the confirmatory runs: 3, 3 and 3 | 4 |
-| 27 December 2026 | the whole-run `--workers` check at the commit of the runs and the copy of its runs with `copy_run_files.py run`: with w = 3 the check passes, since the run with 3 workers differs from the run with 1 worker only in `arguments.workers` and `arguments.output_directory_name` of `protocol.json` and in the same two arguments and 11 values under keys named `seconds` of `summary.json`; `copy_run_files.py run` accepted each run (exit status 0) | 4 |
-| to be filled in | the wall times of the three pilot runs by stage and in total | 5 |
+| 27 December 2026 | the whole-run `--workers` check at the commit of the runs and the copy of its runs with `copy_run_files.py run`: the two commands of section 4, the second with w = 3, ended with exit status 0, and the check passes: the parsed `protocol.json` of the run with 3 workers differs from that of the run with 1 worker only in `arguments.workers` and `arguments.output_directory_name`; the parsed `summary.json` differs only in `protocol.arguments.workers`, `protocol.arguments.output_directory_name` and 11 values under keys named `seconds`; `selection.json` and the decompressed content of `per_problem_log_ratios.json.gz` are equal byte for byte; the compressed files differ only in the time that gzip stores in their header. `python -I scripts/copy_run_files.py run` accepted each run (exit status 0), with task seed and search seed 3, the commit of the runs, the expected environment of section 4, the expected arguments of the command of the check and the run checkout and the results checkout as `--run-checkout` and `--results-checkout`; each run was copied to a destination of its own outside both checkouts, and no string was replaced | 4 |
+| 27 December 2026 | the wall times of the three pilot runs by stage and in total, in seconds (`summary.json["seconds"]`): task seed 70: `seed_rule_tuning` 4, `random_search` 81, `evolution_evolved` 87, `evolution_constants_only` 89, `selection` 40, `held_out_comparison` 48, `retuned_comparison` 38, `total` 393; task seed 71: `seed_rule_tuning` 4, `random_search` 84, `evolution_evolved` 89, `evolution_constants_only` 93, `selection` 44, `held_out_comparison` 56, `retuned_comparison` 44, `total` 419; task seed 72: `seed_rule_tuning` 4, `random_search` 87, `evolution_evolved` 102, `evolution_constants_only` 104, `selection` 46, `held_out_comparison` 53, `retuned_comparison` 43, `total` 446 | 5 |
 
 ### 8.2 Deviations
 
@@ -1224,6 +1224,8 @@ hand and the text that replaced it, never the replaced text.
 
 | date | change | reason | results read when the change was decided: the gate output, the per-run results of the pilot or those of a confirmatory run |
 |---|---|---|---|
+| 27 December 2026 | row 7 of section 8.1, the whole-run `--workers` check, reworded after the pilot: it now gives the exit status of the two commands, every condition of the check of section 4 and the arguments of the copy | as first entered (commit `032e515`), the row said that the two runs differ only in entries of `protocol.json` and `summary.json`, but their compressed `per_problem_log_ratios.json.gz` files differ too, in the time that gzip stores in their header, as section 4 allows; the row also left out the exit status of the two commands, the arguments of the copy and the conditions on `selection.json` and on the decompressed content of `per_problem_log_ratios.json.gz` | the gate output; of the pilot, the wall times of its three runs (`summary.json["seconds"]`), progress lines that the run at task seed 70 printed to its log while it ran and the last lines of that log, which print the results of the run and which the review that found the fault read; no result of a confirmatory run |
+| 27 December 2026 | the commit of the runs filled in where section 4 marked it as to be filled in, after the pilot | section 8.1 plans the entries of section 4 before the first pilot run; the commit of the runs was entered in row 3 of section 8.1 before the pilot (commit `032e515`), but the place in section 4 was left as it was | the same as in the entry above |
 
 ## 9. What the runs cannot show
 
