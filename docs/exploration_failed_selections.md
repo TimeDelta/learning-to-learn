@@ -775,9 +775,9 @@ Each option that changes the method or the protocol needs a new pre-registration
 ## 11. Related work
 
 This section gives background from published work. It is not evidence for the explanation of section 6: none of the
-cited work uses the problems, the evolved rules or the 30-step validity test of these runs. Cohen et al. (2021)
-analyze three of the seed rules, `sgd`, `momentum` and `nesterov`, on quadratics and Goh (2017) the first two, and
-the `lion` seed rule is the Lion rule of Chen et al. (2023) without weight decay.
+cited work uses the problems, the evolved rules or the 30-step validity test of these runs. On quadratics, Cohen et
+al. (2021) analyze three of the seed rules (`sgd`, `momentum` and `nesterov`) and Goh (2017) analyzes the first two.
+The `lion` seed rule is the Lion rule of Chen et al. (2023) without weight decay.
 
 On a quadratic, gradient descent with step size η diverges when an eigenvalue of the Hessian exceeds 2 / η: "On a
 quadratic objective function f(x) = ½xᵀAx + bᵀx + c, gradient descent with step size η will diverge if any
@@ -793,13 +793,14 @@ equation 1 and appendix A) write that "On quadratic functions, these two algorit
 exceeds a certain threshold": (2 + 2β) / η for Polyak (heavy-ball) momentum and (2 + 2β) / ((1 + 2β) η) for Nesterov
 momentum, where the sharpness "strictly means the maximum eigenvalue of the training loss Hessian" (footnote 1).
 With β = 0.9 these limits are 3.8 / η and 1.36 / η, against 2 / η for gradient descent. The `nesterov` seed rule
-(`update_rule_graph._nesterov`: v ← βv + g and the update -η(g + βv)) is written differently from their Nesterov
-iteration, but on a quadratic the coordinate x(t) of its iterate along an eigenvector with eigenvalue λ, measured
-from the minimizer, follows the same recurrence as theirs, x(t+1) = (1 - ηλ)(1 + β)x(t) - β(1 - ηλ)x(t-1), so the
-same limit holds for it. Cohen et al. state only that the iterates diverge above each limit. The converse comes from
-their footnote 2 for gradient descent, from the range of Goh for the `momentum` rule and, for the `nesterov` rule,
+(`update_rule_graph._nesterov`: v ← βv + g and the update -η(g + βv), with β = 0.9) is written differently from
+their Nesterov iteration, but on a quadratic the coordinate x(t) of its iterate along an eigenvector with eigenvalue
+λ, measured from the minimizer, follows the same recurrence as theirs,
+x(t+1) = (1 - ηλ)(1 + β)x(t) - β(1 - ηλ)x(t-1), so the same limit holds for it. Cohen et al. prove only that the
+iterates diverge above each limit (appendix A, Proposition 1 and Theorems 1 and 2). For gradient descent their
+footnote 2 states the converse; for the `momentum` rule it follows from Goh's range and, for the `nesterov` rule,
 from the recurrence: by the Jury stability criterion its characteristic roots lie inside the unit circle exactly
-when 0 < ηλ < (2 + 2β) / (1 + 2β).
+when 0 < ηλ < (2 + 2β) / (1 + 2β), for 0 ≤ β < 1.
 
 The LS problems are full-batch quadratics with a constant Hessian. Their model starts at zero and the minimizer w*
 is drawn from a standard normal distribution, so the initial error has a component along every eigenvector of the
@@ -807,36 +808,39 @@ Hessian with probability 1. On them these limits, with the η and β of each rul
 gradient descent and of the `momentum` and `nesterov` seed rules grow without bound. The values 3.8 / η and 1.36 / η
 hold for β = 0.9: `momentum_random_search` and `nesterov_random_search` draw β between 0.5 and 0.999
 (`SEED_HYPERPARAMETER_RANGES`) in every trial after the first, and the kept evolved rules have other coefficients,
-so none of these values applies to them as such. The limits hold over many steps: at 30 steps gradient descent can
-still end below the initial loss on a problem whose largest eigenvalue lies a little above 2 / η (the paragraph
-under Table 12, task seed 81).
+so none of these values applies to them. The limits describe the iterates after many steps: at 30 steps gradient
+descent can still end below the initial loss on a problem whose largest eigenvalue lies a little above 2 / η (the
+paragraph under Table 12, task seed 81).
 
 The TS problems are neither quadratic nor full batch. For full-batch gradient descent on neural networks Cohen et
 al. (2021) write that "so long as the sharpness is less than the value 2/η, it tends to continually rise"
 (section 1; "progressive sharpening", section 3.1), that there are step sizes "small enough that the sharpness never
 rises to 2/η" (section 3.2) and that "progressive sharpening occurs to a lesser degree as networks become
-increasingly wide" (section 3.1). In the regime that follows the rise, the "Edge of Stability" of their section 3.2,
-"(1) the sharpness hovers right at, or just above, the value 2/η; and (2) the train loss behaves non-monotonically,
-yet consistently decreases over long timescales" (section 1), and with Polyak or Nesterov momentum "the sharpness
-rises until reaching the MSS given by Equation 1, and then plateaus there" (section 3.2). They add: "Empirically,
-our precise characterization of the behavior of the sharpness only holds for (full-batch) gradient descent"
-(section 6, "Stochastic gradient descent"). The edge of validity of section 6 of this note is measured with the
-validity test of the runs at 30 steps, on the grid of factors f of the update of section 7 (Table 9); it is not the
-Edge of Stability of Cohen et al.
+increasingly wide" (section 3.1). In version 3 they add that "progressive sharpening occurs to a lesser degree if
+the task is easy, or if the network is shallow" (version 3, section 3.1); the student of a TS problem has two hidden
+layers of width 20 (`models.ManyLossMinimaModel`). Once the sharpness crosses 2/η, gradient descent "enters a new
+regime we call the Edge of Stability (§3.2), in which (1) the sharpness hovers right at, or just above, the value
+2/η; and (2) the train loss behaves non-monotonically, yet consistently decreases over long timescales" (section 1).
+With Polyak or Nesterov momentum "the sharpness rises until reaching the MSS given by Equation 1, and then plateaus
+there" (section 3.2). They add: "Empirically, our precise characterization of the behavior of the sharpness only
+holds for (full-batch) gradient descent" (section 6, "Stochastic gradient descent"). The edge of validity of
+section 6 of this note is measured with the validity test of the runs at 30 steps, on the grid of factors f of the
+update of section 7 (Table 9); it is not the Edge of Stability of Cohen et al.
 
 Work on optimizer search and on learned optimizers reports generalization gaps between meta-training tasks and other
 tasks. Chen et al. (2023, section 2.3) select the programs of their search by "performance on meta-validation tasks
 that are larger than the proxy tasks by increasing the model size and training steps" and describe
 "meta-overfitting", which "occurs when the search fitness keeps growing, but the meta-validation metric declines,
-indicating that the discovered algorithms have overfit the proxy tasks". The selection problems of these runs choose
-among the candidates of a search, as their meta-validation tasks do, but `evolve_update_rules.draw_problem_sets`
-draws them from the same families with the same generator as the meta-training problems, at another seed, and a rule
-is scored on them for the same 30 steps. Harrison et al. (2022, abstract) write that "even when meta-trained across
-thousands of tasks at huge computational expense, blackbox learned optimizers often struggle with stability and
-generalization when applied to tasks unlike those in their meta-training set"; their learned optimizers are "neural
-networks that are trained to act as optimizers" (abstract). They also write that "learned optimizers often diverge
-when used to train models for more steps than the learned optimizer was applied for during meta-training"
-(section 1); these runs check the selected rules at 150 steps as well as at 30 (H3 and Table 10).
+indicating that the discovered algorithms have overfit the proxy tasks". The runs of this note choose among the
+candidates of a search on the selection problems, as Chen et al. choose on their meta-validation tasks, but
+`evolve_update_rules.draw_problem_sets` draws the selection problems from the same families with the same generator
+as the meta-training problems, at another seed, and a rule is scored on them for the same 30 steps. Harrison et al.
+(2022, abstract) write that "even when meta-trained across thousands of tasks at huge computational expense,
+blackbox learned optimizers often struggle with stability and generalization when applied to tasks unlike those in
+their meta-training set"; their learned optimizers are "neural networks that are trained to act as optimizers"
+(abstract). They also write that "learned optimizers often diverge when used to train models for more steps than the
+learned optimizer was applied for during meta-training" (section 1); these runs check the selected rules at 150
+steps as well as at 30 (H3 and Table 10).
 
 ### References
 
@@ -847,7 +851,8 @@ Q. V. (2023). Symbolic Discovery of Optimization Algorithms. Advances in Neural 
 Cohen, J. M., Kaur, S., Li, Y., Kolter, J. Z. and Talwalkar, A. (2021). Gradient Descent on Neural Networks
 Typically Occurs at the Edge of Stability. International Conference on Learning Representations (ICLR 2021).
 https://arxiv.org/abs/2103.00065v1. The section, footnote, equation and appendix numbers above are those of this
-version, which has the ICLR 2021 layout; in version 3 the proofs on quadratics are in appendix B.
+version, which has the ICLR 2021 layout, unless version 3 is named; in version 3 the proofs on quadratics are in
+appendix B.
 
 Goh, G. (2017). Why Momentum Really Works. Distill 2(4), e6. https://doi.org/10.23915/distill.00006.
 
