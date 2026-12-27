@@ -150,16 +150,6 @@ def rules_that_diverge_on_some_problems_only(genome_config) -> Dict[str, object]
     }
 
 
-def build_scoring_corpus(genome_config) -> Dict[str, object]:
-    """Every rule that the agreement tests score: the seed rules, their mutated children and the rules that
-    diverge on some problems only."""
-    return {
-        **build_seed_genomes(genome_config),
-        **mutated_children_of_the_seeds(genome_config),
-        **rules_that_diverge_on_some_problems_only(genome_config),
-    }
-
-
 def scores_of_both_paths(rule, genome_config, problems: Sequence[EvaluationProblem], steps: int) -> Dict:
     return {
         scoring_path: score_rule(rule, genome_config, problems, steps, scoring_path=scoring_path)
