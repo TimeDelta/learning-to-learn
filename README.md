@@ -127,7 +127,7 @@ It rehearses the graphs of `extra_graphs` (dictionaries with the keys `node_type
 ### Graph-VAE Offspring and Planned Cross-Species Crossover
 
 Another part of the project is a variational autoencoder (VAE) meant to allow structural recombination of network architectures without aligning their genes.
-Traditional neuroevolution methods like NEAT use crossover within the same "species" of networks and rely on aligning genes (nodes and connections) based on historical markers to recombine two parents.
+Traditional neuroevolution methods like NEAT ([62](#references)) use crossover within the same "species" of networks and rely on aligning genes (nodes and connections) based on historical markers to recombine two parents.
 Those methods struggle to recombine vastly different topologies because the correspondence between parts of two very different networks is ambiguous.
 The approach addresses this by **learning a continuous encoding of network graphs** with a variational autoencoder for directed acyclic graphs.
 It follows D-VAE ([59](#references)) in decoding a graph node by node and is in the line of GraphVAE ([54](#references)), which encodes and generates small molecular graphs.
@@ -149,7 +149,7 @@ This means the VAE is encouraged to organize the latent space such that importan
 Dimensions of the latent vector that do not contribute to explaining variation in performance tend to be pruned out automatically (using techniques like Automatic Relevance Determination).
 The intended result is a compressed, fitness-informed search space: a smooth landscape where distances reflect differences in network capability. At commit `57d8c65` the latent fitness head ranked held-out update rules no better than a ridge regression on six graph counts (see [Graph VAE on update-rule graphs](#graph-vae-on-update-rule-graphs)).
 * **Convex ICNN Guidance:**
-To keep latent descent smooth, the VAE’s fitness head itself is an Input Convex Neural Network (ICNN), with a learned log-scale per metric, inspired by the convexity-regularized latent space optimization (CR-LSO) paper ([56](#references)).
+To keep latent descent smooth, the VAE’s fitness head itself is an Input Convex Neural Network (ICNN) ([63](#references)), with a learned log-scale per metric, inspired by the convexity-regularized latent space optimization (CR-LSO) paper ([56](#references)).
 As in CR-LSO, the ICNN keeps the weights on each layer's input from the previous layer (between hidden layers and into the output) non-negative (here a softplus of the raw parameters) and uses convex, non-decreasing activations (here softplus), while the direct connections from the latent vector to each layer are unconstrained; each predicted metric is therefore a convex function of the latent vector.
 `scripts/evaluate_latent_guidance.py` takes 20 normalized gradient steps on one predicted metric (that of the selection objective) before it decodes one kind of proposal.
 The intent is to reduce empty or duplicate decodes after such a descent, assumed to come from a jagged surrogate landscape (not measured); the ICNN is the only fitness head, so no parallel MLP head is needed.
@@ -173,6 +173,7 @@ It adapts NASGEM’s kernel-guided encoder training ([58](#references)), which t
 
 Adaptive metric scaling for the fitness predictor uses a learned log-variance per metric inside the [`FitnessPredictor`](search_space_compression.py).
 Each metric’s squared canonical error is modulated by `exp(-s_i)` and regularized by `s_i`, where `s_i` is the head’s log variance parameter (initialized at 0).
+As in Kendall, Gal and Cipolla ([64](#references)), who weigh the losses of tasks by their homoscedastic uncertainty, `s_i` does not depend on the input, and the modulated error plus `s_i` is twice the term of one regression output in their loss (Eq. 7 with `s := log σ²` from section 3.2 of arXiv:1705.07115v3).
 This is meant to keep gradients for very different metrics (e.g., rule complexity against a standardized loss) closer to the same numeric range without per-generation normalization, while each metric's `guidance_weight` still expresses an explicit preference.
 
 *Partial latent KL.* `OnlineTrainer` (in `search_space_compression.py`) has the attributes `kl_partial_slice_ratio` (or an explicit `kl_partial_slice_dims`) and `kl_partial_slice_start`, which clamp the KL divergence term to a contiguous slice of the latent bottleneck (no script of the repository sets them).
@@ -200,7 +201,7 @@ The scripts and modules named here were removed with the TorchScript pipeline af
 ### What it is
 `update_rule_graph.py` defines a search space in which every acyclic graph executes.
 A genome is a per-parameter update rule: a node computes `activation(bias + response * aggregation(weight_i * input_i))` on tensors, aggregations are commutative (sum, product, max, min) and the outer loop (autograd, the loop over parameters, three state slots) is fixed.
-This is the kind of space searched by Bello et al. (2017, "Neural Optimizer Search with Reinforcement Learning", arXiv:1709.07417) and Chen et al. (2023, "Symbolic Discovery of Optimization Algorithms", arXiv:2302.06675); it gives up the evolution of control flow (loops), which the TorchScript genomes of the earlier pipeline could hold (see [History](#history)).
+This is the kind of space searched by Bello et al. (2017, "Neural Optimizer Search with Reinforcement Learning", ICML, arXiv:1709.07417) and Chen et al. (2023, "Symbolic Discovery of Optimization Algorithms", NeurIPS, arXiv:2302.06675); it gives up the evolution of control flow (loops), which the TorchScript genomes of the earlier pipeline could hold (see [History](#history)).
 Ten seed rules (SGD, sign-SGD, momentum, Nesterov, Adagrad, RMSProp, Adam, AdamW, AdaBelief, Lion) are built in the same format.
 `tests/test_update_rule_graph.py` compares seven of them (SGD, momentum, Nesterov, Adagrad, RMSProp, Adam and AdamW) with `torch.optim` after each of 12 steps; `torch.optim` has no sign-SGD, AdaBelief or Lion.
 `tests/test_update_rule_seeds.py` compares all ten with a reference after each of 60 steps in double precision: `torch.optim` for those seven and the update equations, written out in the test, for sign-SGD, AdaBelief and Lion.
@@ -653,9 +654,12 @@ The tag `legacy-torchscript-pipeline` marks commit `2066118`, which holds the pi
 53. [A Fast and Elitist Multiobjective Genetic Algorithm: NSGA-II](https://doi.org/10.1109/4235.996017)
 54. [GraphVAE: Towards Generation of Small Graphs Using Variational Autoencoders](https://arxiv.org/abs/1802.03480)
 55. [Modeling by shortest data description](https://doi.org/10.1016/0005-1098(78)90005-5)
-56. [X. Rao, B. Zhao, and D. Liu, “CR-LSO: Convex Neural Architecture Optimization in the Latent Space of Graph Variational Autoencoder with Input Convex Neural Networks,” arXiv, Nov. 2022, doi: 10.48550/arXiv.2211.05950.](https://arxiv.org/abs/2211.05950)
+56. [X. Rao, B. Zhao and D. Liu, “CR-LSO: Convex Neural Architecture Optimization in the Latent Space of Graph Variational Autoencoder With Input Convex Neural Networks,” IEEE Transactions on Emerging Topics in Computational Intelligence, vol. 10, no. 2, pp. 1298–1310, 2026.](https://doi.org/10.1109/TETCI.2026.3657923) ([arXiv:2211.05950, Nov. 2022](https://arxiv.org/abs/2211.05950))
 57. [Y. Liu and J. Liu, “A surrogate evolutionary neural architecture search algorithm for graph neural networks,” Applied Soft Computing, vol. 144, Art. no. 110485, 2023 (CTFGNAS).](https://doi.org/10.1016/j.asoc.2023.110485)
 58. [H.-P. Cheng, T. Zhang, Y. Zhang, S. Li, F. Liang, F. Yan, M. Li, V. Chandra, H. Li and Y. Chen, “NASGEM: Neural Architecture Search via Graph Embedding Method,” Proceedings of the AAAI Conference on Artificial Intelligence, vol. 35, no. 8, pp. 7090–7098, 2021.](https://doi.org/10.1609/aaai.v35i8.16872)
 59. [D-VAE: A Variational Autoencoder for Directed Acyclic Graphs](https://proceedings.neurips.cc/paper_files/paper/2019/hash/e205ee2a5de471a70c1fd1b46033a75f-Abstract.html)
 60. [Directed Acyclic Graph Neural Networks](https://openreview.net/forum?id=JbuYF437WB6)
 61. [Neural Architecture Search for Spiking Neural Networks](https://doi.org/10.1007/978-3-031-20053-3_3)
+62. [K. O. Stanley and R. Miikkulainen, “Evolving Neural Networks through Augmenting Topologies,” Evolutionary Computation, vol. 10, no. 2, pp. 99–127, 2002.](https://doi.org/10.1162/106365602320169811)
+63. [B. Amos, L. Xu and J. Z. Kolter, “Input Convex Neural Networks,” Proceedings of the 34th International Conference on Machine Learning, PMLR, vol. 70, pp. 146–155, 2017.](https://proceedings.mlr.press/v70/amos17b.html) ([arXiv:1609.07152](https://arxiv.org/abs/1609.07152))
+64. [A. Kendall, Y. Gal and R. Cipolla, “Multi-Task Learning Using Uncertainty to Weigh Losses for Scene Geometry and Semantics,” 2018 IEEE/CVF Conference on Computer Vision and Pattern Recognition, pp. 7482–7491, 2018.](https://doi.org/10.1109/CVPR.2018.00781) ([arXiv:1705.07115](https://arxiv.org/abs/1705.07115))
