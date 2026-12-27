@@ -72,6 +72,25 @@ def test_tables_check_finds_a_changed_number(tmp_path, capsys):
     assert "the block held-out-by-class of the note differs" in capsys.readouterr().out
 
 
+def test_tables_check_finds_an_unknown_block(tmp_path, capsys):
+    note_text = NOTE.read_text(encoding="utf-8")
+    changed_note = tmp_path / "note.md"
+    changed_note.write_text(
+        note_text + "\n" + exploration.formatted_block("old-table", "| 1 |") + "\n", encoding="utf-8"
+    )
+    assert exploration.main(["tables", str(RESULTS_DIRECTORY), "--check", str(changed_note)]) == 1
+    assert "the note holds the unknown block old-table" in capsys.readouterr().out
+
+
+def test_a_note_that_holds_a_block_twice_is_refused():
+    note_text = NOTE.read_text(encoding="utf-8")
+    (block,) = [
+        match.group(0) for match in exploration.BLOCK_PATTERN.finditer(note_text) if match["name"] == "split-null"
+    ]
+    with pytest.raises(ValueError, match="the note holds the block split-null twice"):
+        exploration.blocks_of_note(note_text + "\n" + block + "\n")
+
+
 def test_tables_check_finds_a_missing_block(tmp_path, capsys):
     note_text = NOTE.read_text(encoding="utf-8")
     without_block = exploration.BLOCK_PATTERN.sub(
@@ -96,11 +115,158 @@ def test_graphs_writes_the_committed_data_file_of_the_replication_from_the_tree_
     assert output.read_bytes() == (DATA_DIRECTORY / "encoder_replication_6d00399.json").read_bytes()
 
 
-def test_graphs_refuses_a_process_that_has_loaded_a_module_of_the_search(tmp_path):
-    # graphs must take every module of the search from the tree it is given, never from this repository
-    importlib.import_module("update_rule_vae_bridge")
-    with pytest.raises(RuntimeError, match="update_rule_vae_bridge.* are loaded already"):
+@pytest.mark.parametrize("module_name", ["update_rule_vae_bridge", "tasks"])
+def test_graphs_refuses_a_process_that_has_loaded_a_module_of_the_tree(tmp_path, module_name):
+    # graphs must take every module of the tree's top directory from the tree it is given, never from this
+    # repository; update_rule_vae_bridge is one of TREE_MODULES, tasks a module of the tree's top directory
+    importlib.import_module(module_name)
+    (tmp_path / f"{module_name}.py").write_text("", encoding="utf-8")
+    with pytest.raises(RuntimeError, match=rf"\b{module_name}\b.* are loaded already"):
         exploration.rules_and_split_of_tree(str(tmp_path), 2)
+
+
+# The evaluation script of a source tree as graphs reads it, reduced to what graphs reads: main parses the options,
+# run_evaluation makes three rules (a tuned seed and a mutant for training, a mutant held out) and calls build_vae.
+FAKE_EVALUATION_SCRIPT = """
+import sys
+from types import SimpleNamespace
+
+{early_import}
+import evolve_update_rules
+import genes
+import search_space_compression
+import update_rule_evaluation
+import update_rule_graph
+import update_rule_vae_bridge
+{last_import}
+
+SETTINGS = {settings!r}
+
+
+def run_start_record():
+    raise AssertionError("graphs replaces run_start_record")
+
+
+def build_vae(*arguments, **keyword_arguments):
+    raise AssertionError("graphs replaces build_vae")
+
+
+def make_the_vae():
+    build_vae()
+
+
+def run_evaluation(args):
+    rules = [SimpleNamespace(key=key) for key in (0, 10_000 + args.random_seed, 10_001)]
+    scores = [SimpleNamespace(valid=valid) for valid in (True, False, True)]
+    seed_tuning = SimpleNamespace(tuned_seeds={{"sgd": rules[0]}})
+    train_rules, test_rules = rules[:2], rules[2:]
+    {build_call}
+
+
+def main(argument_list):
+    options = dict(zip(argument_list[::2], argument_list[1::2]))
+    run_evaluation(SimpleNamespace(**{{"random_seed": int(options["--random-seed"]), **SETTINGS}}))
+"""
+# The bridge of a fake tree: every rule has a graph of two nodes and one edge and its key as structure form.
+FAKE_BRIDGE = """
+from types import SimpleNamespace
+
+
+class Values(list):
+    def tolist(self):
+        return list(self)
+
+    def t(self):
+        return Values(Values(column) for column in zip(*self))
+
+
+def register_update_rule_vocabulary():
+    return {"input": 0, "output": 1}
+
+
+def genome_to_graph_data(genome):
+    return SimpleNamespace(node_types=Values([0, 1]), edge_index=Values([Values([0]), Values([1])]))
+
+
+def structure_form(genome):
+    return ("form", genome.key)
+"""
+
+
+def fake_tree(directory, settings=None, build_call="build_vae()", module_from_elsewhere=None, utility=True):
+    """A source tree whose modules of the search are stubs (FAKE_EVALUATION_SCRIPT and FAKE_BRIDGE). With
+    ``module_from_elsewhere`` its evaluation script imports that module of the tree's top directory from another
+    directory first; without ``utility`` it does not import that module of TREE_MODULES."""
+    tree = directory / "tree"
+    (tree / "scripts").mkdir(parents=True)
+    for name in exploration.TREE_MODULES + ("tasks",):
+        (tree / f"{name}.py").write_text(FAKE_BRIDGE if name == "update_rule_vae_bridge" else "", encoding="utf-8")
+    early_import = ""
+    if module_from_elsewhere is not None:
+        elsewhere = directory / "elsewhere"
+        elsewhere.mkdir()
+        (elsewhere / f"{module_from_elsewhere}.py").write_text("", encoding="utf-8")
+        early_import = f"sys.path.insert(0, {str(elsewhere)!r})\nimport {module_from_elsewhere}\ndel sys.path[0]"
+    script = FAKE_EVALUATION_SCRIPT.format(
+        early_import=early_import,
+        last_import="import utility" if utility else "",
+        settings={**exploration.RULE_SETTINGS, **(settings or {})},
+        build_call=build_call,
+    )
+    (tree / "scripts" / "evaluate_latent_guidance.py").write_text(script, encoding="utf-8")
+    return tree
+
+
+def run_graphs(tree, output, random_seed=0):
+    command = [sys.executable, "-I", "-B", str(SCRIPT), "graphs", str(tree), "--random-seed", str(random_seed)]
+    return subprocess.run(command + ["--output", str(output)], cwd=output.parent, capture_output=True, text=True)
+
+
+def test_graphs_writes_the_rules_of_a_tree_in_the_order_of_its_split(tmp_path):
+    output = tmp_path / "rules.json"
+    completed = run_graphs(fake_tree(tmp_path), output, random_seed=0)
+    assert completed.returncode == 0, completed.stderr[-2000:]
+    graph = exploration.graph_sha256(["input", "output"], [[0, 1]])
+    expected_rules = [
+        {
+            "key": key,
+            "side": side,
+            "graph_sha256": graph,
+            "structure_form_sha256": exploration.text_sha256(repr(("form", key))),
+            "tuned_seed": tuned_seed,
+            "nodes": 2,
+            "edges": 1,
+            "valid": valid,
+        }
+        for key, side, tuned_seed, valid in (
+            (0, "training", "sgd", True),
+            (10_000, "training", None, False),
+            (10_001, "held_out", None, True),
+        )
+    ]
+    assert output.read_text(encoding="utf-8") == exploration.data_file_text({"random_seed": 0, "rules": expected_rules})
+
+
+OTHER_SETTINGS = "the tree's run has other rule settings than the committed runs at --random-seed 0: "
+
+
+@pytest.mark.parametrize(
+    "tree_options, message",
+    [
+        ({"build_call": "make_the_vae()"}, "build_vae was called from make_the_vae, not from run_evaluation"),
+        ({"module_from_elsewhere": "utility"}, "utility was loaded from "),
+        ({"module_from_elsewhere": "tasks"}, "tasks was loaded from "),
+        ({"utility": False}, "the tree's evaluation script did not load utility"),
+        ({"settings": {"steps": 4}}, OTHER_SETTINGS + "{'steps': 4}"),
+        ({"settings": {"random_seed": 7}}, OTHER_SETTINGS + "{'random_seed': 7}"),
+    ],
+    ids=["caller", "utility from elsewhere", "tasks from elsewhere", "utility not loaded", "steps", "random seed"],
+)
+def test_graphs_refuses_a_tree_whose_run_it_cannot_trust(tmp_path, tree_options, message):
+    output = tmp_path / "rules.json"
+    completed = run_graphs(fake_tree(tmp_path, **tree_options), output, random_seed=0)
+    assert completed.returncode == 1 and f"RuntimeError: {message}" in completed.stderr, completed.stderr[-2000:]
+    assert not output.exists()
 
 
 def rules_of_groups(group_sizes):
@@ -169,6 +335,65 @@ def test_a_share_of_structure_decisions_that_gives_no_whole_number_is_refused(mo
         exploration.load_comparisons(str(RESULTS_DIRECTORY))
 
 
+def _set(path, value):
+    """A change of a summary: the entry at the dotted ``path`` becomes ``value``, or ``value`` of the entry."""
+
+    def change(summary):
+        *keys, last_key = path.split(".")
+        node = summary
+        for key in keys:
+            node = node[key]
+        node[last_key] = value(node[last_key]) if callable(value) else value
+
+    return change
+
+
+@pytest.mark.parametrize(
+    "change, message",
+    [
+        (_set("arguments.steps", 31), "argument steps is 31, not 30"),
+        (_set("arguments.random_seed", 2), "argument random_seed is 2, not 0"),
+        (_set("run_start.git_commit", "0" * 40), "the run is of commit " + "0" * 40),
+        (_set("rules.valid", lambda valid: valid + 1), "rules {"),
+        (_set("teacher_forced_decisions.test.rule_keys", lambda keys: keys[::-1]), "the test rule keys differ"),
+        (_set("reconstruction.train.rule_keys", lambda keys: keys[:-1]), "the train rule keys differ"),
+        (
+            _set("teacher_forced_decisions.train.rules_with_every_structure_decision_right", lambda right: right + 1),
+            "the train rules right under teacher forcing do not add up",
+        ),
+        (
+            _set("reconstruction.test.same_structure_ignoring_constants", lambda same: same + 1),
+            "the test rules decoded with the same structure do not add up",
+        ),
+        (_set("reconstruction.test.valid_originals", -1), "-1 valid test rules, not"),
+    ],
+    ids=[
+        "steps",
+        "random seed",
+        "commit",
+        "rule counts",
+        "held-out keys",
+        "training keys",
+        "teacher forcing sum",
+        "same structure sum",
+        "valid originals",
+    ],
+)
+def test_a_summary_of_other_rules_or_other_runs_is_refused(monkeypatch, change, message):
+    read_json_file = exploration.read_json_file
+    changed_summary = os.path.join("encoder_comparison_98ed5a2", "asynchronous_seed5", "summary.json")
+
+    def read_with_a_change(path):
+        content = read_json_file(path)
+        if path.endswith(changed_summary):
+            change(content)
+        return content
+
+    monkeypatch.setattr(exploration, "read_json_file", read_with_a_change)
+    with pytest.raises(ValueError, match=re.escape(f"encoder_comparison_98ed5a2/asynchronous_seed5: {message}")):
+        exploration.Comparison(str(RESULTS_DIRECTORY), "encoder_comparison_98ed5a2", 0, "98ed5a2")
+
+
 def test_the_readme_cites_the_numbers_of_the_note(comparisons):
     """The held-out statements of the README section "Graph VAE on update-rule graphs" give the counts of the tables."""
     readme_text = (REPOSITORY_ROOT / "README.md").read_text(encoding="utf-8")
@@ -221,7 +446,8 @@ def test_the_readme_cites_the_numbers_of_the_note(comparisons):
         f" other graph in {others[1]} of their {others[2]}.",
         f"rules {held_out_keys[0]} and {held_out_keys[1]} have the structure form of training rule {training_key},"
         f" whose graph has one such output more, and they are decoded with the same structure in {decoded} of the"
-        f" {runs} runs each but right under teacher forcing in {right} each.",
+        f" {runs} runs each but right under teacher forcing in {right} each.\n  The summaries do not record which"
+        " graphs these decodes gave.",
         f"With {tied} tied pairs among {pairs}, {exploration.smallest_two_sided_p(pairs, tied):g} is the smallest"
         " two-sided p that the exact test can give.",
         f"is one of the {twin_count} held-out rules with the graph of a training rule, which are right under teacher"
@@ -231,7 +457,11 @@ def test_the_readme_cites_the_numbers_of_the_note(comparisons):
     assert [fragment for fragment in fragments if fragment not in readme_text] == []
 
 
-RECORD_FILES = sorted(path for path in DATA_DIRECTORY.rglob("*") if path.is_file()) + [NOTE, SCRIPT]
+RECORD_FILES = sorted(path for path in DATA_DIRECTORY.rglob("*") if path.is_file()) + [
+    NOTE,
+    SCRIPT,
+    REPOSITORY_ROOT / "README.md",
+]
 
 
 @pytest.mark.parametrize("path", RECORD_FILES, ids=lambda path: str(path.relative_to(REPOSITORY_ROOT)))

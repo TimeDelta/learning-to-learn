@@ -21,12 +21,15 @@ graphs TREE --random-seed S --output FILE
     committed runs (``COMMITTED_RUN_OPTIONS``) and ``--random-seed S`` in a temporary output directory. A stub
     replaces ``run_start_record``, which would run git in TREE. ``build_vae``, the first call of ``run_evaluation``
     after the split, is replaced by a function that records the local variables of ``run_evaluation`` and stops
-    the run. No VAE is built or trained; the seed rules are tuned and the rules scored as in the runs. Every module of
-    the update-rule search comes from TREE, so graphs must run in a process that has loaded none of them. Writes
-    one JSON file with a line per rule, in the order of the split (the training rules, then the held-out rules):
-    its key, its side, a SHA-256 of its graph (``graph_sha256``), a SHA-256 of its structure form, the name of the
-    tuned seed when it is one, its node and edge counts and its validity. A run at the same tree and seed writes
-    the same bytes.
+    the run. No VAE is built or trained; the seed rules are tuned and the rules scored as in the runs. The modules of
+    TREE's top directory and ``TREE_MODULES`` (``modules_of_tree``) must come from TREE: graphs refuses to start in a
+    process that has loaded a module of one of these names, and it refuses when one of them came from elsewhere,
+    checked once the tree's evaluation script is loaded and again after the run, or when one of ``TREE_MODULES`` was
+    not loaded. It also refuses a run with rule settings other than those of the committed runs or with a random
+    seed other than S. Writes one JSON file with a line per rule, in the order of the split (the training rules,
+    then the held-out rules): its key, its side, a SHA-256 of its graph (``graph_sha256``), a SHA-256 of its
+    structure form, the name of the tuned seed when it is one, its node and edge counts and its validity. A run at
+    the same tree and seed writes the same bytes.
 
 tables RESULTS_DIRECTORY [--check NOTE]
     Computes every table and number of docs/exploration_vae_held_out.md from the 32 summaries of the two
@@ -95,7 +98,8 @@ RULE_SETTINGS = {
     "selection_objective": "final_validation",
     "memorize": 0,
 }
-# The modules of the update-rule search that graphs must take from the tree.
+# The modules of the update-rule search that the tree's evaluation script must load; graphs checks these and every
+# other module of the tree's top directory (modules_of_tree).
 TREE_MODULES = (
     "genes",
     "evolve_update_rules",
@@ -121,13 +125,20 @@ def graph_sha256(node_type_names: Sequence[str], edges: Sequence[Sequence[int]])
     return text_sha256(json.dumps(content, sort_keys=True, separators=(",", ":")))
 
 
+def modules_of_tree(tree: str) -> List[str]:
+    """The names of the modules of ``tree``'s top directory (its .py files) and of ``TREE_MODULES``, sorted."""
+    file_modules = {name[: -len(".py")] for name in os.listdir(tree) if name.endswith(".py")}
+    return sorted(file_modules | set(TREE_MODULES))
+
+
 def rules_and_split_of_tree(tree: str, random_seed: int) -> Tuple[Dict, float]:
     """Make the rules and the split of the committed runs at ``random_seed`` with the code of ``tree``.
 
     Returns the content of the data file and the seconds the run of ``main`` took.
     """
     tree = os.path.realpath(tree)
-    already_loaded = [name for name in TREE_MODULES if name in sys.modules]
+    tree_modules = modules_of_tree(tree)
+    already_loaded = [name for name in tree_modules if name in sys.modules]
     if already_loaded:
         raise RuntimeError(f"{', '.join(already_loaded)} are loaded already; run graphs in a process of its own")
     sys.path.insert(0, tree)
@@ -137,10 +148,20 @@ def rules_and_split_of_tree(tree: str, random_seed: int) -> Tuple[Dict, float]:
     latent_guidance = importlib.util.module_from_spec(specification)
     sys.modules["evaluate_latent_guidance"] = latent_guidance
     specification.loader.exec_module(latent_guidance)
-    for name in TREE_MODULES:
-        module_directory = os.path.dirname(os.path.realpath(sys.modules[name].__file__))
-        if module_directory != tree:
-            raise RuntimeError(f"{name} was loaded from {module_directory}, not from the tree")
+    not_loaded = [name for name in TREE_MODULES if name not in sys.modules]
+    if not_loaded:
+        raise RuntimeError(f"the tree's evaluation script did not load {', '.join(not_loaded)}")
+
+    def refuse_modules_from_elsewhere():
+        for name in tree_modules:
+            if name not in sys.modules:
+                continue
+            module_file = getattr(sys.modules[name], "__file__", None)
+            module_directory = os.path.dirname(os.path.realpath(module_file)) if module_file else None
+            if module_directory != tree:
+                raise RuntimeError(f"{name} was loaded from {module_directory}, not from the tree")
+
+    refuse_modules_from_elsewhere()
 
     captured: Dict = {}
 
@@ -169,11 +190,16 @@ def rules_and_split_of_tree(tree: str, random_seed: int) -> Tuple[Dict, float]:
         finally:
             os.chdir(working_directory)
     seconds = time.perf_counter() - start
+    refuse_modules_from_elsewhere()
 
     arguments = vars(captured["args"])
-    differing = {name: arguments.get(name) for name, value in RULE_SETTINGS.items() if arguments.get(name) != value}
+    expected_settings = {**RULE_SETTINGS, "random_seed": random_seed}
+    differing = {name: arguments.get(name) for name, value in expected_settings.items() if arguments.get(name) != value}
     if differing:
-        raise RuntimeError(f"the tree's run has other rule settings than the committed runs: {differing}")
+        raise RuntimeError(
+            f"the tree's run has other rule settings than the committed runs at --random-seed {random_seed}:"
+            f" {differing}"
+        )
     bridge = sys.modules["update_rule_vae_bridge"]
     type_name_by_index = {index: name for name, index in bridge.register_update_rule_vocabulary().items()}
     seed_name_by_rule = {id(genome): name for name, genome in captured["seed_tuning"].tuned_seeds.items()}
