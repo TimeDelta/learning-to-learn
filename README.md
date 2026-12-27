@@ -14,6 +14,7 @@
 - [Update-Rule Search](#update-rule-search-added-25-december-2026)
   - [Why it exists](#why-it-exists)
   - [What it is](#what-it-is)
+  - [Results of the confirmatory runs (commit 35d7cab)](#results-of-the-confirmatory-runs-commit-35d7cab)
   - [Results on the first benchmark (commit 57d8c65)](#results-on-the-first-benchmark-commit-57d8c65)
   - [Graph VAE on update-rule graphs](#graph-vae-on-update-rule-graphs)
 - [History](#history)
@@ -205,7 +206,7 @@ Ten seed rules (SGD, sign-SGD, momentum, Nesterov, Adagrad, RMSProp, Adam, AdamW
 `tests/test_update_rule_seeds.py` compares all ten with a reference after each of 60 steps in double precision: `torch.optim` for those seven and the update equations, written out in the test, for sign-SGD, AdaBelief and Lion.
 The AdaBelief seed follows Algorithm 2 of Zhuang et al. (2020, "AdaBelief Optimizer: Adapting Stepsizes by the Belief in Observed Gradients", arXiv:2010.07468): it adds epsilon to the second moment at every step and to the root of the bias-corrected second moment.
 Its default epsilon is 1e-16, the default of the reference implementation `adabelief_pytorch` 0.2.0, because epsilon is added to a squared quantity: with beta2 = 0.999 an epsilon of 1e-8 would keep that root at or above sqrt(1e-8 / 0.001) = 3.16e-3.
-At commit `57d8c65`, which produced the results below, the AdaBelief seed added epsilon (1e-8) only to the root.
+At commit `57d8c65`, which produced the results on the first benchmark below, the AdaBelief seed added epsilon (1e-8) only to the root.
 The tests of that commit compared seven seeds with `torch.optim` only after the last of 12 steps and had no reference for sign-SGD, AdaBelief or Lion.
 
 A run of `evolve_update_rules.py` draws four disjoint sets of problems from `--task-seed` (meta-training, selection, held-out and retuning problems) and tunes the learning rate of every seed rule on the meta-training problems.
@@ -215,7 +216,7 @@ Evolution ranks rules by Pareto fronts of final validation loss, a loss area (of
 `--selection-objective` (`final_validation` by default, `training_area` or `validation_area`) sets what the learning-rate tuning, the random search, the tie-break within a Pareto front, the selection and the retuning of update scales minimize; the primary analysis tests the same score.
 Every method hands up to `--selection-candidates` rules to selection, which keeps for each method the valid rule with the lowest selection value on the selection problems (the first candidate when none is valid there).
 The selected rules are scored on the held-out problems at `--steps` and at `--long-horizon-steps` steps (30 and 150 by default), both in the training families and in the held-out families; on a held-out family they are also compared after their update scale is retuned on its retuning problems.
-By default the training families are `teacher_student_streaming` and `least_squares` and the held-out families are `mixture_classification_streaming` and `noisy_regression_full_batch`, the benchmark of the results below; `update_rule_problems.py` describes all five families.
+By default the training families are `teacher_student_streaming` and `least_squares` and the held-out families are `mixture_classification_streaming` and `noisy_regression_full_batch`; `update_rule_problems.py` describes all five families.
 Each comparison is an exact Wilcoxon signed-rank test over the problems of one family, reported with the Hodges-Lehmann estimate, its two-sided interval, a one-sided upper bound and the share of problems on which the candidate is lower.
 The primary analysis is fixed in `protocol.json` before any rule is scored: at `--steps` on the held-out problems of the training families, the evolved rule against the best tuned seed rule (chosen on the selection problems) and against the `constants_only` rule, one-sided at level 0.05 in every training family and with Holm's adjustment over the two claims.
 One run gives one evolved rule, so a claim about the method needs runs with several task seeds.
@@ -231,9 +232,48 @@ It prints the rules selected from the two evolutions, the name of the best tuned
 For each horizon it prints the median log ratio of the `--selection-objective` score of every rule in every family and the three least favorable tests of the rules of the two evolutions in every family, also after the update scale is retuned on each held-out family.
 `python evolve_update_rules.py --help` prints the module docstring of `evolve_update_rules.py`, which describes every step and every key of the five files a run writes (`protocol.json`, `selection.json`, `rules.pkl`, `summary.json` and `per_problem_log_ratios.json.gz`).
 
+### Results of the confirmatory runs (commit 35d7cab)
+The confirmatory runs of the update-rule search ran at commit `35d7cab` under a pre-registration written on 26 December 2026, before the benchmark gate, the pilot and these runs ([docs/preregistration_update_rules.md](docs/preregistration_update_rules.md)).
+Section 5 of the pre-registration plans one run at each of the task seeds 80 to 99, with the search seed equal to the task seed, and section 4 gives the configuration of every run.
+By the family rule of section 3 and the output of the benchmark gate `scripts/check_problem_families.py` ([results/benchmark](results/benchmark/README.md)), the training families of the runs are `teacher_student_streaming` and `least_squares` and their held-out family is `mixture_classification_streaming`.
+The gate did not keep the other default held-out family, `noisy_regression_full_batch`, which failed criteria 1 and 3 of the gate at task seed 60.
+The two claims of section 2 compare the rule of the structure search (`evolved`) with the best tuned seed (claim `lower_than_the_best_tuned_seed`) and with the `constants_only` rule (claim `lower_than_constants_only`) in the final validation log ratio at 30 steps on the held-out problems of the training families.
+In a family a task seed counts as lower when the Hodges-Lehmann estimate of the differences of its run is below zero; a task seed that is equal or without a rule counts against the claim.
+The p-value of a claim is the largest of its one-sided exact sign-test p-values over the training families, and a claim holds when its p-value after Holm's adjustment over the two claims is at most 0.05.
+With 20 task seeds this happens exactly when at least 15 of them are lower in every training family, and it is likely to happen only when a task seed is lower with a probability of about 0.8 or more in every training family (section 2 of the pre-registration).
+The analysis of section 6 of the pre-registration reads only committed files: it restores the files of every run with a committed copy under `results/update_rules/runs/` from that copy.
+[docs/results_update_rules.md](docs/results_update_rules.md) holds the report of the analysis and every attempt of the pilot and of the confirmatory runs as the ledgers record it.
+[Section 9 of the pre-registration](docs/preregistration_update_rules.md#9-what-the-runs-cannot-show) says what the runs cannot show, whatever their outcome.
+`python scripts/summarize_update_rule_runs.py --from-extract results/update_rules/runs.json --readme-table` computes the tables below from `results/update_rules/runs.json`, the committed extract of the runs.
+
+<!-- update-rule results table: begin. Generated by scripts/summarize_update_rule_runs.py --from-extract results/update_rules/runs.json --readme-table; do not edit by hand. -->
+
+Primary analysis over 20 task seeds (20 runs, commit 35d7cab7a61b): `evolved` minus the comparator in final_validation_log_ratio at 30 steps on the held-out problems of each training family; per run the Hodges-Lehmann estimate, per task seed the mean over its runs, then the median over task seeds and the one-sided exact sign test, in which a task seed that is equal or without a rule counts as higher. Below zero the candidate ends lower. The p-value of a claim is the largest over the families, Holm-adjusted over the two claims, at level 0.05; with 20 task seeds the adjusted p-value of a claim cannot go below 1.907e-06.
+
+| claim | family | median over task seeds | two-sided interval (achieved confidence) | lower / higher / equal / without a rule, of N task seeds | one-sided sign test p | task seeds (runs) |
+|---|---|---|---|---|---|---|
+| `lower_than_the_best_tuned_seed` | teacher_student_streaming | +0.05802 (over the 11 of 20 task seeds with a value) | [-0.1085, +0.1312] at 0.988 | 5 / 6 / 0 / 9 of 20 | 0.9941 | 20 (20) |
+| `lower_than_the_best_tuned_seed` | least_squares | +1.615 (over the 11 of 20 task seeds with a value) | [-0.5632, +3.36] at 0.988 | 2 / 9 / 0 / 9 of 20 | 1 | 20 (20) |
+| `lower_than_constants_only` | teacher_student_streaming | -0.03368 (over the 11 of 20 task seeds with a value) | [-0.1104, +0.05221] at 0.988 | 7 / 4 / 0 / 9 of 20 | 0.9423 | 20 (20) |
+| `lower_than_constants_only` | least_squares | -0.04589 (over the 11 of 20 task seeds with a value) | [-0.5292, +1.77] at 0.988 | 6 / 5 / 0 / 9 of 20 | 0.9793 | 20 (20) |
+
+| claim | comparator | one-sided sign test p by family | claim p-value (largest over the families) | Holm-adjusted over the 2 claims | holds at 0.05 | task seeds (runs) |
+|---|---|---|---|---|---|---|
+| `lower_than_the_best_tuned_seed` | best tuned seed as each run resolved it in selection.json: adabelief_random_search, adam_random_search and adamw_random_search | teacher_student_streaming 0.9941; least_squares 1 | 1 | 1 | no | 20 (20) |
+| `lower_than_constants_only` | constants_only | teacher_student_streaming 0.9423; least_squares 0.9793 | 0.9793 | 1 | no | 20 (20) |
+
+<!-- update-rule results table: end -->
+
+Each of the task seeds 80 to 99 has a run with a committed copy (20 runs), and each run finished at its first attempt.
+In 9 of the 20 runs, at task seeds 80, 81, 82, 86, 87, 90, 93, 95 and 96, no candidate of the evolved search was valid on the selection problems (a failed selection), so these runs have no number and their task seeds are without a rule; each of them counts as higher in every sign test of both claims, in every training family and in every secondary row whose candidate is `evolved`.
+Neither claim holds: the Holm-adjusted p-value of each of the two claims is 1, above the level 0.05.
+Against the best tuned seed 5 of the 20 task seeds are lower in `teacher_student_streaming` and 2 in `least_squares`; against `constants_only` 7 are lower in `teacher_student_streaming` and 6 in `least_squares`; a claim needs at least 15 in every training family.
+By the reading of section 6 of the pre-registration, the runs show neither claim; this is not evidence that the rules end equally low.
+The five secondary tables of section 6 are in the results document as descriptions, without a level; none of them decides a claim.
+
 ### Results on the first benchmark (commit 57d8c65)
 These runs used the code of commit `57d8c65` (25 December 2026): 3 random seeds, 40 generations, 60 genomes, 8 meta-training and 40 held-out `RegressionTask` problems, seeds tuned in their learning rate only and no control arms.
-The current code uses other training problems and more baselines (see [What it is](#what-it-is)); its results are not in this README yet.
+The code of commit `35d7cab` uses other training problems and more baselines (see [What it is](#what-it-is)); its results are in [Results of the confirmatory runs (commit 35d7cab)](#results-of-the-confirmatory-runs-commit-35d7cab).
 
 Geometric mean over the 40 held-out problems of the training area (mean training loss / initial training loss; lower is faster) and of the validation ratio (final validation loss / initial validation loss), with each ratio clipped to [1/1000, 1000] and a diverged run counted as 1000:
 
