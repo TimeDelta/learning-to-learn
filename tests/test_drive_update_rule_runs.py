@@ -641,6 +641,12 @@ RUN_FILES_OF_A_FAKE_RUN = [
     "selection.json",
     "summary.json",
 ]
+# what the driver says of the cause of an exclusion or of a change, as section 7 says it
+CAUSE_BEFORE_THE_RERUN = (
+    "the cause is removed and listed in section 8.2 before the rerun (section 7); during the confirmatory runs, which"
+    " are made at one commit, a cause that only a change of a file of the commit of the runs can remove is listed"
+    " there and not removed, and the driver is started again"
+)
 
 
 def test_a_run_that_finishes_during_an_attempt_in_which_a_file_changed_is_excluded_and_not_copied(setup, capsys):
@@ -656,7 +662,8 @@ def test_a_run_that_finishes_during_an_attempt_in_which_a_file_changed_is_exclud
     assert not (setup.results_checkout / "results/update_rules/pilot").exists()
     assert setup.commits()[-1] == ("End attempt 1 of the pilot run at task seed 101: excluded", [LEDGER])
     error = capsys.readouterr().err
-    assert "task seed 101: 1 file changed during the attempt, so its finished run is excluded;" in error
+    message = "task seed 101: 1 file changed during the attempt, so its finished run is excluded"
+    assert f"{message}; {CAUSE_BEFORE_THE_RERUN}; the files: ['watched_0/site.py']\n" in error
     # started again after the cause was removed, the driver makes the run again, which counts the exclusion
     assert drive.main([str(config)]) == 0
     assert [entry["outcome"] for entry in setup.ended()] == ["excluded", "finished"]
@@ -668,7 +675,8 @@ def test_a_traceback_of_an_attempt_in_which_a_file_changed_is_a_stop_of_kind_b(s
     assert drive.main([str(setup.configuration("pilot", [101]))]) == drive.EXIT_STATUS_FILE_CHANGED
     ended = setup.ended()[0]
     assert (ended["outcome"], ended["last_log_lines"][-1]) == ("stopped_kind_b", "RuntimeError: a fake failure")
-    assert "task seed 101: 1 file changed during the attempt, so it is a stop of kind (b);" in capsys.readouterr().err
+    message = "task seed 101: 1 file changed during the attempt, so it is a stop of kind (b)"
+    assert f"{message}; {CAUSE_BEFORE_THE_RERUN}; the files: ['watched_0/site.py']\n" in capsys.readouterr().err
 
 
 # the logs of a raise of update_rule_evaluation.CodeChangedDuringRun in the main process and in a worker process of a
@@ -742,7 +750,9 @@ def test_a_stop_for_a_code_change_is_of_kind_b_and_stops_the_driver(setup, capsy
     assert "/srv/" not in (setup.results_checkout / LEDGER).read_text()
     message = (
         "task seed 101: the log of the run holds update_rule_evaluation.CodeChangedDuringRun, so its code changed while"
-        " it ran (a stop of kind (b)); the cause is removed before the rerun"
+        " it ran (a stop of kind (b)); the cause is removed and listed in section 8.2 before the rerun (section 7);"
+        " during the confirmatory runs, which are made at one commit, a cause that only a change of a file of the"
+        " commit of the runs can remove is listed there and not removed, and the driver is started again\n"
     )
     assert message in capsys.readouterr().err
     assert len(setup.calls()) == 1
@@ -760,7 +770,7 @@ def test_a_code_change_followed_by_a_warning_is_a_stop_of_kind_b_that_stops_the_
     config = setup.configuration("pilot", [101])
     assert drive.main([str(config)]) == drive.EXIT_STATUS_FILE_CHANGED
     assert [entry["outcome"] for entry in setup.ended()] == ["stopped_kind_b"]
-    assert "while it ran (a stop of kind (b)); the cause is removed before the rerun" in capsys.readouterr().err
+    assert f"while it ran (a stop of kind (b)); {CAUSE_BEFORE_THE_RERUN}\n" in capsys.readouterr().err
     assert drive.main([str(config)]) == 0
     assert [entry["outcome"] for entry in setup.ended()] == ["stopped_kind_b", "finished"]
 
@@ -775,7 +785,8 @@ def test_a_code_change_followed_by_another_exception_is_a_stop_of_kind_a_that_st
     config = setup.configuration("pilot", [101])
     assert drive.main([str(config)]) == drive.EXIT_STATUS_FILE_CHANGED
     assert [entry["outcome"] for entry in setup.ended()] == ["stopped_kind_a"]
-    assert "(a stop of kind (a), by the exception at the end of its log)" in capsys.readouterr().err
+    message = f"(a stop of kind (a), by the exception at the end of its log); {CAUSE_BEFORE_THE_RERUN}\n"
+    assert message in capsys.readouterr().err
     assert drive.main([str(config)]) == 0
     assert [entry["outcome"] for entry in setup.ended()] == ["stopped_kind_a", "finished"]
 
@@ -1002,24 +1013,64 @@ def test_the_driver_refuses_to_start_while_another_driver_holds_the_lock_of_a_ch
     assert drive.main([str(setup.configuration("pilot", [101]))]) == 0
 
 
-def test_a_ledger_that_differs_from_its_last_commit_is_refused_until_it_is_restored(setup, capsys):
+def test_a_ledger_that_differs_from_its_last_commit_is_refused_until_it_is_committed(setup, capsys):
     setup.behave("finished", "finished")
     assert drive.main([str(setup.configuration("pilot", [101]))]) == 0
+    message = git(setup.results_checkout, "show", "-s", "--format=%B", "HEAD").strip()
     # as after a stop of the driver between the append of the end entry and its commit
     git(setup.results_checkout, "reset", "-q", "--soft", "HEAD~1")
     git(setup.results_checkout, "reset", "-q")
     config = setup.configuration("pilot", [101, 102])
     assert drive.main([str(config)]) == drive.EXIT_STATUS_REFUSED
-    assert "refused: the ledger differs from its last commit in results_checkout;" in capsys.readouterr().err
+    refusal = (
+        "refused: the ledger differs from its last commit in results_checkout; commit it with the run files under"
+        " results_root that its last entry added, by git add and git commit --only of these paths, and do not restore"
+        " it with git checkout: after an end entry the driver would then judge the attempt again without its exit"
+        " status, its signal and whether the driver ended it (section 7)\n"
+    )
+    assert refusal in capsys.readouterr().err
     assert len(setup.calls()) == 1
-    # restored, the ledger shows the attempt as not ended: it is judged again, and the copy, made again, is accepted
-    git(setup.results_checkout, "checkout", "--", LEDGER)
+    # committed as section 7 says, the ledger is accepted, and its end entry stands: the attempt is not judged again
+    paths = [LEDGER, f"results/update_rules/pilot/{drive.run_name(101)}"]
+    git(setup.results_checkout, "add", "--", *paths)
+    git(setup.results_checkout, "commit", "-q", "-m", message, "--only", "--", *paths)
     assert drive.main([str(config)]) == 0
     ended = setup.ended()
     assert [(entry["task_seed"], entry["outcome"]) for entry in ended] == [(101, "finished"), (102, "finished")]
+    assert (ended[0]["exit_status"], "note" in ended[0]) == (0, False)
+    assert len(setup.calls()) == 2
+    assert setup.commits()[1] == (message, sorted([LEDGER, *run_files("results/update_rules/pilot", 101)]))
+    assert git(setup.results_checkout, "status", "--porcelain") == ""
+
+
+def test_an_attempt_whose_end_entry_was_not_committed_for_an_interrupt_is_judged_again(setup, monkeypatch):
+    real_commit_paths = drive.commit_paths
+
+    def commit_paths(results_checkout, message, paths):
+        if message.startswith("End attempt"):
+            raise KeyboardInterrupt
+        real_commit_paths(results_checkout, message, paths)
+
+    setup.behave("finished", "finished")
+    config = setup.configuration("pilot", [101, 102])
+    with monkeypatch.context() as patch:
+        patch.setattr(drive, "commit_paths", commit_paths)
+        with pytest.raises(KeyboardInterrupt):
+            drive.main([str(config)])
+    # the end entry is taken out of the ledger and the run files out of the index; the copy of the run stays
+    run_directory = f"results/update_rules/pilot/{drive.run_name(101)}"
+    assert [entry["event"] for entry in setup.ledger()] == ["started"]
+    assert (setup.results_checkout / run_directory / "manifest.json").exists()
+    assert git(setup.results_checkout, "ls-files", "--", run_directory) == ""
+    # started again, the driver judges the attempt again, and the copy, made again, is accepted
+    assert drive.main([str(config)]) == 0
+    ended = setup.ended()
+    assert [(entry["task_seed"], entry["outcome"]) for entry in ended] == [(101, "finished"), (102, "finished")]
+    assert ended[0]["note"] == drive.JUDGED_AT_THE_NEXT_START
     assert ended[0]["publish_output"].startswith(f"the destination holds already {drive.run_name(101)}:")
     assert setup.commits()[1][1] == sorted([LEDGER, *run_files("results/update_rules/pilot", 101)])
     assert git(setup.results_checkout, "status", "--porcelain") == ""
+    assert len(setup.calls()) == 2
 
 
 @pytest.mark.parametrize("last_line", ['{"stage": "pilot", "task_se', "[]"], ids=["half_a_line", "a_list"])
@@ -1119,15 +1170,27 @@ def test_the_confirmatory_runs_are_not_made_again_at_another_commit(setup, capsy
     assert len(setup.calls()) == 1
 
 
-def test_a_run_directory_that_exists_before_the_first_attempt_is_refused(setup, capsys):
+@pytest.mark.parametrize("not_started", [0, 1], ids=["first_attempt", "after_an_attempt_whose_process_never_started"])
+def test_a_run_directory_that_exists_before_an_attempt_that_is_not_a_rerun_is_refused(setup, capsys, not_started):
+    # an attempt after attempts at git_commit whose processes never started is no rerun (section 7)
+    entries = []
+    for attempt in range(1, not_started + 1):
+        started = entry_of("started", attempt, git_commit=setup.head)
+        ended = entry_of("ended", attempt, outcome="not_started")
+        entries += [{**entry, "stage": "confirmatory"} for entry in (started, ended)]
+    if entries:
+        commit_ledger_by_hand(setup, *entries)
     run_directory = setup.runs_checkout / drive.DEFAULT_OUTPUT_ROOT / drive.run_name(101)
     run_directory.mkdir(parents=True)
     (run_directory / "summary.json").write_text("{}")
     setup.behave("finished")
     assert drive.main([str(setup.configuration("confirmatory", [101]))]) == drive.EXIT_STATUS_REFUSED
-    message = "refused: the run directory of task seed 101 exists before its first attempt at git_commit;"
+    message = (
+        "refused: the run directory of task seed 101 exists before an attempt at git_commit that is not a rerun; it is"
+        " moved away by hand\n"
+    )
     assert message in capsys.readouterr().err
-    assert (setup.ledger(), setup.calls()) == ([], [])
+    assert (setup.ledger(), setup.calls()) == (entries, [])
 
 
 def test_an_attempt_whose_process_could_not_start_is_no_stop(setup):
@@ -1309,12 +1372,15 @@ def test_the_ledger_holds_no_address_without_a_domain_and_no_home_directory_afte
         f"c++ -I{home}/include -L{home}",
         f"{tmp_path}/a_user_name_old/notes",
     ]
-    assert drive.without_absolute_paths(lines) == [
+    replaced = drive.without_absolute_paths(lines)
+    assert replaced == [
         "fatal: unable to auto-detect email address (got '<e-mail address>.(none)')",
         "mail to <e-mail address>",
         "c++ -I~/include -L~",
         "notes",
     ]
+    # the rest of a path after a "~" that replaced a home directory is the only absolute path that is left
+    assert [drive.TEXT_ABSOLUTE_PATH.findall(line) for line in replaced] == [[], [], ["/include"], []]
 
 
 @pytest.mark.parametrize(
@@ -1322,6 +1388,7 @@ def test_the_ledger_holds_no_address_without_a_domain_and_no_home_directory_afte
     [
         ("/home/alice", "~"),
         ("/home/alice/", "~"),
+        ("/home/alice//", "~"),
         ("/home/alice)", "~)"),
         ("/home/alice:", "~:"),
         ("/home/alicebob", "alicebob"),
@@ -1329,11 +1396,17 @@ def test_the_ledger_holds_no_address_without_a_domain_and_no_home_directory_afte
         ("/home/alice-old", "alice-old"),
         ("/home/alice_old", "alice_old"),
         ("/home/alice/notes", "notes"),
+        ("/home/alice)/notes", "notes"),
         ("/srv/alice", "alice"),
+        ("/", ""),
     ],
 )
 def test_the_home_directory_becomes_a_tilde_only_where_its_name_ends(path, replacement):
     assert drive.last_component(path, "/home/alice") == replacement
+
+
+def test_no_path_becomes_a_tilde_when_the_home_directory_is_the_root():
+    assert [drive.last_component(path, "/") for path in ("/", "/:x", "/srv/")] == ["", ":x", "srv"]
 
 
 def test_the_default_output_root_is_the_parent_of_the_default_output_directory_of_a_run():
@@ -1369,6 +1442,48 @@ def test_an_attempt_that_the_driver_did_not_end_is_judged_when_the_driver_starts
     assert (ended["outcome"], ended["note"]) == ("finished", drive.JUDGED_AT_THE_NEXT_START)
     assert ended["files_changed_during_the_attempt"] == []
     assert len(setup.calls()) == 2
+
+
+# a run whose command line names evolve_update_rules.py and that forks a child that never calls exec, so that the child
+# keeps the command line and the working directory of the run; the run prints the process id of the child
+RUN_THAT_FORKS = (
+    "import os, time\n"
+    "child = os.fork()\n"
+    "if child == 0:\n"
+    "    time.sleep(60)\n"
+    "    os._exit(0)\n"
+    "print(child, flush=True)\n"
+    "time.sleep(60)\n"
+)
+
+
+def test_a_process_that_a_run_forked_is_part_of_the_run_until_the_run_ends(setup, capsys):
+    # as a worker process of the start method spawn is between its fork and its exec, and as the child that the fake
+    # interpreter forks for sleep is before its exec
+    def start(code: str, **options) -> subprocess.Popen:
+        command = [sys.executable, "-c", code, "evolve_update_rules.py"]
+        return subprocess.Popen(command, cwd=setup.runs_checkout, start_new_session=True, **options)
+
+    run = start(RUN_THAT_FORKS, stdout=subprocess.PIPE, text=True)
+    other_run = start("import time\ntime.sleep(60)\n")
+    try:
+        child = int(run.stdout.readline())
+        assert Path(f"/proc/{child}/cmdline").read_bytes() == Path(f"/proc/{run.pid}/cmdline").read_bytes()
+        assert sorted(drive.running_runs(setup.runs_checkout)) == sorted([run.pid, other_run.pid])
+        # once its run has ended, the process is a run of its own, beside which the driver does not start
+        run.kill()
+        run.wait()
+        drive.kill_process_group(other_run.pid, signal.SIGKILL)
+        other_run.wait()
+        assert drive.running_runs(setup.runs_checkout) == [child]
+        assert drive.main([str(setup.configuration("pilot", [101]))]) == drive.EXIT_STATUS_RUN_RUNNING
+        assert f"a run is running in runs_checkout (process ids [{child}]); not starting\n" in capsys.readouterr().err
+        assert (setup.ledger(), setup.calls()) == ([], [])
+    finally:
+        for process in (run, other_run):
+            drive.kill_process_group(process.pid, signal.SIGKILL)
+            process.wait()
+        run.stdout.close()
 
 
 def test_a_file_that_changes_while_the_driver_is_stopped_during_an_attempt_is_found_at_the_next_start(setup):
@@ -1459,7 +1574,13 @@ def test_a_push_that_fails_does_not_stop_the_driver_but_shows_in_its_exit_status
     assert drive.main([str(setup.configuration("pilot", [101, 102], push=True))]) == drive.EXIT_STATUS_NOT_PUSHED
     assert len(setup.ledger()) == 4
     error = capsys.readouterr().err
-    assert "; the next push carries this commit" in error
+    # after the start of a run, after an end entry and before the driver ends
+    assert "; the next push carries this commit\n" in error
+    after_an_end_entry = (
+        "; the next push carries this commit; the driver pushes once more when it has gone through the task seeds or"
+        " stopped at one of them, but not when an exception, an interrupt or another signal ends it\n"
+    )
+    assert after_an_end_entry in error
     assert error.rstrip().endswith("; origin lacks commits of results_checkout, which are pushed by hand")
 
 

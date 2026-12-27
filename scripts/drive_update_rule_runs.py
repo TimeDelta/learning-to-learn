@@ -150,9 +150,10 @@ when the path is the home directory, alone or followed by a rest that holds no "
 than a letter, a digit, ".", "_" or "-" (a parenthesis or a colon, for example); a path below the home directory, such
 as <home directory>/x, is replaced by its last component, x, as in section 6. A home directory that is still left, after
 a letter, a digit, ".", "_" or "-" (-I<home directory>/include, for example), is then replaced by "~" as well. So the
-ledger holds no e-mail address, no absolute path as section 6 defines it and no home directory. A path outside the home
-directory that follows a letter, digit, ".", "_" or "-", such as /usr/include in -I/usr/include, is kept, and so is the
-rest of a path after a whitespace character, where an absolute path ends.
+ledger holds no home directory and no e-mail address that the strings held, and no absolute path as section 6 defines
+it except the rest of a path after a "~" that replaced a home directory, such as /include in -I~/include. A path
+outside the home directory that follows a letter, digit, ".", "_" or "-", such as /usr/include in -I/usr/include, is
+kept, and so is the rest of a path after a whitespace character, where an absolute path ends.
 
 Exit status 0: every task seed of the stage has a finished run or is without a rule.
 """
@@ -249,6 +250,12 @@ OUTCOME_DESCRIPTIONS = {
 JUDGED_AT_THE_NEXT_START = "the ledger showed no end of this attempt when the driver was started again"
 NOT_STARTED_AT_THE_NEXT_START = (
     "the ledger showed no end of this attempt when the driver was started again, and its process had not started"
+)
+# what becomes of the cause of an exclusion or of a change before the rerun (section 7)
+CAUSE_BEFORE_THE_RERUN = (
+    "the cause is removed and listed in section 8.2 before the rerun (section 7); during the confirmatory runs, which"
+    " are made at one commit, a cause that only a change of a file of the commit of the runs can remove is listed"
+    " there and not removed, and the driver is started again"
 )
 EXIT_STATUS_REFUSED = 2
 EXIT_STATUS_NOT_COPIED = 3
@@ -493,9 +500,13 @@ def push(results_checkout: Path, push_target: str, after_the_last_try: str) -> b
 
 
 def last_component(path: str, home_directory: str) -> str:
-    """The replacement of an absolute path: its last component, or "~" and the rest of the path when the path is the
-    home directory or begins with it and a character other than a letter, a digit, ".", "_" or "-" and holds no
-    further "/", so that the user name, the last component of the home directory, stays out."""
+    """The replacement of an absolute path (section 6). With every "/" at its end taken off, the path becomes "~" and
+    the rest of the path after the home directory when it begins with the home directory, that rest is empty or begins
+    with a character other than a letter, a digit, ".", "_" or "-" (a parenthesis or a colon, for example) and that
+    rest holds no "/", unless the home directory is "/". So the home directory, alone or followed by such a rest, is
+    not replaced by its last component, the user name. Every other path becomes its last component, the part after
+    its last "/" (os.path.basename), which is "" for a path that holds nothing but "/": a path below the home
+    directory, such as <home directory>/x, becomes x, and so does <home directory>)/x."""
     path = path.rstrip("/")
     rest = path[len(home_directory) :]
     in_the_home_directory = path.startswith(home_directory) and re.match(r"[\w.-]", rest) is None
@@ -549,8 +560,9 @@ def ledger_refusals(config: Dict) -> List[str]:
     if status.stdout.strip():
         return [
             "the ledger differs from its last commit in results_checkout; commit it with the run files under"
-            " results_root that its last entry added, or restore it with git checkout, after which the driver judges"
-            " that attempt again"
+            " results_root that its last entry added, by git add and git commit --only of these paths, and do not"
+            " restore it with git checkout: after an end entry the driver would then judge the attempt again without"
+            " its exit status, its signal and whether the driver ended it (section 7)"
         ]
     path = Path(config["results_checkout"]) / config["ledger"]
     lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
@@ -631,7 +643,10 @@ def append_and_commit(
             run_git(results_checkout, "reset", "-q", "--", *paths)
         raise
     if config["push"] and push_now:
-        after_the_last_try = "the next push carries this commit, at the latest the one before the driver ends"
+        after_the_last_try = (
+            "the next push carries this commit; the driver pushes once more when it has gone through the task seeds"
+            " or stopped at one of them, but not when an exception, an interrupt or another signal ends it"
+        )
         push(results_checkout, config["push_target"], after_the_last_try)
 
 
@@ -741,9 +756,12 @@ def kind_of_stop(log_text: str, ended_by_the_driver: bool) -> str:
 
 
 def running_runs(runs_checkout: Path) -> List[int]:
-    """The process ids of the processes whose working directory is ``runs_checkout`` and whose command line names
-    evolve_update_rules.py."""
-    found = []
+    """The process ids of the runs in ``runs_checkout``: of each process whose working directory is ``runs_checkout``
+    and whose command line names evolve_update_rules.py, unless its parent is such a process as well. A process that
+    a run forked keeps the command line and the working directory of the run until it calls exec, as a worker process
+    of the start method spawn does between its fork and its exec, so it is part of that run and not another run; once
+    its parent has ended, it is listed as a run of its own."""
+    parents = {}
     for entry in Path("/proc").iterdir():
         if not entry.name.isdigit() or int(entry.name) == os.getpid():
             continue
@@ -751,10 +769,12 @@ def running_runs(runs_checkout: Path) -> List[int]:
             if Path(os.readlink(entry / "cwd")).resolve() != runs_checkout.resolve():
                 continue
             if b"evolve_update_rules.py" in (entry / "cmdline").read_bytes():
-                found.append(int(entry.name))
+                # the fields of stat after the name of the command, which is in parentheses and may hold parentheses
+                # itself: the state, then the parent
+                parents[int(entry.name)] = int((entry / "stat").read_text().rsplit(")", 1)[1].split()[1])
         except OSError:
             continue
-    return found
+    return [process_id for process_id, parent in parents.items() if parent not in parents]
 
 
 def run_directory_of(config: Dict, task_seed: int) -> Path:
@@ -985,8 +1005,8 @@ def end_attempt(config: Dict, task_seed: int, attempt_number: int, result: Dict,
         consequence = "its finished run is excluded" if result["outcome"] == "excluded" else "it is a stop of kind (b)"
         files = "1 file" if len(changed) == 1 else f"{len(changed)} files"
         print(
-            f"task seed {task_seed}: {files} changed during the attempt, so {consequence}; the cause is removed before"
-            f" the rerun: {changed}",
+            f"task seed {task_seed}: {files} changed during the attempt, so {consequence}; {CAUSE_BEFORE_THE_RERUN};"
+            f" the files: {changed}",
             file=sys.stderr,
         )
         return EXIT_STATUS_FILE_CHANGED
@@ -994,7 +1014,7 @@ def end_attempt(config: Dict, task_seed: int, attempt_number: int, result: Dict,
         kind = "(b)" if result["outcome"] == "stopped_kind_b" else "(a), by the exception at the end of its log"
         print(
             f"task seed {task_seed}: the log of the run holds {CODE_CHANGED_DURING_RUN}, so its code changed while it"
-            f" ran (a stop of kind {kind}); the cause is removed before the rerun",
+            f" ran (a stop of kind {kind}); {CAUSE_BEFORE_THE_RERUN}",
             file=sys.stderr,
         )
         return EXIT_STATUS_FILE_CHANGED
@@ -1067,8 +1087,8 @@ def make_the_runs(config: Dict) -> int:
                 is_rerun = any(attempt["ended"]["outcome"] != "not_started" for attempt in attempts_at_the_commit)
                 if not is_rerun and (Path(config["runs_checkout"]) / run_directory_of(config, task_seed)).exists():
                     print(
-                        f"refused: the run directory of task seed {task_seed} exists before its first attempt at"
-                        " git_commit; it is moved away by hand",
+                        f"refused: the run directory of task seed {task_seed} exists before an attempt at git_commit"
+                        " that is not a rerun; it is moved away by hand",
                         file=sys.stderr,
                     )
                     return EXIT_STATUS_REFUSED
