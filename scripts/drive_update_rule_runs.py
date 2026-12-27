@@ -86,18 +86,22 @@ The driver stops, so that a person examines the attempt before another run start
 refuses (exit status 3), after an attempt during which a file changed or whose log holds the line of the exception
 update_rule_evaluation.CodeChangedDuringRun anywhere, also before a warning or another exception (names_a_code_change;
 exit status 4) and after a stop before the run wrote protocol.json, the stop that a fault of the setup of the runs gives
-every run (exit status 6). Before the driver is started again, the cause of an exclusion or of a change is removed and
-listed in section 8.2 (section 7). During the confirmatory runs, which are made at one commit (below), a cause that only
-a change of a file of the commit of the runs can remove is listed there and not removed: the driver is started again,
-and the stops of the task seed count as above. For the changed files, the driver records before each attempt the state
-(size, modification time and change time, st_ctime_ns, which os.utime cannot set, unlike the modification time; a
-program that may set the system clock can set it back) of every tracked file of runs_checkout and of every file under
-watched_directories outside __pycache__ directories, with the state of protocol.json and summary.json of the run
-directory (with the inode number), and compares it after the attempt. The end entry names every file that changed,
-appeared or disappeared, as checkout/<path> or watched_<i>/<path>. Once the process of an attempt has started, the state
-from before it is written beside its log, as task_seed_<t>_search_seed_<t>_<k>.state.json in log_root, so that an
-attempt judged at the next start is checked as well. Started again, the driver goes on: it makes the rerun after an
-exclusion or a stop and the next task seed after a refused copy.
+every run (exit status 6). Before the driver is started again, the cause of an exclusion, of a change or of a stop
+before protocol.json is removed and listed in section 8.2 (section 7). During the confirmatory runs, which are made at
+one commit (below), a cause that only a change of a file of the commit of the runs can remove is listed there and not
+removed: the driver is started again, and the stops of the task seed count as above. After a refused copy, the copy is
+made by hand as section 6 says, committed with named paths and listed in section 8.2 (section 7). For the changed files,
+the driver records before each attempt the state (size, modification time and change time, st_ctime_ns, which os.utime
+cannot set, unlike the modification time; a program that may set the system clock can set it back) of every tracked
+file of runs_checkout and of every file under watched_directories outside __pycache__ directories, with the state of
+protocol.json and summary.json of the run directory (with the inode number), and compares it after the attempt. The end
+entry names every file that changed, appeared or disappeared, as checkout/<path> or watched_<i>/<path>. Once the
+process of an attempt has started, the state from before it is written beside its log, as
+task_seed_<t>_search_seed_<t>_<k>.state.json in log_root, so that an attempt judged at the next start is checked as
+well. Started again, the driver goes on: it makes the rerun after an exclusion or a stop and the next task seed after a
+refused copy. After the exclusion or the stop that leaves the task seed without a rule (above), its
+LARGEST_STOPS_OF_KIND_B-th stop of kind (b) or its LARGEST_STOPS_OF_KIND_A-th of kind (a), it makes no rerun and goes on
+with the next task seed.
 
 An attempt that the ledger shows as started and not ended (the driver or the machine stopped during it) is judged by
 these rules when the driver starts again; when it started at another commit than git_commit (an attempt of the pilot:
@@ -144,13 +148,20 @@ so the push never stops the driver. When the driver has gone through the task se
 (make_the_runs), it pushes once more and ends with exit status 7 when that push fails and nothing else went wrong; it
 makes no last push when it refuses to start before its first task seed (exit status 2 or 5) or when an exception, an
 interrupt or another signal ends it. In the strings of an entry, every e-mail address (E_MAIL_ADDRESS, also one without
-a domain) is replaced by <e-mail address> and every absolute path (TEXT_ABSOLUTE_PATH: a "/" that follows no letter,
-digit, ".", "_" or "-", as section 6 defines an absolute path) by its last component, or by "~" and the rest of the path
-when the path is the home directory, alone or followed by a rest that holds no "/" and begins with a character other
-than a letter, a digit, ".", "_" or "-" (a parenthesis or a colon, for example); a path below the home directory, such
-as <home directory>/x, is replaced by its last component, x, as in section 6. A home directory that is still left, after
-a letter, a digit, ".", "_" or "-" (-I<home directory>/include, for example), is then replaced by "~" as well. So the
-ledger holds no home directory, no e-mail address that the strings held and no absolute path as section 6 defines it
+a domain) is replaced by <e-mail address>. Then every absolute path (TEXT_ABSOLUTE_PATH: a "/" that follows no letter,
+digit, ".", "_" or "-", up to the next whitespace character or quote, as section 6 defines an absolute path) is
+replaced as last_component says: with every "/" at its end taken off, by "~" and a rest when it ends with the home
+directory and a rest that is empty or begins with a character other than a letter, a digit, ".", "_" or "-" (a
+parenthesis or a colon, for example) and holds no "/", wherever the home directory begins in the path; otherwise by its
+last component. So the home directory is not replaced by its last component, the user name, also after another
+path, as in PATH=/usr/bin:<home directory>; a path below the home directory, such as <home directory>/x, is replaced by
+its last component, x, as in section 6. A home directory that is still left, after a letter, a digit, ".", "_" or "-"
+(-I<home directory>/include, for example), is then replaced by "~" as well, and occurrences of it that overlap (/a/a/a
+holds the home directory /a/a twice) by one "~". Then every e-mail address is replaced by <e-mail address> once more:
+one that the replacement of a path made, such as x@y from x@/y. Last, a home directory that this replacement left
+without a letter, a digit, ".", "_" or "-" after it is replaced by "~" as well; only a home directory that ends with a
+character other than these and "+", such as "~", can be left so. No step writes a "~" when the home directory is "/".
+So the ledger holds no home directory other than "/", no e-mail address and no absolute path as section 6 defines it
 except the rest of a path after a "~" that replaced a home directory, such as /include in -I~/include. A path outside
 the home directory that follows a letter, digit, ".", "_" or "-", such as /usr/include in -I/usr/include, is kept, and
 so is the rest of a path after a whitespace character, where an absolute path ends.
@@ -251,12 +262,16 @@ JUDGED_AT_THE_NEXT_START = "the ledger showed no end of this attempt when the dr
 NOT_STARTED_AT_THE_NEXT_START = (
     "the ledger showed no end of this attempt when the driver was started again, and its process had not started"
 )
-# what becomes of the cause of an exclusion or of a change before the driver is started again (section 7), also after
-# the stop that leaves the task seed without a rule, which no rerun follows
+# what becomes of the cause of an exclusion, of a change or of a stop before protocol.json before the driver is started
+# again (section 7), also after the stop that leaves the task seed without a rule, which no rerun follows
 CAUSE_BEFORE_THE_NEXT_START = (
     "the cause is removed and listed in section 8.2 before the driver is started again (section 7); during the"
     " confirmatory runs, which are made at one commit, a cause that only a change of a file of the commit of the runs"
     " can remove is listed there and not removed, and the driver is started again"
+)
+# what becomes of a finished run whose copy was refused and that the copy did not exclude (section 7)
+COPY_BY_HAND = (
+    "the copy is made by hand as section 6 says, committed with named paths and listed in section 8.2 (section 7)"
 )
 EXIT_STATUS_REFUSED = 2
 EXIT_STATUS_NOT_COPIED = 3
@@ -501,26 +516,55 @@ def push(results_checkout: Path, push_target: str, after_the_last_try: str) -> b
 
 
 def last_component(path: str, home_directory: str) -> str:
-    """The replacement of an absolute path (section 6). Every "/" at the end of the path is taken off first. The path
-    then becomes "~" and the rest of the path after the home directory when it begins with the home directory, that
-    rest is empty or begins with a character other than a letter, a digit, ".", "_" or "-" (a parenthesis or a colon,
-    for example) and that rest holds no "/", unless the home directory is "/". So the home directory, alone or followed
-    by such a rest, is not replaced by its last component, the user name. Otherwise the path becomes its last
-    component, os.path.basename of the path without the "/" at its end: the part after its last "/", which is "" for
-    a path that holds nothing but "/". So a path below the home directory, such as <home directory>/x, becomes x, and
-    so does <home directory>)/x; /srv/alice/ becomes alice."""
+    """The replacement of an absolute path (section 6). Every "/" at the end of the path is taken off first. Unless the
+    home directory is "/", the path then becomes "~" and a rest when it ends with the home directory and that rest: a
+    rest that is empty or begins with a character other than a letter, a digit, ".", "_" or "-" (a parenthesis or a
+    colon, for example) and holds no "/". The home directory may begin the path or follow any of its characters, as in
+    /usr/bin:<home directory> or /mnt<home directory>; since the rest holds no "/", at most one occurrence of the home
+    directory is followed by such a rest. So the home directory, alone or followed by such a rest, is never replaced by
+    its last component, the user name. Every other path becomes its last component, os.path.basename of the path
+    without the "/" at its end: the part after its last "/", which is "" for a path that holds nothing but "/". So
+    <home directory>) becomes ~), and so does /usr/bin:<home directory>); a path below the home directory, such as
+    <home directory>/x, becomes x, and so does <home directory>)/x; /srv/alice/ becomes alice."""
     path = path.rstrip("/")
-    rest = path[len(home_directory) :]
-    in_the_home_directory = path.startswith(home_directory) and re.match(r"[\w.-]", rest) is None
-    if home_directory != os.sep and in_the_home_directory and "/" not in rest:
-        return "~" + rest
+    if home_directory != os.sep:
+        # the rest after the home directory holds no "/", so the home directory ends at the last component of the path
+        at_the_end = re.search(re.escape(home_directory) + r"(?![\w.-])([^/]*)\Z", path)
+        if at_the_end is not None:
+            return "~" + at_the_end[1]
     return os.path.basename(path)
 
 
+def without_the_home_directory(text: str, home_directory: str) -> str:
+    """``text`` with every occurrence of the home directory that no letter, digit, ".", "_" or "-" follows replaced by
+    "~", occurrences that overlap (/a/a/a holds the home directory /a/a twice) by one "~", so that no part of one of
+    them is left; ``text`` itself when the home directory is "/"."""
+    if home_directory == os.sep:
+        return text
+    spans: List[List[int]] = []
+    for occurrence in re.finditer(f"(?={re.escape(home_directory)}(?![\\w.-]))", text):
+        start, end = occurrence.start(), occurrence.start() + len(home_directory)
+        if spans and start < spans[-1][1]:
+            spans[-1][1] = end
+        else:
+            spans.append([start, end])
+    pieces, position = [], 0
+    for start, end in spans:
+        pieces += [text[position:start], "~"]
+        position = end
+    return "".join(pieces) + text[position:]
+
+
 def without_absolute_paths(value, home_directory: Optional[str] = None):
-    """``value`` with every e-mail address in its strings (E_MAIL_ADDRESS) replaced by <e-mail address>, every
-    absolute path (TEXT_ABSOLUTE_PATH) replaced as last_component says and then the home directory, where it is left
-    after a letter, a digit, ".", "_" or "-" (-I<home directory>/include, for example), replaced by "~"."""
+    """``value`` with, in its strings, every e-mail address (E_MAIL_ADDRESS) replaced by <e-mail address>; then every
+    absolute path (TEXT_ABSOLUTE_PATH) replaced as last_component says; then the home directory, where it is left
+    after a letter, a digit, ".", "_" or "-" (-I<home directory>/include, for example), replaced by "~"
+    (without_the_home_directory); then every e-mail address replaced by <e-mail address> once more: one that the
+    replacement of a path made, such as x@y from x@/y; last the home directory replaced by "~" once more where that
+    replacement left it without a letter, a digit, ".", "_" or "-" after it. Only a home directory that ends with a
+    character other than these and "+" can be left so, as /home/x~ is in x/home/x~a@/b. The first replacement of the
+    e-mail addresses leaves none; the second makes no absolute path, since no "/" follows an address that the
+    replacement of a path made; the last replacement of the home directory makes neither."""
     if home_directory is None:
         home_directory = os.path.abspath(os.path.expanduser("~"))
     if isinstance(value, dict):
@@ -533,9 +577,9 @@ def without_absolute_paths(value, home_directory: Optional[str] = None):
     if isinstance(value, str):
         text = E_MAIL_ADDRESS.sub("<e-mail address>", value)
         text = TEXT_ABSOLUTE_PATH.sub(lambda match: last_component(match[0], home_directory), text)
-        if home_directory != os.sep:
-            text = re.sub(re.escape(home_directory) + r"(?![\w.-])", "~", text)
-        return text
+        text = without_the_home_directory(text, home_directory)
+        text = E_MAIL_ADDRESS.sub("<e-mail address>", text)
+        return without_the_home_directory(text, home_directory)
     return value
 
 
@@ -1022,14 +1066,21 @@ def end_attempt(config: Dict, task_seed: int, attempt_number: int, result: Dict,
         )
         return EXIT_STATUS_FILE_CHANGED
     if "publish_exit_status" in result and not run_files:
-        reason = "it is excluded (section 7)" if result["outcome"] == "excluded" else "its copy was refused"
-        print(f"task seed {task_seed}: the run finished, but {reason}: {result['publish_output']}", file=sys.stderr)
+        if result["outcome"] == "excluded":
+            reason = f"it is excluded; {CAUSE_BEFORE_THE_NEXT_START}"
+        else:
+            reason = f"its copy was refused; {COPY_BY_HAND}"
+        output = result["publish_output"]
+        print(
+            f"task seed {task_seed}: the run finished, but {reason}; the output of the copy: {output}", file=sys.stderr
+        )
         return EXIT_STATUS_NOT_COPIED
     # every stop before protocol.json is of kind (b), above
     if result["outcome"] == "stopped_kind_b" and not written["protocol.json"]:
         print(
             f"task seed {task_seed}: the run stopped before it wrote protocol.json, as every run does after a fault of"
-            f" the setup of the runs; the end of its log: {result['last_log_lines'][-3:]}",
+            f" the setup of the runs; {CAUSE_BEFORE_THE_NEXT_START}; the end of its log:"
+            f" {result['last_log_lines'][-3:]}",
             file=sys.stderr,
         )
         return EXIT_STATUS_STOPPED_EARLY
@@ -1073,7 +1124,12 @@ def make_the_runs(config: Dict) -> int:
             if attempts and "ended" not in attempts[-1]:
                 if attempts[-1]["started"]["git_commit"] != config["git_commit"]:
                     print(
-                        f"refused: the last attempt at task seed {task_seed} ran at another commit and has not ended",
+                        f"refused: the last attempt at task seed {task_seed} ran at another commit and has not ended;"
+                        " the driver is started with the configuration of that commit and its run checkout and left to"
+                        " end, so that it judges the attempt, and this is listed in section 8.2; only once that driver"
+                        " has ended is the driver at git_commit started again; if that driver ends again while an"
+                        " attempt of its commit has no end, for a cause that only a change of a file of that commit can"
+                        " remove, no confirmatory run starts and the pre-registration is revised (section 7)",
                         file=sys.stderr,
                     )
                     return EXIT_STATUS_REFUSED

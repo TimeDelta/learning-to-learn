@@ -301,11 +301,15 @@ def test_untracked_names_and_absolute_paths_are_replaced_in_values_and_keys(run_
         (lambda checkouts: "read (/srv/data/file.txt)", []),
         # the name of the untracked file is replaced, the path of the run checkout after a letter is not
         (lambda checkouts: f"notes.md beside x{checkouts.run}/artifacts", ["notes.md"]),
+        # the home directory after a letter, which holds the user name as well: the copy holds a path, so this check
+        # and not that of the user name names it
+        (lambda checkouts: f"x{checkouts.home}/.cache", []),
     ],
     ids=[
         "the_run_checkout_after_a_letter",
         "an_absolute_path_in_parentheses",
         "an_untracked_name_and_the_run_checkout_after_a_letter",
+        "the_home_directory_after_a_letter",
     ],
 )
 def test_a_string_that_still_holds_a_path_after_the_replacement_is_refused(
@@ -322,6 +326,82 @@ def test_a_string_that_still_holds_a_path_after_the_replacement_is_refused(
         f"refused: {RUN_NAME}: protocol.json: the string at note {still_holds}",
         f"refused: {RUN_NAME}: summary.json: the string at protocol.note {still_holds}",
     ]
+
+
+def test_the_home_directory_at_the_end_of_a_longer_path_becomes_a_tilde_and_not_the_user_name(
+    run_files, checkouts, tmp_path
+):
+    home = checkouts.home
+    run_files.protocol["notes"] = {
+        "path": f"PATH=/usr/bin:{home}",
+        "parenthesis": f"/usr/bin:{home})",
+        "comma": f"/a,{home}",
+        "below": f"/usr/bin:{home}/notes",
+        f"/srv:{home}": "a key",
+    }
+    run_directory = write_run(tmp_path / "run", run_files)
+    destination = checkouts.results / "runs" / RUN_NAME
+    assert copy_run_files.main(run_arguments(run_directory, destination.parent, checkouts)) == 0
+    committed = json.loads(gzip.decompress((destination / "protocol.json.gz").read_bytes()))
+    assert committed["notes"] == {"path": "PATH=~", "parenthesis": "~)", "comma": "~", "below": "notes", "~": "a key"}
+
+
+@pytest.mark.parametrize(
+    "note, untracked_files",
+    [
+        # the name of an untracked file is a component of the home directory, the user name its last component
+        ("/home/someone", ["home"]),
+        ("PATH=/usr/bin:/home/someone", ["home"]),
+        ("cache in (/home/someone)", ["home"]),
+        # the name of an untracked file overlaps the home directory
+        ("x/home/someone", ["x/home"]),
+    ],
+)
+def test_a_replacement_that_leaves_the_user_name_of_the_home_directory_is_refused(
+    note, untracked_files, run_files, checkouts, tmp_path, capsys, monkeypatch
+):
+    monkeypatch.setenv("HOME", "/home/someone")
+    for code in (run_files.protocol["code"], run_files.summary["code_at_end"]):
+        code["git_untracked_files"] = untracked_files
+    run_files.protocol["note"] = note
+    run_directory = write_run(tmp_path / "run", run_files)
+    assert copy_run_files.main(run_arguments(run_directory, checkouts.results / "runs", checkouts)) == 2
+    assert not (checkouts.results / "runs").exists()
+    holds = "holds the last component of the home directory, which the string held only inside the home directory"
+    assert capsys.readouterr().err.splitlines() == [
+        f"refused: {RUN_NAME}: protocol.json: the replacement of the string at note {holds}",
+        f"refused: {RUN_NAME}: summary.json: the replacement of the string at protocol.note {holds}",
+    ]
+
+
+def test_a_key_whose_replacement_leaves_the_user_name_is_named_as_a_path(monkeypatch):
+    monkeypatch.setenv("HOME", "/home/someone")
+    check = copy_run_files.PathCheck([], [{"git_untracked_files": ["home"]}])
+    parsed = {"notes": {"/home/someone": "a key that holds the home directory"}}
+    with pytest.raises(copy_run_files.Refused) as refusal:
+        copy_run_files.committed_copy("protocol.json", json.dumps(parsed).encode(), parsed, check)
+    assert str(refusal.value) == (
+        "the replacement of the string at notes.<path> holds the last component of the home directory, which the"
+        " string held only inside the home directory"
+    )
+
+
+def test_only_a_user_name_that_the_string_held_only_inside_the_home_directory_counts(monkeypatch):
+    monkeypatch.setenv("HOME", "/home/someone")
+    check = copy_run_files.PathCheck([], [{"git_untracked_files": ["home"]}])
+    for text in ("/home/someone", "x/home/someone:/home/someone", "/home/someone/someone.d"):
+        assert check.leaves_the_user_name(text, check.replaced(text)), text
+    # the user name outside the home directory, which the copy may hold as the string of the run does
+    for text in ("/home/someone and someone", "/srv/someone:/home/someone", "/home/someone/someone"):
+        assert not check.leaves_the_user_name(text, check.replaced(text)), text
+    # the replacement holds no user name or holds it only in the texts that the replacement wrote
+    assert not check.leaves_the_user_name("/home/someone/x", "x")
+    monkeypatch.setenv("HOME", "/home/untracked")
+    check = copy_run_files.PathCheck([], [{"git_untracked_files": ["home", "untracked"]}])
+    assert check.replaced("/home/untracked") == "untracked file 1/untracked file 2"
+    assert not check.leaves_the_user_name("/home/untracked", "untracked file 1/untracked file 2")
+    monkeypatch.setenv("HOME", "/")
+    assert not copy_run_files.PathCheck([], []).leaves_the_user_name("/someone", "someone")
 
 
 def missing(name):
@@ -704,11 +784,32 @@ def test_an_untracked_name_is_found_and_replaced_only_as_a_whole_name(path_check
         ("/home/alice_old", "alice_old"),
         ("/home/alice/notes", "notes"),
         ("/srv/alice", "alice"),
+        ("/srv/alice/", "alice"),
+        ("/home/alice)/notes", "notes"),
+        ("/", ""),
+        # the home directory at the end of a path that begins before it: the last component would be the user name
+        ("/usr/bin:/home/alice", "~"),
+        ("/usr/bin:/home/alice)", "~)"),
+        ("/usr/bin:/home/alice:", "~:"),
+        ("/usr/bin:/home/alice/", "~"),
+        ("/a,/home/alice", "~"),
+        ("/a;/home/alice", "~"),
+        ("/mnt/home/alice", "~"),
+        ("/home/alice/home/alice", "~"),
+        ("/usr/bin:/home/alicebob", "alicebob"),
+        ("/usr/bin:/home/alice:/usr/local/bin", "bin"),
+        ("/usr/bin:/home/alice)/notes", "notes"),
     ],
 )
 def test_the_home_directory_becomes_a_tilde_only_where_its_name_ends(path, replacement, monkeypatch):
     monkeypatch.setenv("HOME", "/home/alice")
     assert copy_run_files.PathCheck([], []).last_component(path) == replacement
+
+
+def test_no_path_becomes_a_tilde_when_the_home_directory_is_the_root(monkeypatch):
+    monkeypatch.setenv("HOME", "/")
+    check = copy_run_files.PathCheck([], [])
+    assert [check.last_component(path) for path in ("/", "/:x", "/srv/", "/a:/")] == ["", ":x", "srv", "a:"]
 
 
 def test_a_longer_untracked_name_is_replaced_before_a_name_that_begins_it(path_check):
