@@ -46,6 +46,7 @@ from update_rule_records import (
 )
 
 EXPLORATION_RULES = REPOSITORY_ROOT / "results" / "update_rules_exploration" / "rules.json.gz"
+EXPLORATION_NEW_SEARCHES = REPOSITORY_ROOT / "results" / "update_rules_exploration" / "new_searches"
 SCORING_STEPS = 5
 
 
@@ -147,9 +148,18 @@ def test_a_score_record_holds_the_score_as_scored_and_rebuilds_it(genome_config)
         "diverging rule": score_rule(
             scale_learning_rate(seeds["sgd"], 1.0e6), TENSOR_FUNCTION_SETS, problems, SCORING_STEPS
         ),
+        "rule that changes no parameter": score_rule(
+            scale_update(seeds["sgd"], 0.0), TENSOR_FUNCTION_SETS, problems, SCORING_STEPS
+        ),
         "rule that cannot be run": INVALID_SCORE,
     }
     assert scores["tuned seed"].valid and any(scores["diverging rule"].per_problem_diverged)
+    # it ends at the initial validation loss, a log ratio of exactly 0, which is not above it: the rule is invalid
+    # only because it does not lower the validation loss on average
+    unchanged = scores["rule that changes no parameter"]
+    assert unchanged.per_problem_final_validation_log_ratio == [0.0] * len(problems)
+    assert not unchanged.valid and not any(unchanged.per_problem_diverged)
+    assert score_record(unchanged, 0.0)["per_problem_ends_above_initial_validation_loss"] == [False] * len(problems)
     for kind, score in scores.items():
         value = selection_value(score, "final_validation")
         record = score_record(score, value)
@@ -211,14 +221,36 @@ def test_problem_descriptors_change_no_problem_and_no_random_state():
     json.dumps(descriptors, allow_nan=False)
 
 
-def test_the_digests_are_those_of_the_exploration_export():
+def test_the_records_and_digests_are_those_of_the_committed_exploration_record():
+    """Every genome of the exploration's export of the selected rules (rules.json.gz) and every candidate of its new
+    searches (new_searches/*.json.gz), as the exploration wrote them with these functions before they moved here."""
     export = json.loads(gzip.decompress(EXPLORATION_RULES.read_bytes()))
-    first_run = export["runs"][0]
-    assert first_run["rules"]
-    for rule_name, entry in first_run["rules"].items():
-        genome = genome_from_record(entry["genome"])
-        assert content_key_sha256(genome) == entry["content_key_sha256"], rule_name
-        assert genome_record(genome) == entry["genome"], rule_name
+    rule_count = 0
+    for run in export["runs"]:
+        assert run["rules"], run["run"]
+        for rule_name, entry in run["rules"].items():
+            genome = genome_from_record(entry["genome"])
+            assert genome_record(genome) == entry["genome"], (run["run"], rule_name)
+            assert content_key_sha256(genome) == entry["content_key_sha256"], (run["run"], rule_name)
+            assert describe_update_rule(genome) == entry["rule"], (run["run"], rule_name)
+            rule_count += 1
+    new_search_paths = sorted(EXPLORATION_NEW_SEARCHES.glob("*.json.gz"))
+    candidate_count = 0
+    for path in new_search_paths:
+        new_search = json.loads(gzip.decompress(path.read_bytes()))
+        assert new_search["candidates"], path.name
+        for entry in new_search["candidates"]:
+            genome = genome_from_record(entry["genome"])
+            assert genome_record(genome) == entry["genome"], (path.name, entry["index"])
+            assert structure_signature_sha256(genome) == entry["structure_signature_sha256"], (
+                path.name,
+                entry["index"],
+            )
+            assert describe_update_rule(genome) == entry["rule"], (path.name, entry["index"])
+            assert rule_complexity(genome) == entry["complexity"], (path.name, entry["index"])
+            candidate_count += 1
+    # the counts of the record: 23 runs with 506 selected rules, and 20 new searches with 200 candidates
+    assert (len(export["runs"]), rule_count, len(new_search_paths), candidate_count) == (23, 506, 20, 200)
 
 
 def test_the_module_imports_neither_the_search_nor_a_script():

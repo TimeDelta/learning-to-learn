@@ -43,8 +43,8 @@ SCORE_RECORD_KEYS = (
 # Genomes as JSON
 # --------------------------------------------------------------------------------------------------
 def genome_record(genome) -> Dict:
-    """Everything a pickled ``UpdateRuleGenome`` holds, as JSON: key, fitness, the nodes and connections in their
-    order in the genome, and the attributes outside the genes (``update_rule_graph.SEED_RECORD_ATTRIBUTES`` and
+    """Everything a pickled ``UpdateRuleGenome`` holds, as JSON: its key and fitness, its nodes and connections in
+    their order in the genome and its attributes outside the genes (``update_rule_graph.SEED_RECORD_ATTRIBUTES`` and
     ``UPDATE_SCALE_ATTRIBUTE``)."""
     attributes = {name: value for name, value in vars(genome).items() if name not in GENOME_FIELDS}
     unknown_attributes = set(attributes) - set(urg.SEED_RECORD_ATTRIBUTES) - {urg.UPDATE_SCALE_ATTRIBUTE}
@@ -166,10 +166,10 @@ def largest_validation_hessian_eigenvalue(problem) -> float:
 
 
 def problem_descriptor(problem, index_in_family: int) -> Dict:
-    """Family, index in the family, initial validation loss and, by family: the input dimension of a TS or a
-    mixture problem, the largest eigenvalue of the Hessian of the validation loss at the initial parameters of a TS
-    problem, and the dimension and the largest eigenvalue of the Hessian of the training loss of an LS problem
-    (``details``)."""
+    """Family, index in the family and initial validation loss of ``problem`` and, where its ``details`` hold one,
+    its input dimension (TS, mixture and streaming noisy regression problems). A TS problem adds the largest
+    eigenvalue of the Hessian of the validation loss at the initial parameters; an LS problem adds the dimension and
+    the largest eigenvalue of the Hessian of the training loss (from ``details``)."""
     descriptor = {
         "family": problem.family,
         "index_in_family": index_in_family,

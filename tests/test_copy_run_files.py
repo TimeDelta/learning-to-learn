@@ -195,13 +195,27 @@ def test_a_clean_run_is_copied_compressed_with_gzip_and_described_by_its_manifes
 
 
 def the_sha256_of_the_files_of(run_directory: Path) -> Dict:
-    """The three SHA-256 of candidates.json.gz for the files in ``run_directory``, null for a missing rules.pkl."""
-    rules_path = run_directory / "rules.pkl"
+    """The three SHA-256 of candidates.json.gz, under the keys that evolve_update_rules.py writes, for the files in
+    ``run_directory``; null for a missing file, such as a missing rules.pkl."""
     return {
-        "protocol_json_sha256": sha256((run_directory / "protocol.json").read_bytes()),
-        "selection_json_sha256": sha256((run_directory / "selection.json").read_bytes()),
-        "rules_pkl_sha256": sha256(rules_path.read_bytes()) if rules_path.is_file() else None,
+        key: sha256((run_directory / name).read_bytes()) if (run_directory / name).is_file() else None
+        for key, name in evolve_update_rules.FILE_NAME_BY_CANDIDATES_SHA256_KEY.items()
     }
+
+
+def test_the_names_of_the_files_of_a_run_and_of_the_sha256_keys_are_those_of_the_search():
+    assert copy_run_files.FILE_NAME_BY_CANDIDATES_SHA256_KEY == evolve_update_rules.FILE_NAME_BY_CANDIDATES_SHA256_KEY
+    assert set(copy_run_files.FILE_NAME_BY_CANDIDATES_SHA256_KEY) < set(evolve_update_rules.CANDIDATES_KEYS)
+    assert copy_run_files.CANDIDATES_FILE_NAME == evolve_update_rules.CANDIDATES_FILE_NAME
+    assert copy_run_files.RULES_FILE_NAME == evolve_update_rules.RULES_FILE_NAME
+    assert copy_run_files.PER_PROBLEM_FILE_NAME == evolve_update_rules.PER_PROBLEM_FILE_NAME
+    assert copy_run_files.JSON_FILE_NAMES == (
+        evolve_update_rules.PROTOCOL_FILE_NAME,
+        evolve_update_rules.SELECTION_FILE_NAME,
+        evolve_update_rules.SUMMARY_FILE_NAME,
+    )
+    copied_or_listed = copy_run_files.RUN_FILE_NAMES + copy_run_files.OPTIONAL_RUN_FILE_NAMES
+    assert sorted(copied_or_listed + (copy_run_files.RULES_FILE_NAME,)) == sorted(evolve_update_rules.RUN_FILE_NAMES)
 
 
 def with_a_candidates_file(**changes):
@@ -262,13 +276,32 @@ def test_a_run_with_a_candidates_file_is_copied_with_it_and_restored(
         assert (restored / name).read_bytes() == (run_directory / name).read_bytes()
 
 
+# the text that evolve_update_rules.py records for an error whose message names an absolute path
+ERROR_THAT_NAMED_A_PATH = evolve_update_rules._error_text(
+    FileNotFoundError(errno.ENOENT, "No such file or directory", "/srv/runs/run_1/scratch/problems.json")
+)
+
+
 @pytest.mark.parametrize(
     "change_directory",
     [
         with_a_candidates_file(recording_error="RuntimeError: the record failed", methods={}),
         with_a_candidates_file(selection_problem_set=None, problem_families_by_set=None, methods={}),
+        with_a_candidates_file(
+            recording_error="PermissionError: [Errno 13] Permission denied: 'rules.pkl'", rules_pkl_sha256=None
+        ),
+        with_a_candidates_file(
+            recording_error="OSError: the disk failed", protocol_json_sha256=None, selection_json_sha256=None
+        ),
+        with_a_candidates_file(recording_error=ERROR_THAT_NAMED_A_PATH),
     ],
-    ids=["a_recording_error", "entries_that_were_not_computed"],
+    ids=[
+        "a_recording_error",
+        "entries_that_were_not_computed",
+        "a_sha256_that_the_run_could_not_compute",
+        "two_sha256_that_the_run_could_not_compute",
+        "an_error_whose_message_named_an_absolute_path",
+    ],
 )
 def test_a_candidates_file_that_records_an_error_is_committed(change_directory, run_files, checkouts, tmp_path, capsys):
     run_directory = write_run(tmp_path / "run", run_files)
@@ -818,6 +851,18 @@ RUN_REFUSALS = {
         None,
         a_candidates_file_that_names_the_rules_of_a_run_without_rules_pkl,
         f"{CANDIDATES}: it names rules_pkl_sha256, but the run directory holds no rules.pkl",
+    ),
+    "a_candidates_file_with_an_empty_recording_error_without_the_sha256_of_the_rules": (
+        {},
+        None,
+        with_a_candidates_file(recording_error="", rules_pkl_sha256=None),
+        f"{CANDIDATES}: rules_pkl_sha256 is not a SHA-256 of 64 lowercase hexadecimal digits",
+    ),
+    "a_candidates_file_that_records_an_error_and_names_other_rules": (
+        {},
+        None,
+        with_a_candidates_file(recording_error="RuntimeError: the record failed", rules_pkl_sha256="0" * 64),
+        f"{CANDIDATES}: rules_pkl_sha256 is not the SHA-256 of rules.pkl of the run",
     ),
     "a_commit_that_the_run_checkout_does_not_hold": (
         {"git_commit": "f" * 40},

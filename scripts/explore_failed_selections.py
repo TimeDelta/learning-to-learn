@@ -29,9 +29,11 @@ export-rules RUN_DIRECTORY ... --output FILE
     outcomes on every selection problem of the pickled genome, bit for bit. A run directory that holds
     candidates.json.gz (a run of a commit of evolve_update_rules.py that writes it; the committed runs have none)
     is also checked against the run's own files (``check_candidates_file``): the file must name the SHA-256 of the
-    run's rules.pkl and, unless it records an error, hold the genome JSON of every rule of rules.pkl as the selected
-    candidate of its method. Writes nothing when a check fails. ``genome_record``, ``genome_from_record`` and the
-    other JSON records come from update_rule_records.py, which evolve_update_rules.py uses as well.
+    run's rules.pkl and, unless it records an error, name the methods of rules.pkl in their order and hold the
+    genome JSON of every rule of rules.pkl as the selected candidate of its method. A file that records an error
+    may hold null for that SHA-256, when the run could not compute it. Writes nothing when a check fails.
+    ``genome_record``, ``genome_from_record`` and the other JSON records come from update_rule_records.py, which
+    evolve_update_rules.py uses as well.
 
 rescore RUN_DIRECTORY ... --rules FILE --output FILE
     Scores every rule of each run (from the export FILE) on the run's meta-training, selection and held-out
@@ -42,7 +44,7 @@ rescore RUN_DIRECTORY ... --rules FILE --output FILE
     the batched one. Writes the per-problem outcomes (final validation log ratio and divergence flag) of every rule
     on the meta-training and selection problems, the results of the checks, the grid-tuned seed rules whose
     structure signature the constants_only rule has and the descriptors of every problem of the three sets
-    (``problem_descriptor``).
+    (``update_rule_records.problem_descriptors``).
 
 scale RUN_DIRECTORY ... --rules FILE --output FILE [--factors F ...] [--methods NAME ...]
     Scores ``update_rule_graph.scale_update(rule, f)`` of the chosen rules at every factor f on the meta-training
@@ -396,14 +398,21 @@ def check_candidates_file(run_directory: str, rules_path: str, pickled_rules: Di
     """When the run directory holds candidates.json.gz (``evolve_update_rules.CANDIDATES_FILE_NAME``): raise
     RuntimeError unless the file names the SHA-256 of the run's own rules.pkl and, when it records no error, names
     the methods of rules.pkl in their order and holds the genome JSON of each rule of rules.pkl as the selected
-    candidate of its method. A run directory without the file, as every committed run, is not checked."""
+    candidate of its method. A file that records an error holds no candidate and may hold null for the SHA-256 of
+    rules.pkl, which the run then could not compute; only a SHA-256 that it names is checked, and a line says that
+    its candidates are not checked. A run directory without the file, as every committed run, is not checked."""
     candidates_path = os.path.join(run_directory, eur.CANDIDATES_FILE_NAME)
     if not os.path.exists(candidates_path):
         return
     candidates = read_json_file(candidates_path)
-    if candidates["rules_pkl_sha256"] != file_sha256(rules_path):
-        raise RuntimeError(f"{run_directory}: {eur.CANDIDATES_FILE_NAME} names the SHA-256 of another rules.pkl")
-    if candidates["recording_error"] is not None:
+    recording_error, rules_sha256 = candidates["recording_error"], candidates["rules_pkl_sha256"]
+    # null with a recorded error: the run could not compute the SHA-256
+    if (rules_sha256 is not None or recording_error is None) and rules_sha256 != file_sha256(rules_path):
+        raise RuntimeError(
+            f"{run_directory}: {eur.CANDIDATES_FILE_NAME} does not name the SHA-256 of the rules.pkl of the run"
+        )
+    if recording_error is not None:
+        print(f"{run_name(run_directory)}: {eur.CANDIDATES_FILE_NAME} records an error; its candidates are not checked")
         return
     if list(candidates["methods"]) != list(pickled_rules):
         raise RuntimeError(f"{run_directory}: {eur.CANDIDATES_FILE_NAME} and rules.pkl name other methods")

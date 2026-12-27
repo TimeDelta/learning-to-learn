@@ -163,7 +163,9 @@ logs their names (``files_of_an_earlier_run``). All JSON files write a missing n
     ``training_loss_largest_hessian_eigenvalue`` (from its ``details``). They are computed from the drawn problems
     alone, before any rule is scored; they draw no random number and change no problem.
     ``problem_descriptors_error``: null, or the type and the message of the error that describing the problems
-    raised; ``problem_descriptors`` is then null. The run does not stop for this error.
+    raised, with every absolute path in the message replaced by its last component or, when that component holds
+    the user name, by "~" (``_error_text``); ``problem_descriptors`` is then null. The run does not stop for this
+    error.
     ``steps_without_sample_reuse``: the largest number of steps in which no streaming problem uses a training
     sample twice (null without streaming problems); ``largest_horizon_steps``.
     ``code``: ``git_commit``, ``git_changed_tracked_files``, ``git_untracked_files`` (empty outside a git
@@ -234,21 +236,21 @@ and ``summary.json`` hold its SHA-256.
 ``candidates.json.gz``, written after ``rules.pkl`` and before any held-out problem is scored, as gzipped JSON
 (``write_gzipped_json``: the same content gives the same bytes):
     ``protocol_json_sha256``, ``selection_json_sha256`` and ``rules_pkl_sha256``: the SHA-256 of the three files
-    as the run wrote them. A committed copy of a file whose strings scripts/copy_run_files.py replaced has other
-    bytes; the link from these SHA-256 to that copy is the ``original_sha256`` of the file's entry in the
-    manifest.json of the copy.
-    ``recording_error``: null, or the type and the message of the error that building or writing the record
-    raised. The run does not stop for this error: the file then holds the three SHA-256 and an empty ``methods``,
-    and the other keys as far as they were computed (null otherwise); when even this file cannot be written, the
-    run goes on without it.
+    as the run wrote them; each is computed on its own and is null for a file that could not be read. A committed
+    copy of a file whose strings scripts/copy_run_files.py replaced has other bytes; the link from these SHA-256 to
+    that copy is the ``original_sha256`` of the file's entry in the manifest.json of the copy.
+    ``recording_error``: null, or the type and the message of the first error that computing a SHA-256 or building
+    or writing the record raised, written as ``problem_descriptors_error`` is. The run does not stop for this error:
+    the file then holds an empty ``methods`` and the other keys as far as they were computed (null otherwise). When
+    even this file cannot be written, the run goes on without it.
     ``selection_problem_set`` (as in ``selection.json``) and ``problem_families_by_set``: the family of every
     problem of ``meta_training`` and of the selection problem set, in the order of ``problem_digests``, which is
     the order of every per-problem list below.
     ``methods``: the methods of ``selection.json["methods"]``, in its order, each with ``method``, ``seed_rule``,
     ``search_mode``, ``selected_candidate_index`` and ``candidates``. A method that handed over no candidate has
-    no entry, as in ``selection.json``: an evolution without a valid rule, for which
-    ``summary.json["evolutions"]`` gives ``candidate_count_handed_to_selection`` 0, and the random search of a seed
-    rule that ran no trial, for which ``summary.json["random_search"]["by_seed_rule"]`` gives ``rules_run`` 0.
+    no entry, as in ``selection.json``: an evolution without a valid rule (``summary.json["evolutions"]`` gives it
+    ``candidate_count_handed_to_selection`` 0) and the random search of a seed rule that ran no trial
+    (``summary.json["random_search"]["by_seed_rule"]`` gives it ``rules_run`` 0).
     ``candidates``: every candidate that the method handed over, in hand-over order (the order of
     ``selection_values``), each with ``index``, ``order_of_appearance``, ``genome``, ``rule``
     (``describe_update_rule``), ``complexity``, ``is_structurally_new``, ``structure_signature`` and
@@ -3008,9 +3010,28 @@ class MetaTrainingSearches:
     handed_over_by_rule_name: Dict[str, List[ScoredRule]]
 
 
+# An absolute path that names a file or a directory in the text of an error: one "/" or more at the start of the text or
+# after a character that is not a letter, a digit, ".", "_" or "-", then one of these characters or "~" and the rest up
+# to the next whitespace character or quote. scripts/copy_run_files.py refuses to commit a text that holds a "/" in such
+# a place followed by such a character (NAMED_ABSOLUTE_PATH there).
+ABSOLUTE_PATH_IN_A_TEXT = re.compile(r"(?<![\w.-])/+[\w.~-][^\s\"']*")
+
+
 def _error_text(error: Exception) -> str:
-    """The type and the message of ``error``, as protocol.json and candidates.json.gz record an error."""
-    return f"{type(error).__name__}: {error}"
+    """The type and the message of ``error``, as protocol.json and candidates.json.gz record an error. Every absolute
+    path in it (``ABSOLUTE_PATH_IN_A_TEXT``) is replaced by its last component, or by "~" when that component holds
+    the last component of the home directory (the user name) as a whole name. The text then holds no absolute path:
+    it names no directory of the machine and holds the user name only where the message holds it outside a path."""
+    user_name = os.path.basename(os.path.abspath(os.path.expanduser("~")))
+    user_name_as_a_whole_name = re.compile(rf"(?<![\w.-]){re.escape(user_name)}(?![\w.-])") if user_name else None
+
+    def replacement(path: re.Match) -> str:
+        last_component = os.path.basename(path[0].rstrip("/"))
+        if user_name_as_a_whole_name is not None and user_name_as_a_whole_name.search(last_component):
+            return "~"
+        return last_component
+
+    return ABSOLUTE_PATH_IN_A_TEXT.sub(replacement, f"{type(error).__name__}: {error}")
 
 
 def _sha256_by_file_name(output_dir: str, file_names: Sequence[str]) -> Dict[str, Optional[str]]:
@@ -3254,38 +3275,50 @@ def _write_candidates_file(
     method_records: Dict[str, Dict],
     seed_signatures: Iterable[Tuple],
 ) -> None:
-    """Write candidates.json.gz after selection.json and rules.pkl. Recording never stops the run: when building or
-    writing the record raises, a warning is logged and the file holds the text of the error (``recording_error``),
-    an empty ``methods`` and the other keys as far as they were computed (null otherwise); when even that file
-    cannot be written, a warning is logged, a partly written file is removed and the run goes on without it."""
+    """Write candidates.json.gz after selection.json and rules.pkl. Recording never stops the run. Each SHA-256 is
+    computed on its own, so that a file that cannot be read leaves the other two. When a SHA-256 cannot be computed
+    or building or writing the record raises, the file holds the text of the first error (``recording_error``), an
+    empty ``methods`` and the other keys as far as they were computed (null otherwise), and a warning says so. When
+    even that file cannot be written, a partly written file is removed and a warning names both errors and says that
+    the run goes on without the file."""
     path = os.path.join(output_dir, CANDIDATES_FILE_NAME)
     record: Dict = dict.fromkeys(CANDIDATES_KEYS)
-    try:
-        for key, file_name in FILE_NAME_BY_CANDIDATES_SHA256_KEY.items():
+    error_texts: List[str] = []
+    for key, file_name in FILE_NAME_BY_CANDIDATES_SHA256_KEY.items():
+        try:
             record[key] = file_sha256(os.path.join(output_dir, file_name))
+        except Exception as error:
+            error_texts.append(_error_text(error))
+    try:
         record["selection_problem_set"] = selection_problem_set
         record["problem_families_by_set"] = problem_families_by_set(problem_sets, selection_problem_set)
-        record["methods"] = candidate_records_by_method(
-            searches, selection_scores_by_rule_name, method_records, seed_signatures
-        )
-        write_gzipped_json(path, record)
-        return
+        if not error_texts:
+            record["methods"] = candidate_records_by_method(
+                searches, selection_scores_by_rule_name, method_records, seed_signatures
+            )
+            write_gzipped_json(path, record)
+            return
     except Exception as error:
-        record["recording_error"] = _error_text(error)
-        record["methods"] = {}
-        logger.warning(
-            "the candidates could not be recorded; %s holds the error: %s", CANDIDATES_FILE_NAME, _error_text(error)
-        )
+        error_texts.append(_error_text(error))
+    record["recording_error"] = error_texts[0]
+    record["methods"] = {}
     try:
         write_gzipped_json(path, record)
     except Exception as error:
-        logger.warning(
-            "%s could not be written, the run goes on without it: %s", CANDIDATES_FILE_NAME, _error_text(error)
-        )
         try:
             os.remove(path)
         except OSError:
             pass
+        logger.warning(
+            "the candidates could not be recorded (%s) and %s could not be written, the run goes on without it: %s",
+            record["recording_error"],
+            CANDIDATES_FILE_NAME,
+            _error_text(error),
+        )
+        return
+    logger.warning(
+        "the candidates could not be recorded; %s holds the error: %s", CANDIDATES_FILE_NAME, record["recording_error"]
+    )
 
 
 def _select_rules(

@@ -22,10 +22,11 @@ import numpy as np
 import pytest
 import torch
 import yaml
-from conftest import SMALL_UPDATE_RULE_RUN_ARGUMENTS
+from conftest import SMALL_UPDATE_RULE_RUN_ARGUMENTS, load_script
 
 import evolve_update_rules
 import update_rule_evaluation
+import update_rule_records
 from evolve_update_rules import (
     CANDIDATE_KEYS,
     CANDIDATE_METHOD_KEYS,
@@ -51,7 +52,10 @@ from evolve_update_rules import (
     SUMMARY_FILE_NAME,
     SUMMARY_KEYS,
     TASK_SEED_UPPER_BOUND,
+    MetaTrainingSearches,
+    ScoredRule,
     build_argument_parser,
+    candidate_records_by_method,
     check_horizons,
     code_differences,
     code_expectation,
@@ -69,6 +73,7 @@ from evolve_update_rules import (
     primary_analysis_result,
     primary_analysis_specification,
     problem_digest,
+    problem_families_by_set,
     protocol_arguments,
     resolve_arguments,
     selection_value,
@@ -78,12 +83,17 @@ from update_rule_evaluation import (
     CodeChangedDuringRun,
     FamilyStandardization,
     RuleEvaluator,
+    RuleScore,
     rule_content_key,
 )
 from update_rule_graph import (
     SEED_HYPERPARAMETER_RANGES,
     SEED_RULES,
     build_seed_genomes,
+    describe_update_rule,
+    rule_complexity,
+    scale_learning_rate,
+    scale_update,
     structure_signature,
     update_scale_of,
 )
@@ -98,6 +108,7 @@ from update_rule_records import (
     SCORE_RECORD_KEYS,
     content_key_sha256,
     genome_from_record,
+    genome_record,
     problem_descriptors,
     rule_score_from_record,
     structure_signature_sha256,
@@ -980,6 +991,183 @@ def test_the_protocol_describes_every_drawn_problem_in_the_order_of_its_digests(
     )
 
 
+def test_every_recorded_candidate_has_the_outcomes_of_its_own_genome(run_files):
+    """Every genome of candidates.json.gz, built again from its record and scored again on the meta-training problems
+    and on the selection problems, has the per-problem outcomes and the validity of its own two score records."""
+    protocol, candidates = run_files["protocol"], run_files["candidates"]
+    arguments = protocol["arguments"]
+    problem_sets = draw_problem_sets(
+        arguments["training_families"],
+        arguments["held_out_families"],
+        arguments["meta_training_problems"],
+        arguments["selection_problems"],
+        arguments["held_out_problems"],
+        arguments["retuning_problems"],
+        protocol["task_seed"],
+    )
+    entries = [
+        (name, candidate) for name, method in candidates["methods"].items() for candidate in method["candidates"]
+    ]
+    genomes = [genome_from_record(candidate["genome"]) for _, candidate in entries]
+    for record_name, set_name in (
+        ("meta_training", "meta_training"),
+        ("selection", candidates["selection_problem_set"]),
+    ):
+        problems = problem_sets[set_name].problems
+        assert [problem_digest(problem) for problem in problems] == protocol["problem_sets"][set_name][
+            "problem_digests"
+        ]
+        with RuleEvaluator(problems, arguments["steps"], 1, arguments["scoring_path"]) as evaluator:
+            scores = evaluator.score_many(genomes)
+        for (name, candidate), score in zip(entries, scores):
+            record = candidate[record_name]
+            place = (name, candidate["index"], record_name)
+            assert per_problem_score_vector(score) == _recorded_score_vector(record), place
+            assert score.per_problem_diverged == record["per_problem_diverged"], place
+            assert score.valid == record["valid"], place
+
+
+def test_problem_families_by_set_gives_the_families_of_each_set_in_the_order_of_its_problems():
+    def problem_set(families):
+        return argparse.Namespace(problems=[argparse.Namespace(family=family) for family in families])
+
+    teacher_student, least_squares = TRAINING_FAMILIES
+    problem_sets = {
+        "meta_training": problem_set([teacher_student, teacher_student, least_squares]),
+        "selection": problem_set([least_squares, teacher_student]),
+        "held_out": problem_set([least_squares]),
+    }
+    assert problem_families_by_set(problem_sets, "selection") == {
+        "meta_training": [teacher_student, teacher_student, least_squares],
+        "selection": [least_squares, teacher_student],
+    }
+    assert list(problem_families_by_set(problem_sets, "selection")) == ["meta_training", "selection"]
+    assert problem_families_by_set(problem_sets, "meta_training") == {
+        "meta_training": [teacher_student, teacher_student, least_squares]
+    }
+
+
+def _score_of_two_problems(offset, valid=True):
+    """A score on two problems in which every value depends on ``offset``."""
+    return RuleScore(
+        valid=valid,
+        final_validation_log_ratio=-1.5 - offset,
+        training_area_log_ratio=-offset,
+        per_problem_final_validation_log_ratio=[-1.0 - offset, -2.0 - offset],
+        per_problem_training_area_log_ratio=[-offset, -2.0 * offset],
+        validation_area_log_ratio=-3.0 * offset,
+        final_training_log_ratio=-4.0 * offset,
+        per_problem_validation_area_log_ratio=[-3.0 * offset, -5.0 * offset],
+        per_problem_final_training_log_ratio=[-4.0 * offset, -6.0 * offset],
+        per_problem_diverged=[False, not valid],
+        family_means={"least_squares": {field_name: -offset for field_name in SCORE_FIELDS}},
+    )
+
+
+def test_the_record_of_each_handed_over_candidate_holds_its_own_genome_and_its_own_scores(seed_signatures):
+    """candidate_records_by_method on two methods whose candidates differ in every recorded value: entry i of a
+    method holds the genome, the order and the meta-training score of scored rule i and selection score i."""
+    seeds = build_seed_genomes(load_neat_config().genome_config)
+    grid_candidates = []
+    for factor in (0.3, 1.0, 3.0):
+        genome = scale_learning_rate(seeds["adam"], factor)
+        genome.seed_name, genome.learning_rate_factor = "adam", factor
+        grid_candidates.append(genome)
+    evolution_candidates = [scale_update(seeds[name], 0.5) for name in ("sgd", "momentum", "rmsprop")]
+    handed_over = {
+        "adam": [
+            ScoredRule(0.1 * index, 2 - index, genome, _score_of_two_problems(index))
+            for index, genome in enumerate(grid_candidates)
+        ],
+        "evolved": [
+            ScoredRule(1.0 + index, 7 * index + 3, genome, _score_of_two_problems(10 + index, valid=index != 2))
+            for index, genome in enumerate(evolution_candidates)
+        ],
+    }
+    selection_scores = {
+        name: [_score_of_two_problems(20 + 3 * place + index) for index in range(3)]
+        for place, name in enumerate(handed_over)
+    }
+    method_records = {
+        "adam": {
+            "method": "learning_rate_grid",
+            "seed_rule": "adam",
+            "search_mode": None,
+            "selected_candidate_index": 1,
+            "selection_values": [5.0, 4.0, 6.0],
+        },
+        "evolved": {
+            "method": "evolution",
+            "seed_rule": None,
+            "search_mode": "structure_and_constants",
+            "selected_candidate_index": 2,
+            "selection_values": [9.0, 8.5, 8.0],
+        },
+    }
+
+    def searches(candidates_by_rule_name, handed_over_by_rule_name):
+        return MetaTrainingSearches(
+            seed_tuning=None,
+            random_search=None,
+            evolution_records={},
+            candidates_by_rule_name=candidates_by_rule_name,
+            method_by_rule_name={"adam": ("learning_rate_grid", "adam"), "evolved": ("evolution", None)},
+            handed_over_by_rule_name=handed_over_by_rule_name,
+        )
+
+    candidates = {
+        name: [scored_rule.genome for scored_rule in scored_rules] for name, scored_rules in handed_over.items()
+    }
+    methods = candidate_records_by_method(
+        searches(candidates, handed_over), selection_scores, method_records, seed_signatures
+    )
+    assert list(methods) == ["adam", "evolved"]
+    for name, method in methods.items():
+        method_record = method_records[name]
+        assert tuple(method) == CANDIDATE_METHOD_KEYS
+        for key in ("method", "seed_rule", "search_mode", "selected_candidate_index"):
+            assert method[key] == method_record[key], (name, key)
+        assert [candidate["index"] for candidate in method["candidates"]] == [0, 1, 2]
+        for index, (candidate, scored_rule) in enumerate(zip(method["candidates"], handed_over[name])):
+            genome, place = scored_rule.genome, (name, index)
+            assert tuple(candidate) == CANDIDATE_KEYS, place
+            assert candidate["order_of_appearance"] == scored_rule.order_of_appearance, place
+            assert candidate["genome"] == genome_record(genome), place
+            assert candidate["rule"] == describe_update_rule(genome), place
+            assert candidate["complexity"] == rule_complexity(genome), place
+            assert candidate["is_structurally_new"] == is_structurally_new(genome, seed_signatures), place
+            assert candidate["structure_signature"] == structure_signature(genome), place
+            assert candidate["structure_signature_sha256"] == structure_signature_sha256(genome), place
+            assert candidate["content_key"] == rule_content_key(genome), place
+            assert candidate["content_key_sha256"] == content_key_sha256(genome), place
+            meta_training_record = update_rule_records.score_record(scored_rule.score, scored_rule.selection_value)
+            assert candidate["meta_training"] == meta_training_record, place
+            selection_value_of_candidate = method_record["selection_values"][index]
+            selection_record = update_rule_records.score_record(
+                selection_scores[name][index], selection_value_of_candidate
+            )
+            assert candidate["selection"] == selection_record, place
+    # no two candidates share one of these values, so an entry that held a value of another candidate fails above
+    for key in ("order_of_appearance", "genome", "rule", "content_key_sha256", "meta_training", "selection"):
+        values = [json.dumps(candidate[key]) for method in methods.values() for candidate in method["candidates"]]
+        assert len(set(values)) == len(values) == 6, key
+
+    with pytest.raises(RuntimeError, match="adam: the kept scored rules are not the candidates in their order"):
+        candidate_records_by_method(
+            searches({**candidates, "adam": candidates["adam"][::-1]}, handed_over),
+            selection_scores,
+            method_records,
+            seed_signatures,
+        )
+    with pytest.raises(RuntimeError, match="evolved: 2 kept scored rules, 3 candidates, 3 selection scores and 3"):
+        candidate_records_by_method(
+            searches(candidates, {**handed_over, "evolved": handed_over["evolved"][:2]}),
+            selection_scores,
+            method_records,
+            seed_signatures,
+        )
+
+
 # --------------------------------------------------------------------------------------------------
 # Process state
 # --------------------------------------------------------------------------------------------------
@@ -1243,8 +1431,11 @@ def test_a_run_whose_problems_cannot_be_described_records_the_error_and_writes_e
     assert candidates["methods"] == _read_gzipped_json(reference_directory / CANDIDATES_FILE_NAME)["methods"]
 
 
+RECORDING_FAILS = "RuntimeError: the record fails in this test"
+
+
 def test_a_run_whose_candidates_cannot_be_recorded_writes_the_error_and_every_other_file_as_before(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, caplog
 ):
     reference_directory, failing_directory = tmp_path / "reference" / "run", tmp_path / "failing" / "run"
     main(SMALLEST_RUN_ARGUMENTS + ["--output-dir", str(reference_directory)])
@@ -1253,7 +1444,11 @@ def test_a_run_whose_candidates_cannot_be_recorded_writes_the_error_and_every_ot
         raise RuntimeError("the record fails in this test")
 
     monkeypatch.setattr(evolve_update_rules, "candidate_records_by_method", recording_fails)
-    summary = main(SMALLEST_RUN_ARGUMENTS + ["--output-dir", str(failing_directory)])
+    with caplog.at_level("WARNING", logger="evolve_update_rules"):
+        summary = main(SMALLEST_RUN_ARGUMENTS + ["--output-dir", str(failing_directory)])
+    assert [record.getMessage() for record in caplog.records if CANDIDATES_FILE_NAME in record.getMessage()] == [
+        f"the candidates could not be recorded; {CANDIDATES_FILE_NAME} holds the error: {RECORDING_FAILS}"
+    ]
     assert sorted(path.name for path in failing_directory.iterdir()) == sorted(RUN_FILE_NAMES)
     reference, failing = _files_of_the_run(reference_directory), _files_of_the_run(failing_directory)
     for name in ("selection", "rules", "per_problem"):
@@ -1263,7 +1458,7 @@ def test_a_run_whose_candidates_cannot_be_recorded_writes_the_error_and_every_ot
     assert _without_keys(failing["summary"], removed) == _without_keys(reference["summary"], removed)
     candidates = _read_gzipped_json(failing_directory / CANDIDATES_FILE_NAME)
     assert tuple(candidates) == CANDIDATES_KEYS
-    assert candidates["recording_error"] == "RuntimeError: the record fails in this test"
+    assert candidates["recording_error"] == RECORDING_FAILS
     assert candidates["methods"] == {}
     for key, file_name in evolve_update_rules.FILE_NAME_BY_CANDIDATES_SHA256_KEY.items():
         assert candidates[key] == file_sha256(failing_directory / file_name), key
@@ -1274,7 +1469,7 @@ def test_a_run_whose_candidates_cannot_be_recorded_writes_the_error_and_every_ot
     )
 
 
-def test_a_run_that_cannot_write_its_candidates_file_goes_on_without_it(tmp_path, monkeypatch):
+def test_a_run_that_cannot_write_its_candidates_file_goes_on_without_it(tmp_path, monkeypatch, caplog):
     def writing_fails_after_a_part(path, value):
         with open(path, "wb") as handle:
             handle.write(b"\x1f\x8b a part of the file")
@@ -1282,7 +1477,15 @@ def test_a_run_that_cannot_write_its_candidates_file_goes_on_without_it(tmp_path
 
     monkeypatch.setattr(evolve_update_rules, "write_gzipped_json", writing_fails_after_a_part)
     directory = tmp_path / "run"
-    summary = main(SMALLEST_RUN_ARGUMENTS + ["--output-dir", str(directory)])
+    with caplog.at_level("WARNING", logger="evolve_update_rules"):
+        summary = main(SMALLEST_RUN_ARGUMENTS + ["--output-dir", str(directory)])
+    # one warning, which says that the run goes on without the file and names both errors: no warning says that the
+    # file holds the error
+    disk_full = "OSError: the disk is full in this test"
+    assert [record.getMessage() for record in caplog.records if CANDIDATES_FILE_NAME in record.getMessage()] == [
+        f"the candidates could not be recorded ({disk_full}) and {CANDIDATES_FILE_NAME} could not be written, the run"
+        f" goes on without it: {disk_full}"
+    ]
     assert sorted(path.name for path in directory.iterdir()) == sorted(set(RUN_FILE_NAMES) - {CANDIDATES_FILE_NAME})
     assert summary["file_sha256_before_the_held_out_problems"] == {
         PROTOCOL_FILE_NAME: file_sha256(directory / PROTOCOL_FILE_NAME),
@@ -1290,6 +1493,177 @@ def test_a_run_that_cannot_write_its_candidates_file_goes_on_without_it(tmp_path
         RULES_FILE_NAME: file_sha256(directory / RULES_FILE_NAME),
         CANDIDATES_FILE_NAME: None,
     }
+
+
+@pytest.fixture(scope="module")
+def smallest_run(tmp_path_factory):
+    """The directory of a run with SMALLEST_RUN_ARGUMENTS and the records as they are."""
+    directory = tmp_path_factory.mktemp("smallest_run") / "run"
+    main(SMALLEST_RUN_ARGUMENTS + ["--output-dir", str(directory)])
+    return directory
+
+
+@pytest.mark.parametrize("unreadable_file", [PROTOCOL_FILE_NAME, RULES_FILE_NAME])
+def test_a_run_that_cannot_read_one_of_its_files_records_the_other_entries_and_the_copy_tool_commits_the_record(
+    unreadable_file, smallest_run, tmp_path, monkeypatch
+):
+    """The first SHA-256 that the run computes of ``unreadable_file`` raises PermissionError: the candidates file holds
+    the error and every other entry it can compute, and nothing else of the run changes."""
+    unreadable = []
+
+    def file_cannot_be_read_once(path):
+        if os.path.basename(path) == unreadable_file and not unreadable:
+            unreadable.append(path)
+            raise PermissionError(13, "Permission denied", str(path))
+        return file_sha256(path)
+
+    monkeypatch.setattr(evolve_update_rules, "file_sha256", file_cannot_be_read_once)
+    directory = tmp_path / "run"
+    main(SMALLEST_RUN_ARGUMENTS + ["--output-dir", str(directory)])
+    assert unreadable == [os.path.join(str(directory), unreadable_file)]
+    assert sorted(path.name for path in directory.iterdir()) == sorted(RUN_FILE_NAMES)
+    reference, run = _files_of_the_run(smallest_run), _files_of_the_run(directory)
+    for name in ("selection", "rules", "per_problem", "protocol"):
+        assert run[name] == reference[name], name
+    candidates = _read_gzipped_json(directory / CANDIDATES_FILE_NAME)
+    sha256_by_key = {
+        key: None if file_name == unreadable_file else file_sha256(directory / file_name)
+        for key, file_name in evolve_update_rules.FILE_NAME_BY_CANDIDATES_SHA256_KEY.items()
+    }
+    assert candidates == {
+        **sha256_by_key,
+        # the path of the file is replaced by its last component
+        "recording_error": f"PermissionError: [Errno 13] Permission denied: '{unreadable_file}'",
+        "selection_problem_set": "meta_training",
+        "problem_families_by_set": {"meta_training": ["least_squares"]},
+        "methods": {},
+    }
+    originals = {name: (directory / name).read_bytes() for name in (PROTOCOL_FILE_NAME, SELECTION_FILE_NAME)}
+    assert load_script("copy_run_files").candidates_file_refusals(candidates, originals, directory) == []
+
+
+def test_a_recorded_error_that_named_the_output_directory_holds_no_path_and_the_copy_tool_commits_the_record(
+    tmp_path, monkeypatch
+):
+    directory = tmp_path / "run"
+
+    def recording_fails(*arguments, **keyword_arguments):
+        raise FileNotFoundError(2, "No such file or directory", str(directory / "scratch" / "genomes.json"))
+
+    monkeypatch.setattr(evolve_update_rules, "candidate_records_by_method", recording_fails)
+    main(SMALLEST_RUN_ARGUMENTS + ["--output-dir", str(directory)])
+    candidates = _read_gzipped_json(directory / CANDIDATES_FILE_NAME)
+    assert candidates["recording_error"] == "FileNotFoundError: [Errno 2] No such file or directory: 'genomes.json'"
+    originals = {name: (directory / name).read_bytes() for name in (PROTOCOL_FILE_NAME, SELECTION_FILE_NAME)}
+    assert load_script("copy_run_files").candidates_file_refusals(candidates, originals, directory) == []
+
+
+def _raising(name, error):
+    """Make the function ``name`` of evolve_update_rules.py raise ``error``."""
+
+    def make_it_raise(monkeypatch):
+        def raising(*arguments, **keyword_arguments):
+            raise error
+
+        monkeypatch.setattr(evolve_update_rules, name, raising)
+
+    return make_it_raise
+
+
+def _with_a_candidate_record_that_json_cannot_hold(monkeypatch):
+    candidate_record = evolve_update_rules.candidate_record
+    monkeypatch.setattr(
+        evolve_update_rules, "candidate_record", lambda *arguments: dict(candidate_record(*arguments), rule={"a set"})
+    )
+
+
+# a failure of a record, the file that records its error and the text of the error
+RECORD_FAILURES = {
+    "a_missing_descriptor": (
+        _raising("problem_descriptors", KeyError("input_dimension")),
+        PROTOCOL_FILE_NAME,
+        "KeyError: 'input_dimension'",
+    ),
+    "a_descriptor_that_cannot_be_computed": (
+        _raising("problem_descriptors", ValueError("the eigenvalue is not finite")),
+        PROTOCOL_FILE_NAME,
+        "ValueError: the eigenvalue is not finite",
+    ),
+    "a_descriptor_error_that_names_a_path": (
+        _raising("problem_descriptors", OSError("cannot read /srv/problems/least_squares/details.json")),
+        PROTOCOL_FILE_NAME,
+        "OSError: cannot read details.json",
+    ),
+    "a_genome_that_cannot_be_recorded": (
+        _raising("genome_record", ValueError("an attribute that the record does not know")),
+        CANDIDATES_FILE_NAME,
+        "ValueError: an attribute that the record does not know",
+    ),
+    "a_score_that_cannot_be_recorded": (
+        _raising("score_record", TypeError("a score without per-problem values")),
+        CANDIDATES_FILE_NAME,
+        "TypeError: a score without per-problem values",
+    ),
+    "a_record_that_json_cannot_hold": (
+        _with_a_candidate_record_that_json_cannot_hold,
+        CANDIDATES_FILE_NAME,
+        "TypeError: Object of type set is not JSON serializable",
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    "make_it_fail, recording_file, error_text", RECORD_FAILURES.values(), ids=list(RECORD_FAILURES)
+)
+def test_an_error_of_any_type_in_a_record_is_recorded_and_changes_no_other_file(
+    make_it_fail, recording_file, error_text, smallest_run, tmp_path, monkeypatch
+):
+    make_it_fail(monkeypatch)
+    directory = tmp_path / "run"
+    main(SMALLEST_RUN_ARGUMENTS + ["--output-dir", str(directory)])
+    assert sorted(path.name for path in directory.iterdir()) == sorted(RUN_FILE_NAMES)
+    reference, run = _files_of_the_run(smallest_run), _files_of_the_run(directory)
+    for name in ("selection", "rules", "per_problem"):
+        assert run[name] == reference[name], name
+    descriptor_keys = {"problem_descriptors", "problem_descriptors_error"}
+    assert _without_keys(run["protocol"], descriptor_keys) == _without_keys(reference["protocol"], descriptor_keys)
+    candidates = _read_gzipped_json(directory / CANDIDATES_FILE_NAME)
+    reference_candidates = _read_gzipped_json(smallest_run / CANDIDATES_FILE_NAME)
+    if recording_file == PROTOCOL_FILE_NAME:
+        assert (run["protocol"]["problem_descriptors"], run["protocol"]["problem_descriptors_error"]) == (
+            None,
+            error_text,
+        )
+        assert candidates["recording_error"] is None
+        assert candidates["methods"] == reference_candidates["methods"]
+    else:
+        assert run["protocol"] == reference["protocol"]
+        assert (candidates["recording_error"], candidates["methods"]) == (error_text, {})
+        assert _without_keys(candidates, {"recording_error", "methods"}) == _without_keys(
+            reference_candidates, {"recording_error", "methods"}
+        )
+
+
+def test_an_error_text_holds_no_absolute_path(tmp_path, monkeypatch):
+    """_error_text replaces every absolute path by its last component, and by "~" one whose last component is the user
+    name, the last component of the home directory; scripts/copy_run_files.py refuses a text with such a path."""
+    home = tmp_path / "someone"
+    monkeypatch.setenv("HOME", str(home))
+    error_text = evolve_update_rules._error_text
+    missing = FileNotFoundError(2, "No such file or directory", "/srv/runs/run_1/protocol.json")
+    assert error_text(missing) == "FileNotFoundError: [Errno 2] No such file or directory: 'protocol.json'"
+    assert error_text(PermissionError(13, "Permission denied", str(home))) == (
+        "PermissionError: [Errno 13] Permission denied: '~'"
+    )
+    paths = f"{home}/runs/run_1/x.json.gz, //srv/someone/ and /srv/someone.d at file:///srv/a"
+    assert error_text(OSError(f"cannot write {paths}")) == "OSError: cannot write x.json.gz, ~ and someone.d at file:a"
+    assert error_text(ValueError("a ratio of 3/4 and the key a/b")) == "ValueError: a ratio of 3/4 and the key a/b"
+    assert error_text(KeyError("input_dimension")) == "KeyError: 'input_dimension'"
+    named_absolute_path = load_script("copy_run_files").NAMED_ABSOLUTE_PATH
+    for text in (str(home), f"'{home}/x'", f"x://{home}", "~/x", "(/x)", "a /b", "/"):
+        replaced = error_text(OSError(text))
+        assert named_absolute_path.search(replaced) is None, (text, replaced)
+        assert "someone" not in replaced, (text, replaced)
 
 
 def _small_run_in_this_process(output_directory):

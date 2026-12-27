@@ -212,10 +212,19 @@ CANDIDATES_CHECKS = {
         with_the_candidates_changed(lambda candidates: candidates.update(RECORDING_ERROR)),
         None,
     ),
-    "other_rules": (with_other_rules, "names the SHA-256 of another rules.pkl"),
+    # a run that could not compute the SHA-256 of its rules.pkl records the error and null
+    "a_file_that_records_an_error_and_no_sha256_of_the_rules": (
+        with_the_candidates_changed(lambda candidates: candidates.update(RECORDING_ERROR, rules_pkl_sha256=None)),
+        None,
+    ),
+    "other_rules": (with_other_rules, "does not name the SHA-256 of the rules.pkl of the run"),
     "a_file_that_records_an_error_and_other_rules": (
         with_the_candidates_changed(lambda candidates: candidates.update(RECORDING_ERROR, rules_pkl_sha256="0" * 64)),
-        "names the SHA-256 of another rules.pkl",
+        "does not name the SHA-256 of the rules.pkl of the run",
+    ),
+    "a_file_without_an_error_and_without_the_sha256_of_the_rules": (
+        with_the_candidates_changed(lambda candidates: candidates.update(rules_pkl_sha256=None)),
+        "does not name the SHA-256 of the rules.pkl of the run",
     ),
     "the_methods_in_another_order": (
         with_the_candidates_changed(

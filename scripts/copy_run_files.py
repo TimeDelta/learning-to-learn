@@ -86,7 +86,8 @@ JSON file (protocol.json and summary.json: a JSON object), when the run director
 not a gzipped standard JSON object, whose protocol_json_sha256 or selection_json_sha256 is not a SHA-256 (64 lowercase
 hexadecimal digits) or not the SHA-256 of that file of the run, whose rules_pkl_sha256 is not the SHA-256 of rules.pkl
 of the run directory (rules.pkl is hashed, never loaded) or that names a rules_pkl_sha256 while the run directory
-holds no rules.pkl (candidates_file_refusals), when the destination exists and holds other files, when
+holds no rules.pkl (candidates_file_refusals; a file whose recording_error is a text that is not empty may hold null
+for a SHA-256 that the run could not compute), when the destination exists and holds other files, when
 protocol.json names another task seed or search seed than the options, when the run checkout is not a directory or
 does not hold the commit of --git-commit, when an expected value is not as above and when a copy fails the check. It
 is excluded when its files record what the exclusion rule of section 7 names: another commit than --git-commit or
@@ -149,6 +150,7 @@ import zlib
 from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Sequence, Set, Tuple
 
+# the names of the files of a run, as in evolve_update_rules.py, which imports torch (a test checks that they agree)
 JSON_FILE_NAMES = ("protocol.json", "selection.json", "summary.json")
 PER_PROBLEM_FILE_NAME = "per_problem_log_ratios.json.gz"
 CANDIDATES_FILE_NAME = "candidates.json.gz"
@@ -162,7 +164,8 @@ GZIPPED_FILE_NAMES = (PER_PROBLEM_FILE_NAME, CANDIDATES_FILE_NAME)
 COMMITTED_NAMES = {
     name: name if name in GZIPPED_FILE_NAMES else f"{name}.gz" for name in RUN_FILE_NAMES + OPTIONAL_RUN_FILE_NAMES
 }
-# the keys of candidates.json.gz that name the SHA-256 of a file of the run, and that file
+# the keys of candidates.json.gz that name the SHA-256 of a file of the run, and that file, as in evolve_update_rules.py
+# (a test checks that they agree)
 FILE_NAME_BY_CANDIDATES_SHA256_KEY = {
     "protocol_json_sha256": "protocol.json",
     "selection_json_sha256": "selection.json",
@@ -638,9 +641,12 @@ def candidates_file_refusals(candidates, originals: Dict[str, bytes], run_direct
     (name -> bytes), is not committed, one text for each case: it is not a JSON object, a SHA-256 that it names is not
     64 lowercase hexadecimal digits or not the SHA-256 of that file of the run (rules.pkl is hashed, never loaded), or
     it names rules_pkl_sha256 while the run directory holds no rules.pkl. A recording_error does not keep it from being
-    committed. Empty when nothing does."""
+    committed: a file whose recording_error is a text that is not empty may hold null for a SHA-256, that of a file
+    that the run could not read. Empty when nothing keeps it from being committed."""
     if not isinstance(candidates, dict):
         return [f"{CANDIDATES_FILE_NAME}: it is not a JSON object"]
+    recording_error = candidates.get("recording_error")
+    records_an_error = isinstance(recording_error, str) and recording_error != ""
     refusals = []
     rules_path = run_directory / RULES_FILE_NAME
     for key, file_name in FILE_NAME_BY_CANDIDATES_SHA256_KEY.items():
@@ -648,6 +654,8 @@ def candidates_file_refusals(candidates, originals: Dict[str, bytes], run_direct
         if file_name == RULES_FILE_NAME and not rules_path.is_file():
             if value is not None:
                 refusals.append(f"{CANDIDATES_FILE_NAME}: it names {key}, but the run directory holds no {file_name}")
+        elif value is None and records_an_error:
+            continue
         elif not isinstance(value, str) or SHA256_TEXT.fullmatch(value) is None:
             refusals.append(f"{CANDIDATES_FILE_NAME}: {key} is not a SHA-256 of 64 lowercase hexadecimal digits")
         elif value != sha256_of(originals[file_name] if file_name in originals else rules_path.read_bytes()):
