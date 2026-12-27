@@ -265,6 +265,9 @@ OTHER_SETTINGS = "the tree's run has other rule settings than the committed runs
         ({"build_call": "make_the_vae()"}, "build_vae was called from make_the_vae, not from run_evaluation"),
         ({"build_call": "pass"}, "run_evaluation ended without calling build_vae"),
         ({"module_from_elsewhere": "utility"}, "utility was loaded from "),
+        # refused when the tree's evaluation script is loaded: without that check the run would start and end with
+        # the error of a run without a build_vae call
+        ({"module_from_elsewhere": "utility", "build_call": "pass"}, "utility was loaded from "),
         ({"module_from_elsewhere": "tasks"}, "tasks was loaded from "),
         # checked only after the run, as tasks is not loaded yet when the tree's evaluation script is loaded
         ({"module_from_elsewhere": "tasks", "in_the_run": True}, "tasks was loaded from "),
@@ -276,6 +279,7 @@ OTHER_SETTINGS = "the tree's run has other rule settings than the committed runs
         "caller",
         "no build_vae call",
         "utility from elsewhere",
+        "utility from elsewhere, no build_vae call",
         "tasks from elsewhere",
         "tasks from elsewhere in the run",
         "utility not loaded",
